@@ -9,6 +9,11 @@
     tag.onerror = () => { tag.remove(); reject(new Error('图谱组件未能加载，请重试')) }
     document.head.append(tag)
   })
+  let starChart
+  root.loadKnowledgeStarChart = () => {
+    starChart ??= script(new URL('star-chart.js', base)).catch(error => { starChart = undefined; throw error })
+    return starChart
+  }
   root.loadKnowledgeDomainScene = () => {
     if (root.KnowledgeDomainScene) return Promise.resolve(root.KnowledgeDomainScene)
     if (!pending) {

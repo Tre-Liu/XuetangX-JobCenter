@@ -3,6 +3,7 @@ import type {KnowledgeCourse, KnowledgeRelationSeed} from './model'
 export interface KnowledgeDomainContextValue {
   major: string
   scope: string
+  ownCatalogue: boolean
   plan?: {name: string; text: string} | null
   courses: (KnowledgeCourse & {isCore: boolean})[]
   materials: {name: string; text: string}[]

@@ -2,6 +2,7 @@
 @import './styles/10-shell.css';
 @import './knowledge-domain/workspace.css';
 @import './ability-dimension/workspace.css';
+@import './quality-goal/workspace.css';
 @import './styles/20-talent.css';
 @import './styles/25-student-career-plan.css';
 @import './styles/30-job-research.css';

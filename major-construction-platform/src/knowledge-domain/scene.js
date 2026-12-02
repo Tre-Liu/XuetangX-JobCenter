@@ -5,18 +5,23 @@
   const PALETTE = ['#386fe3', '#179c96', '#9564d5', '#de8650', '#d95d87', '#5b9c53',
     '#498bb1', '#b577c2', '#bd9938', '#6082d1', '#41a98a', '#cf7061']
   const GOLDEN = Math.PI * (3 - Math.sqrt(5))
+  // Point sprites include the soft halo. Keep picking and the GPU at the same scale.
+  const STREAM_COURSE_SCALE = 1.35
+  const STREAM_COURSE_PADDING = 9
   const FOV = 38
   const TAN = Math.tan(FOV * Math.PI / 360)
   const HOME_YAW = 0.12
   const HOME_PITCH = 0.18
   const FULL_TURN = 2 * Math.PI
   const OVERVIEW_REVOLUTION_MS = 180_000
+  const STAR_CHART_OPEN_MS = 2600
   const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif'
   const FADED_COURSE_OPACITY = 0.20
   const FADED_BRANCH_OPACITY = 0.12
   const FADED_UNASSIGNED_OPACITY = 0.45
   const FADED_RELATION_OPACITY = 0.25
   const DARK_COURSE_LIFT = 0.35
+  const NODE_OVERVIEW_OPACITY = 0.82
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
   const isFaded = (node, selected) => Boolean(node.domainMuted || (selected && !node.accent && (selected.kind > 0 || node.ci !== selected.ci)))
   const isMutedRelation = edge => Boolean(edge.from.domainMuted || edge.to.domainMuted)
@@ -81,10 +86,10 @@
     }
   }
 
-  function makeGraph(courses, relations, atlas) {
+  function makeGraph(courses, relations, atlas, courseClusters) {
     const nodes = [], groups = [], lookup = new Map(), cross = [], sharedNodes = []
     const sphereRadius = atlas ? Math.max(65,26*Math.sqrt(courses.length)) : courses.length > 1 ? 20*Math.sqrt(courses.length) : 0
-    const regions = atlas ? global.KnowledgeDomainAtlas.geometry(atlas,sphereRadius) : []
+    const regions = atlas ? global.KnowledgeDomainAtlas.geometry(atlas,sphereRadius,courseClusters) : []
     const unassigned = atlas && global.KnowledgeDomainAtlas.unassignedPositions(atlas.unassigned,regions,sphereRadius)
     let outerRadius = sphereRadius
     for (const [ci, course] of courses.entries()) {
@@ -129,7 +134,7 @@
         }
         leaves(un, unit?.points, ui, null, ci + ui + 2)
       }
-      if (atlas) {
+      if (regions.length) {
         for (const node of group.nodes) {
           const key=node.path.join('/')
           node.domain=atlas.paths.get(key)
@@ -176,6 +181,21 @@
       center: sphereRadius ? {x:0,y:0,z:0} : bounds(nodes) }
   }
 
+  function chartHeading(graph) {
+    let x=0, y=0, z=0
+    for (const {from,to} of graph.cross) {
+      if (from.domain===to.domain) continue
+      const a=graph.regions[from.domain], b=graph.regions[to.domain]
+      if (!a || !b || a.domain.deleted || b.domain.deleted) continue
+      x+=a.center.x+b.center.x
+      y+=a.center.y+b.center.y
+      z+=a.center.z+b.center.z
+    }
+    const length=Math.hypot(x,y,z)
+    if (length<1e-6) return {yaw:1.13,pitch:.54}
+    return {yaw:Math.atan2(x,z)-.35,pitch:clamp(Math.atan2(y+length*.32,Math.hypot(x,z)),-1.17,1.17)}
+  }
+
   function makeGPU(canvas, graph, nucleus) {
     const T = global.KnowledgeThree
     if (!T) return null
@@ -185,8 +205,8 @@
     const renderer = new T.WebGLRenderer({ canvas, context, ...params })
     renderer.setClearColor(0x000000, 0)
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(FOV, 1, 0.05, 100000)
-    const uniforms = { detail: { value: 0 }, selected: { value: -1 }, focal: { value: 1 }, pixelRatio: { value: 1 }, viewport: { value: [1, 1] },
-      orbitDistance: { value: 1 }, sphereRadius: { value: graph.sphereRadius }, darkMode: { value: 0 } }
+    const uniforms = { detail: { value: 0 }, selected: { value: -1 }, selectedNode: { value: -1 }, focal: { value: 1 }, pixelRatio: { value: 1 }, viewport: { value: [1, 1] },
+      stream: { value: 0 }, flowTime: { value: 0 }, orbitDistance: { value: 1 }, sphereRadius: { value: graph.sphereRadius }, darkMode: { value: 0 } }
     const resources = [], accents = [], domainMasks = []
     if (nucleus) {
       const texture=new T.CanvasTexture(nucleus)
@@ -207,7 +227,7 @@
       }` : 'float coreTransmission() { return 1.0; }'
     function batch(mode, items) {
       const lines = mode !== 'nodes', cross = mode === 'relations'
-      const positions = [], kinds = [], courseIds = [], styles = [], tints = [], others = [], sides = [], alongs = [], bridges = [], indices = [], refs = []
+      const positions = [], kinds = [], courseIds = [], styles = [], tints = [], others = [], sides = [], alongs = [], flowEdges = [], bridges = [], indices = [], refs = []
       if (!items.length) return
       for (const item of items) {
         const node = cross ? item.to : item, from = cross ? item.from : node.parent
@@ -216,6 +236,8 @@
         const tint = [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255]
         if (lines) {
           const first = positions.length / 3
+          const seed = flowSeed(from, node)
+          for (let i=0;i<4;i++) flowEdges.push(from.index,node.index,seed)
           indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3)
           for (const other of [node, node, from, from]) others.push(other.x, other.y, other.z)
           sides.push(-1, 1, 1, -1); alongs.push(0, 0, 1, 1)
@@ -237,18 +259,20 @@
       accents.push({ refs, attribute: attr('aAccent', new Float32Array(refs.length), 1) })
       domainMasks.push({ refs, cross, lines, attribute: attr('aDomainOpacity', new Float32Array(refs.length).fill(1), 1) })
       if (lines) {
-        attr('aBridge', bridges, 1); attr('aOther', others, 3); attr('aSide', sides, 1); attr('aAlong', alongs, 1); geometry.setIndex(indices)
+        attr('aFlowEdge', flowEdges, 3); attr('aBridge', bridges, 1); attr('aOther', others, 3); attr('aSide', sides, 1); attr('aAlong', alongs, 1); geometry.setIndex(indices)
       }
       const varying = 'varying vec3 tint; varying float level, opacity, coreFraction, shape, emphasis, travel;'
+      const flowVarying = lines ? 'varying float along, side, seed;' : ''
       const material = new T.ShaderMaterial({
         uniforms, transparent: true, depthWrite: false, depthTest: false,
         ...(lines ? { side: T.DoubleSide, forceSinglePass: true } : {}),
         vertexShader: `
-          ${lines ? 'attribute vec3 aOther; attribute float aSide,aAlong,aBridge; uniform vec2 viewport;' : ''}
+          ${lines ? 'attribute vec3 aOther,aFlowEdge; attribute float aSide,aAlong,aBridge; uniform float selectedNode; uniform vec2 viewport;' : ''}
           attribute float aKind, aCourse, aStyle, aAccent, aDomainOpacity;
           attribute vec3 aTint;
-          uniform float selected, focal, pixelRatio, detail, orbitDistance, sphereRadius, darkMode;
+          uniform float selected, focal, pixelRatio, detail, orbitDistance, sphereRadius, darkMode, stream;
           ${varying}
+          ${flowVarying}
           void main() {
             vec4 eye = modelViewMatrix * vec4(position, 1.0);
             gl_Position = projectionMatrix * eye;
@@ -268,13 +292,18 @@
             size *= 1.0 + aAccent * 0.42;
             if(aAccent > 0.99) size=max(size,aKind<0.5 ? 40.0 : 28.0);
             float sprite=aKind<0.5 ? max(size,clamp(scale*38.0,32.0,90.0)) : size;
-            coreFraction=size/sprite; gl_PointSize=sprite*pixelRatio;
+            float starSize=aKind<0.5 ? size*${STREAM_COURSE_SCALE}+${STREAM_COURSE_PADDING.toFixed(1)} : size*0.65+4.0;
+            coreFraction=size/sprite; gl_PointSize=(stream>0.5 ? starSize : sprite)*pixelRatio;
             ${lines ? `
               if(aBridge>0.5 && aAccent<0.1) opacity*=0.13;
               vec4 other=projectionMatrix*modelViewMatrix*vec4(aOther,1.0);
               vec2 delta=(other.xy/max(other.w,0.01)-gl_Position.xy/max(gl_Position.w,0.01))*viewport;
               vec2 normal=vec2(-delta.y,delta.x)/max(length(delta),0.001);
               float thickness=${cross ? '0.95 + aAccent * 1.30' : '(aKind < 1.5 ? 1.45 : aKind < 2.5 ? 1.2 : 0.95) + aAccent * 0.60'};
+              along=aAlong; side=aSide*(1.0-2.0*aAlong);
+              seed=(selectedNode==aFlowEdge.x || selectedNode==aFlowEdge.y) ? aFlowEdge.z : -1.0;
+              if(stream>0.5 && seed>=0.0) opacity=max(opacity,0.82);
+              if(stream>0.5) thickness=3.6+aAccent*1.8;
               gl_Position.xy+=normal*thickness*aSide*gl_Position.w/viewport;
               travel=aAlong*length(delta)*0.5;
               if(other.w<0.05 || gl_Position.w<0.05) opacity=0.0;
@@ -283,9 +312,23 @@
         fragmentShader: lines ? `
           ${varying}
           ${coreMask}
-          uniform float selected, darkMode;
+          uniform float selected, darkMode, stream, flowTime;
+          ${flowVarying}
           void main() {
             if(opacity<0.01) discard;
+            if(stream>0.5) {
+              float behind=fract(flowTime+seed)*1.8-along;
+              float pulse=seed>=0.0 && behind>=0.0 ? pow(max(0.0,1.0-behind/0.30),2.0) : 0.0;
+              float across=abs(side);
+              float filament=1.0-smoothstep(0.02,0.24,across);
+              float glow=exp(-4.0*across*across);
+              vec3 color=${cross ? 'mix(vec3(0.05,0.43,0.67),vec3(0.31,0.81,1.0),darkMode)' : 'tint'};
+              float idle=${cross ? '0.27*(mod(travel,7.0)<4.0 ? 1.0 : 0.2)' : '0.22'};
+              float alpha=(idle+emphasis*0.3)*filament+pulse*(0.45*glow+0.65*filament);
+              ${cross ? 'if(selected>=0.0 && emphasis<0.1) alpha*=0.25;' : ''}
+              gl_FragColor=vec4(mix(color,vec3(0.94,0.99,1.0),pulse*filament*0.83*darkMode), min(1.0,alpha)*opacity*coreTransmission());
+              return;
+            }
             ${cross ? `
               if(mod(travel,8.0)>5.0) discard;
               vec3 neutral=mix(vec3(0.39,0.52,0.68),vec3(0.48,0.65,0.80),darkMode);
@@ -297,7 +340,7 @@
           }` : `
           ${varying}
           ${coreMask}
-          uniform float darkMode;
+          uniform float selected, darkMode, stream;
           float polygon(float n,float angle,float r) {
             float arc=6.2831853/n;
             return r*cos(mod(angle+arc*0.5,arc)-arc*0.5)/cos(arc*0.5);
@@ -319,17 +362,27 @@
             vec2 p=(gl_PointCoord-vec2(0.5))*2.0;
             float outer=length(p);
             if(outer>=1.0 || opacity<0.01) discard;
-            float aura=level<0.5 ? 0.10*(1.0-smoothstep(0.0,1.0,outer)):0.0;
+            if(stream>0.5) {
+              bool course=level<0.5;
+              float light=1.0-smoothstep(0.10,course ? 0.36 : 0.28,outer);
+              float body=course ? 1.0-smoothstep(0.33,0.45,outer) : light;
+              float halo=0.67*exp(-(course ? 3.1 : 5.4)*outer)*(1.0-outer);
+              vec3 star=mix(tint,vec3(0.96,0.99,1.0),light*darkMode*0.94);
+              gl_FragColor=vec4(star,(body+halo*(1.0-body))*opacity*coreTransmission());
+              return;
+            }
+            float calm=selected>=0.0 ? 1.0 : ${NODE_OVERVIEW_OPACITY};
+            float aura=level<0.5 ? 0.10*calm*(1.0-smoothstep(0.0,1.0,outer)):0.0;
             p/=coreFraction;
             float r=level<0.5 ? silhouette(p):length(p);
             float core=1.0-smoothstep(0.63,0.74,r);
             if(level<0.5 && shape>6.5 && shape<7.5) core*=smoothstep(0.25,0.34,r);
-            float halo=(1.0-smoothstep(0.50,1.0,r))*(level<0.5 ? 0.24:0.14);
+            float halo=(1.0-smoothstep(0.50,1.0,r))*(level<0.5 ? 0.24:0.14)*calm;
             float light=exp(-9.0*dot(p+vec2(0.20,0.24),p+vec2(0.20,0.24)));
             float shade=clamp(0.95-0.30*dot(p,vec2(0.52,0.85)),0.62,1.05);
             float ring=emphasis>=0.8 ? smoothstep(0.74,0.8,r)*(1.0-smoothstep(0.87,0.96,r)):0.0;
-            vec3 fill=mix(tint*shade,vec3(1.0),light*(level<1.5?0.60:0.34));
-            gl_FragColor=vec4(mix(fill,vec3(0.78,0.91,1.0),ring*darkMode),opacity*max(aura,max(core,max(halo,ring))));
+            vec3 fill=mix(tint*shade,vec3(1.0),light*(level<1.5?0.60:0.34)*calm);
+            gl_FragColor=vec4(mix(fill,vec3(0.78,0.91,1.0),ring*darkMode),opacity*calm*max(aura,max(core,max(halo,ring))));
             gl_FragColor.a*=coreTransmission();
           }`,
       })
@@ -371,6 +424,7 @@
       },
       selection(node) {
         uniforms.selected.value = node?.ci ?? -1
+        uniforms.selectedNode.value = node?.index ?? -1
         uniforms.detail.value = node?.kind || 0
         for (const { refs, attribute } of accents) {
           for (let i = 0; i < refs.length; i++) attribute.array[i] = refs[i].accent
@@ -382,7 +436,9 @@
         camera.aspect=w/h; camera.updateProjectionMatrix()
         uniforms.viewport.value=[w,h]; uniforms.pixelRatio.value=dpr; uniforms.focal.value=h/(2*TAN)
       },
-      draw(view, a, selected, core, darkMode) {
+      draw(view, a, selected, core, darkMode, flowTime) {
+        uniforms.stream.value = flowTime === null ? 0 : 1
+        uniforms.flowTime.value = flowTime ?? 0
         uniforms.darkMode.value = darkMode ? 1 : 0
         if (nucleus) {
           const ratio=uniforms.pixelRatio.value
@@ -418,11 +474,61 @@
     })
   }
   const MARKERS = LAYOUTS.map((_, style) => outline(style))
+  // Stagger pulses by their actual endpoints so their timing survives selection and filtering.
+  function flowSeed(from, to) {
+    return (from.index * 0.381966 + to.index * 0.755034) % 1
+  }
+
+  function drawCurrent(ctx, x1, y1, x2, y2, phase, tint, dark, start = 0, end = 1, lineWidth = 1.65, travel = 1.8) {
+    const head = (phase % 1) * travel
+    const tail = head - 0.30
+    const lo = Math.max(start, tail), hi = Math.min(end, head)
+    if (lo >= hi) return
+    const dx = x2 - x1, dy = y2 - y1
+    if (Math.abs(dx) + Math.abs(dy) < 1) return
+    const gradient = ctx.createLinearGradient(x1 + dx*tail, y1 + dy*tail, x1 + dx*head, y1 + dy*head)
+    gradient.addColorStop(0, tint + '00')
+    gradient.addColorStop(0.55, tint + '66')
+    gradient.addColorStop(0.86, tint)
+    gradient.addColorStop(1, dark ? '#effcff' : tint)
+    ctx.beginPath()
+    ctx.moveTo(x1 + dx*lo, y1 + dy*lo)
+    ctx.lineTo(x1 + dx*hi, y1 + dy*hi)
+    ctx.strokeStyle = gradient
+    ctx.lineWidth = lineWidth
+    ctx.stroke()
+  }
+
   function makeCanvas(canvas, graph, nucleus) {
     const ctx = canvas.getContext('2d')
     let w = 0, h = 0, groups = [...graph.groups]
     let pointFilter = '', domainFocused = false
-    function drawSlice(view,selected,splitDepth,rear,darkMode) {
+    const starSprites = new Map()
+    function starSprite(tint, darkMode, course) {
+      const key = tint + darkMode + course
+      if (starSprites.has(key)) return starSprites.get(key)
+      const sprite = canvas.ownerDocument.createElement('canvas')
+      sprite.width = sprite.height = 64
+      const paint = sprite.getContext('2d')
+      const glow = paint.createRadialGradient(32,32,0,32,32,32)
+      glow.addColorStop(0, darkMode ? '#f5fcff' : tint)
+      glow.addColorStop(.14, darkMode ? '#e8faff' : tint)
+      glow.addColorStop(course ? .33 : .25, course ? tint : tint + 'b8')
+      glow.addColorStop(course ? .50 : .45, tint + (course ? '45' : '27'))
+      glow.addColorStop(1, tint + '00')
+      paint.fillStyle = glow
+      paint.fillRect(0,0,64,64)
+      starSprites.set(key,sprite)
+      return sprite
+    }
+    function drawSlice(view,selected,splitDepth,rear,darkMode,flowTime) {
+      const stream = flowTime !== null
+      function pulse(from,to,tint) {
+        const fromHere = (from.depth > splitDepth) === rear, toHere = (to.depth > splitDepth) === rear
+        if (!fromHere && !toHere) return
+        const cut = fromHere === toHere ? 0 : (1/splitDepth-1/from.depth)/(1/to.depth-1/from.depth)
+        drawCurrent(ctx,from.sx,from.sy,to.sx,to.sy,flowTime+flowSeed(from,to),tint,darkMode,fromHere ? 0 : cut,toHere ? 1 : cut)
+      }
       // Split crossing edges at the projected core plane, using perspective depth.
       function line(from,to) {
         const fromInSlice=(from.depth>splitDepth)===rear
@@ -448,6 +554,13 @@
         ctx.stroke()
       }
       ctx.setLineDash([])
+      if (stream && selected && pointFilter !== 'cross-domain') {
+        for (const e of selected.relations) {
+          if (e.from.depth <= 0.05 || e.to.depth <= 0.05) continue
+          ctx.globalAlpha = 0.96
+          pulse(e.from,e.to,darkMode ? '#57ccfa' : '#1675a9')
+        }
+      }
       for (const group of groups) {
         const c = group.nodes[0]
         const depthOpacity = selected ? 1 : globeOpacity(c.depth, view.dist, graph.sphereRadius)
@@ -455,8 +568,9 @@
         ctx.strokeStyle=ctx.fillStyle=tint
         for (const faded of selected || domainFocused ? [true, false] : [false]) {
           const opacity = (faded ? FADED_BRANCH_OPACITY : 1) * depthOpacity
+          ctx.strokeStyle=tint
           if (!pointFilter) for (const kind of [3,2,1]) for (const bridge of graph.regions.length ? [false,true] : [false]) {
-            ctx.globalAlpha=(kind===1?0.77:kind===2?0.63:0.53)*opacity*(bridge ? 0.13 : 1)*(darkMode ? 0.68 : 1)
+            ctx.globalAlpha=(kind===1?0.77:kind===2?0.63:0.53)*opacity*(bridge ? 0.13 : 1)*(stream ? 0.35 : darkMode ? 0.68 : 1)
             ctx.lineWidth=kind===1?1.45:kind===2?1.2:0.95; ctx.beginPath()
             for (const n of group.nodes) {
               if(n.kind!==kind || n.depth<=0.05 || n.parent.depth<=0.05 || !(n.visible || n.parent.visible) || isFaded(n, selected)!==faded) continue
@@ -465,10 +579,25 @@
             }
             ctx.stroke()
           }
+          if (stream) {
+            for (const n of group.nodes) {
+              if (!n.visible || (n.depth>splitDepth)!==rear || isFaded(n,selected)!==faded) continue
+              ctx.globalAlpha = (n.unassigned && faded ? FADED_UNASSIGNED_OPACITY*depthOpacity : opacity)
+              ctx.drawImage(starSprite(tint,darkMode,n.kind===0),n.sx-n.diameter/2,n.sy-n.diameter/2,n.diameter,n.diameter)
+            }
+            if (!pointFilter && selected?.ci===group.index && !faded) {
+              ctx.globalAlpha=1
+              for (const n of [selected,...selected.children]) {
+                const from=n.parent
+                if (from && n.depth>.05 && from.depth>.05 && (n.visible || from.visible)) pulse(from,n,tint)
+              }
+            }
+            continue
+          }
           // Lift the detached dots' opacity during domain focus, leaving their edges muted.
           const emphasizeUnassigned = faded && domainFocused
           for (const detached of emphasizeUnassigned ? [false, true] : [false]) {
-            ctx.globalAlpha=detached ? FADED_UNASSIGNED_OPACITY*depthOpacity : opacity
+            ctx.globalAlpha=(detached ? FADED_UNASSIGNED_OPACITY*depthOpacity : opacity)*(selected ? 1 : NODE_OVERVIEW_OPACITY)
             ctx.beginPath()
             for (const n of group.nodes) {
               if(!n.kind || !n.visible || (n.depth>splitDepth)!==rear || isFaded(n, selected)!==faded) continue
@@ -479,9 +608,9 @@
             ctx.fill()
           }
         }
-        if(c.visible && (c.depth>splitDepth)===rear) {
+        if(!stream && c.visible && (c.depth>splitDepth)===rear) {
           const r=c.diameter*0.35
-          ctx.globalAlpha=(isFaded(c, selected)?FADED_COURSE_OPACITY:1)*depthOpacity
+          ctx.globalAlpha=(isFaded(c, selected)?FADED_COURSE_OPACITY:1)*depthOpacity*(selected ? 1 : NODE_OVERVIEW_OPACITY)
           const gradient=ctx.createRadialGradient(c.sx-r*0.3,c.sy-r*0.35,0,c.sx,c.sy,r)
           gradient.addColorStop(0,'#eef6ff'); gradient.addColorStop(0.5,tint); gradient.addColorStop(1,tint)
           ctx.fillStyle=gradient; ctx.beginPath()
@@ -505,18 +634,18 @@
         w=width; h=height; canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr)
         ctx?.setTransform(dpr,0,0,dpr,0,0)
       },
-      draw(view, axes, selected, core, darkMode) {
+      draw(view, axes, selected, core, darkMode, flowTime) {
         if (!ctx) return
         ctx.clearRect(0,0,w,h)
         if (!selected) groups.sort((a,b) => b.nodes[0].depth - a.nodes[0].depth)
         if (core) {
-          drawSlice(view, selected, core.depth, true, darkMode)
+          drawSlice(view, selected, core.depth, true, darkMode, flowTime)
           ctx.globalAlpha=1
           ctx.globalCompositeOperation='destination-out'
           ctx.drawImage(nucleus,core.x,core.y,core.size,core.size)
           ctx.globalCompositeOperation='source-over'
         }
-        drawSlice(view, selected, core?.depth ?? Infinity, false, darkMode)
+        drawSlice(view, selected, core?.depth ?? Infinity, false, darkMode, flowTime)
         if (selected) {
           ctx.globalAlpha=1; ctx.lineWidth=1.4
           for(const n of graph.nodes) if(n.visible && n.accent>=0.8) {
@@ -554,17 +683,26 @@
     const doc = host.ownerDocument
     const courses = Array.isArray(options.courses) ? options.courses : []
     let domainsVisible = options.domainsVisible !== false
+    let goalView = ['ring','stream','chart'].includes(options.goalView) ? options.goalView : 'satellite'
     let darkMode = options.darkMode === true
     const atlas = options.atlas
-    const graph = makeGraph(courses, options.relations, atlas)
+    const graph = makeGraph(courses, options.relations, atlas, goalView === 'chart')
     const filteredCourses = {
       'cross-course': new Set(graph.crossNodes.map(node => node.ci)),
       'cross-domain': new Set(graph.sharedNodes.map(node => node.ci))
     }
     let pointFilter = ''
     const matchesPointFilter = node => !pointFilter || (pointFilter === 'cross-course' ? node.relations.length > 0 : Boolean(node.domains))
-    const homeYaw=atlas ? 1.50 : HOME_YAW, homePitch=atlas ? .54 : HOME_PITCH
+    const {yaw:homeYaw,pitch:homePitch}=goalView==='chart' ? chartHeading(graph)
+      : {yaw:atlas ? 1.50 : HOME_YAW,pitch:atlas ? .54 : HOME_PITCH}
     const satellites=atlas ? global.KnowledgeDomainAtlas.satellites(atlas,graph.sphereRadius,homeYaw,homePitch) : []
+    const ringTargets=atlas ? global.KnowledgeDomainAtlas.ringTargets(atlas) : []
+    const ringGoals=ringTargets.map(({index,orbit,phase})=>({index,orbit,phase,position:global.KnowledgeDomainAtlas.ringPoint(graph.sphereRadius,homeYaw,homePitch,phase,0,orbit)}))
+    // A lone goal has two companion markers so its orbit always has a near-side caption.
+    if(ringGoals.length===1) {
+      const {index,orbit,phase}=ringGoals[0],opposite=phase+Math.PI
+      ringGoals.push({index,orbit,phase:opposite,position:global.KnowledgeDomainAtlas.ringPoint(graph.sphereRadius,homeYaw,homePitch,opposite,0,orbit)})
+    }
     const outerSatellite=satellites[0]?.position
     const satelliteRadius=outerSatellite ? Math.hypot(outerSatellite.x,outerSatellite.y,outerSatellite.z) : 0
     const previousPosition = host.style.position
@@ -572,6 +710,7 @@
     const stage = doc.createElement('div')
     stage.className = 'knowledge-scene'
     stage.dataset.nodes = String(graph.nodes.length)
+    stage.dataset.goalView = goalView
     stage.dataset.relations = String(graph.cross.length)
     stage.dataset.layouts = String(Math.min(LAYOUTS.length, graph.groups.length))
     stage.style.cssText = 'position:absolute;inset:0;overflow:hidden;overscroll-behavior:contain;touch-action:none;isolation:isolate;user-select:none'
@@ -596,15 +735,31 @@
     hoverRing.hidden = true
     stage.appendChild(hoverRing)
     host.appendChild(stage)
-    const terrain = atlas ? global.KnowledgeDomainAtlasPaint.mount(stage,graph,atlas,satellites,{
+    const chart = goalView === 'chart' && atlas ? global.KnowledgeStarChart.mount(canvas, stage, graph, atlas, {
+      onDomain: selectDomain,
+      request,
+      drawBranchTrail(ctx, from, to, elapsed, tint, dark) {
+        const phase = elapsed / 2 + flowSeed(from, to)
+        // Wrap as soon as the tail clears the endpoint of the branch.
+        drawCurrent(ctx, from.sx, from.sy, to.sx, to.sy, phase, tint, dark, 0, 1, 1, 1.30)
+      },
+      onGoal(index) { if (locateGoal(index)) options.onAtlasSelect?.('goal', index) },
+    }) : null
+    const introStars = options.introStars
+    const introContext = introStars?.getContext?.('2d')
+    const terrain = chart || (atlas ? global.KnowledgeDomainAtlasPaint.mount(stage,graph,atlas,satellites,{
       onGoal:index=>{
         if (locateGoal(index, false)) options.onAtlasSelect?.('goal', index)
       },
-      onDomain:selectDomain,
-    }) : null
+      onDomain:selectDomain, ringGoals, drawCurrent, getGoalView:()=>goalView,
+      hasIntroSky:()=>Boolean(host.inert && introContext),
+      orbitCount:new Set(ringGoals.map(s=>s.orbit)).size,
+      ringPoint:(phase,lane,orbit)=>global.KnowledgeDomainAtlas.ringPoint(graph.sphereRadius,homeYaw,homePitch,phase,lane,orbit),
+    }) : null)
     let backend
-    try { backend = makeGPU(canvas, graph, terrain?.nucleus) } catch { /* Start a fresh canvas before switching context types. */ }
-    if (!backend) {
+    if (!chart) try { backend = makeGPU(canvas, graph, terrain?.nucleus) } catch { /* Start a fresh canvas before switching context types. */ }
+    if (chart) stage.dataset.renderer = 'canvas'
+    else if (!backend) {
       const fallback = makeSurface()
       canvas.replaceWith(fallback)
       canvas = fallback
@@ -614,9 +769,19 @@
     const measure = doc.createElement('canvas').getContext('2d')
     let w = 0, h = 0, dpr = 1, focal = 1, overviewDist = 200, minDist = 3, maxDist = 100000
     let selected = null, activeGoal = null, activeDomain = null, hover = null, motion = null, frame = 0, destroyed = false
+    let opening = null
     let view = { x: 0, y: 0, z: 0, yaw: homeYaw, pitch: homePitch, dist: 200 }
     const reducedMotion = global.matchMedia?.('(prefers-reduced-motion: reduce)')
-    let orbiting = graph.nodes.length > 0, lastOrbitTime = null
+    let orbiting = graph.nodes.length > 0, lastOrbitTime = null, lastGoalTime = null
+    let requestedSpin = false
+    const spin = chart && doc.createElement('button')
+    if (spin) {
+      spin.type = 'button'
+      spin.className = 'kdg-chart-spin'
+      spin.textContent = '自转'
+      spin.title = '切换星图自转'
+      spin.setAttribute('aria-label', '星图自转')
+    }
     let cameraWasMoved = false, focusedDistance = 200, leafDistanceRatio = 1, notifyingReset = false
     const labelPool = [], textWidths = new Map(), hitLabels = [], listeners = [], pointers = new Map()
     let gesture = null
@@ -633,8 +798,12 @@
       if (!destroyed && !frame) frame = global.requestAnimationFrame(draw)
     }
     function pauseRotation() {
+      opening = null
       orbiting = false
       lastOrbitTime = null
+      requestedSpin = false
+      spin?.setAttribute('aria-pressed', 'false')
+      chart?.showTip(null)
     }
     function setGoal(index) {
       if(destroyed || index===activeGoal || (pointFilter && index!==null)) return false
@@ -660,7 +829,7 @@
       if (index === null) delete stage.dataset.domainFocused
       else stage.dataset.domainFocused = String(index)
       hover = null
-      backend.setDomainFocus(index)
+      backend?.setDomainFocus(index)
       request()
       return true
     }
@@ -677,23 +846,33 @@
       const heading = Math.atan2(x,z) - view.yaw
       const yaw = view.yaw + Math.atan2(Math.sin(heading), Math.cos(heading))
       const pitch = Math.atan2(y, Math.hypot(x,z))
-      go(fit(null, yaw, pitch))
+      const target = fit(null, yaw, pitch, index)
+      go(target)
       return true
     }
     function selectDomain(index) {
       if (locateDomain(index)) options.onAtlasSelect?.('domain', index)
     }
     function locateGoal(index, recenter = true) {
-      const satellite=satellites.find(s=>s.index===index)
-      if (destroyed || pointFilter || !domainsVisible || !satellite) return false
+      if (destroyed || pointFilter || !domainsVisible || !atlas?.goals[index]) return false
       recenter ||= Boolean(selected)
       if (selected) mark(null)
       else clearDomain()
       pauseRotation()
       setGoal(index)
+      if (chart) {
+        cameraWasMoved = false
+        const linked = graph.regions[atlas.goals[index].domains[0]?.index]?.center
+        const heading = linked ? Math.atan2(linked.x, linked.z) - view.yaw : 0
+        go(fit(null, view.yaw + Math.atan2(Math.sin(heading), Math.cos(heading)),
+          linked ? Math.atan2(linked.y, Math.hypot(linked.x, linked.z)) : view.pitch))
+        return true
+      }
       if (recenter) {
         cameraWasMoved = false
         leafDistanceRatio = 1
+        const satellite = goalView === 'satellite' && satellites.find(s => s.index === index)
+        if (!satellite) { go(fit(null,homeYaw,homePitch)); return true }
         // Keep the selected satellite on the near side, clear of the core label.
         const {x,y,z}=satellite.position, delta=Math.atan2(x,z)-view.yaw
         const latitude=Math.atan2(y,Math.hypot(x,z))
@@ -708,7 +887,7 @@
     locator.setAttribute('aria-label','全图定位')
     locator.style.cssText='position:absolute;z-index:2;right:10px;top:10px;box-sizing:border-box;padding:6px 8px;border:1px solid;border-radius:8px'
     const caption=doc.createElement(atlas?'button':'span')
-    caption.textContent=atlas?'球面展开图':'全图定位'
+    caption.textContent=chart?'展开全图':atlas?'球面展开图':'全图定位'
     caption.style.cssText='display:block;font:600 10px/12px '+FONT
     let mapExpanded=false
     if(atlas) {
@@ -720,6 +899,7 @@
         locator.dataset.expanded=String(mapExpanded)
         caption.setAttribute('aria-expanded',String(mapExpanded))
         caption.setAttribute('aria-label',mapExpanded?'收起球面展开图':'放大球面展开图')
+        if (chart) caption.textContent = mapExpanded ? '收起全图' : '展开全图'
         sizeLocator();request()
       })
     }
@@ -727,6 +907,19 @@
     cursor.style.cssText='position:absolute;pointer-events:none;box-sizing:border-box;width:15px;height:15px;transform:translate(-50%,-50%);border:1px dashed;border-radius:50%'
     locator.appendChild(caption); locator.appendChild(map); map.appendChild(cursor); stage.appendChild(locator)
     locator.hidden=true; locator.style.display='none'
+    if (chart) {
+      locator.prepend(chart.mirror)
+      listen(chart.mirror, 'click', event => {
+        const rect = chart.mirror.getBoundingClientRect()
+        const u = event.detail ? 2 * (event.clientX - rect.left) / rect.width - 1 : 0
+        const v = event.detail ? 1 - 2 * (event.clientY - rect.top) / rect.height : 0
+        const normal = chart.backDirection(u, v)
+        if (!normal) return
+        pauseRotation()
+        const yaw = Math.atan2(normal.x, normal.z) - view.yaw
+        go({...view, yaw:view.yaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch:Math.asin(clamp(normal.y,-1,1))})
+      })
+    }
     let mapCanvas=null
     function paintMap() {
       locator.dataset.domains=String(domainsVisible)
@@ -738,12 +931,17 @@
       mapCanvas.setAttribute('aria-hidden','true')
       map.appendChild(mapCanvas)
       listen(mapCanvas,'click',event=>{
-        if (!domainsVisible) return
+        if (!domainsVisible && !chart) return
         const rect=mapCanvas.getBoundingClientRect(),u=(event.clientX-rect.left)/rect.width,v=(event.clientY-rect.top)/rect.height
         const lon=(u-.5)*2*Math.PI,lat=(.5-v)*Math.PI
         const x=Math.sin(lon)*Math.cos(lat),y=Math.sin(lat),z=Math.cos(lon)*Math.cos(lat)
         const region = graph.regions.findIndex(r => !r.domain.deleted && global.KnowledgeDomainAtlas.inside(r,{x,y,z},false))
-        if (region !== -1) selectDomain(region)
+        if (domainsVisible && region !== -1) selectDomain(region)
+        else if (chart) {
+          pauseRotation()
+          const delta = lon - view.yaw
+          go({...view, yaw:view.yaw + Math.atan2(Math.sin(delta), Math.cos(delta)), pitch:lat})
+        }
       })
     }
     // Unwrap the sphere so front and back courses have distinct targets on the locator.
@@ -752,7 +950,7 @@
     const dots=graph.groups.map(group=>{
       const root=group.nodes[0], dot=doc.createElement('button'), signal=doc.createElement('i')
       dot.type='button'; dot.setAttribute('aria-label','定位课程，'+root.name)
-      if (!atlas) dot.title=root.name
+      if (!atlas || chart) dot.title=root.name
       dot.setAttribute('aria-pressed','false'); dot.dataset.course=String(root.ci)
       const size=graph.groups.length<=16?15:8
       dot.style.cssText='position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer;width:'+size+'px;height:'+size+'px;left:'+mapX(root)+'%;top:'+mapY(root)+'%'
@@ -762,6 +960,14 @@
       return dot
     })
     let mapBox=null, mapVisible=false, activeDot=null
+    if (spin) {
+      locator.appendChild(spin)
+      listen(spin, 'click', () => {
+        if (spin.getAttribute('aria-pressed') === 'true') pauseRotation()
+        else { orbiting = true; requestedSpin = true; lastOrbitTime = null }
+        request()
+      })
+    }
     function courseTint(ci) {
       const group = graph.groups[ci]
       return darkMode ? group.darkColor : group.color
@@ -787,6 +993,20 @@
     }
     function sizeLocator() {
       const compact=w<=680 || h<320
+      if (chart) {
+        const diameter = compact ? 52 : clamp(Math.round(Math.min(w,h)*.14),78,123)
+        chart.mirror.style.width = diameter+'px'
+        chart.mirror.style.height = diameter+'px'
+        chart.mirror.hidden = mapExpanded
+        map.hidden = !mapExpanded
+        const mapW = mapExpanded ? Math.min(304,w-20) : diameter+8
+        const mapH = mapExpanded ? Math.min(174,h-16) : diameter+52
+        locator.style.width=mapW+'px'; locator.style.height=mapH+'px'
+        locator.style.top='10px'; locator.style.bottom='auto'
+        locator.dataset.expanded=String(mapExpanded)
+        mapBox={x:w-mapW-10,y:10,w:mapW,h:mapH}
+        return
+      }
       const mapW=atlas ? (mapExpanded ? Math.min(328,w-20) : compact?100:178) : compact?84:116
       const mapH=atlas ? (mapExpanded ? Math.min(188,h-28) : compact?71:109) : compact?65:86
       mapBox={x:w-mapW-10,y:compact?h-mapH-9:10,w:mapW,h:mapH}
@@ -812,7 +1032,17 @@
         }
       }
     }
-    function fit(node, yaw, pitch) {
+    // Convert the desired on-screen silhouette to the distance of a perspective camera.
+    function chartDistance(radiusPx) {
+      return graph.sphereRadius * Math.hypot(1, focal / Math.max(1,radiusPx))
+    }
+    function fit(node, yaw, pitch, domainIndex=null) {
+      if (chart) {
+        const shortSide=Math.min(w,h)
+        const radius=node ? shortSide*[.385,.40,.415,.435][node.kind]
+          : domainIndex!==null ? shortSide*.36 : Math.min(w*.245,h*.295)
+        return { x:0, y:0, z:0, yaw, pitch, dist:chartDistance(radius) }
+      }
       const centre = node || graph.center
       const target = { x:centre.x, y:centre.y, z:centre.z, yaw, pitch, dist:16 }
       const axes = basis(target)
@@ -825,7 +1055,7 @@
       if (!node) {
         if (graph.sphereRadius) {
           const screenRadius = Math.max(15, satelliteRadius ? Math.min(w/2-42,h/2-54) : Math.min(w,h)*.46-12)
-          const radius = Math.max(graph.outerRadius*(atlas?1.09:1),satelliteRadius)
+          const radius = Math.max(graph.outerRadius*(atlas?1.09:1),satelliteRadius,ringGoals.length ? graph.sphereRadius*1.58 : 0)
           target.dist = radius * Math.hypot(1, focal / screenRadius)
         } else {
           for (const n of graph.nodes) target.dist=Math.max(target.dist,distance(n,0.42))
@@ -869,7 +1099,7 @@
       selected=node; hover=null
       stage.dataset.selection=node ? JSON.stringify(node.path) : ''
       stage.dataset.activeRelations=String(node?.relations.length || 0)
-      backend.selection(node)
+      backend?.selection(node)
       updateLocator()
     }
     function focus(ci, ui=null, si=null, pi=null) {
@@ -887,7 +1117,7 @@
       const target=fit(node,yaw,pitch)
       focusedDistance=target.dist
       // Keep a closer manual inspection distance when recentering on a visible leaf.
-      leafDistanceRatio = node.kind === 3 && cameraWasMoved && node.visible
+      leafDistanceRatio = !chart && node.kind === 3 && cameraWasMoved && node.visible
         ? Math.min(1, Math.max(minDist, node.depth) / focusedDistance) : 1
       target.dist *= leafDistanceRatio
       mark(node); cameraWasMoved=false
@@ -896,8 +1126,10 @@
     function reset() {
       if (destroyed) return
       if(notifyingReset) return
+      opening = null
       mark(null); cameraWasMoved=false; leafDistanceRatio=1
       orbiting = graph.nodes.length > 0
+      requestedSpin = false
       lastOrbitTime = null
       const nearestHomeYaw = homeYaw + Math.round((view.yaw - homeYaw) / FULL_TURN) * FULL_TURN
       go(fit(null,nearestHomeYaw,homePitch))
@@ -910,19 +1142,19 @@
       if (nw <= 0 || nh <= 0) return
       const ratio = clamp(global.devicePixelRatio || 1, 1, 2)
       if (w === nw && h === nh && dpr === ratio) return
-      const oldFit = w && h ? fit(selected, view.yaw, view.pitch).dist : 0
+      const oldFit = w && h ? fit(selected, view.yaw, view.pitch, activeDomain).dist : 0
       w = nw; h = nh; dpr = ratio; focal = h / (2 * TAN)
       dotColumns = Math.ceil(w / cellSize)
       dotCells = new Uint8Array(dotColumns * Math.ceil(h / cellSize))
       const home = fit(null, homeYaw, homePitch)
       overviewDist = home.dist
       maxDist = Math.max(home.dist * 4.5, 200)
-      minDist = Math.min(4, home.dist * 0.025)
+      minDist = chart ? chartDistance(Math.min(w,h)*.475) : Math.min(4, home.dist * 0.025)
       const heading = motion?.target || view
       const wasTravelling = Boolean(motion)
       motion = null
       sizeLocator()
-      const resized = fit(selected, heading.yaw, heading.pitch)
+      const resized = fit(selected, heading.yaw, heading.pitch, activeDomain)
       if(selected) focusedDistance=resized.dist
       if (cameraWasMoved && oldFit > 0) view.dist = clamp(view.dist * resized.dist / oldFit, minDist, maxDist)
       else {
@@ -930,7 +1162,7 @@
         if (wasTravelling) go(resized)
         else view = resized
       }
-      backend.resize(w, h, dpr)
+      backend?.resize(w, h, dpr)
       terrain?.resize(w,h,dpr)
       request()
     }
@@ -961,7 +1193,11 @@
       for (const group of graph.groups) {
         for (const n of group.nodes) {
           if (!n.visible || !n.name) continue
-          if (atlas && n !== selected && !(domainFocused && n.kind === 0 && !n.domainMuted)) continue
+          const hoveredCourse = goalView === 'stream' && n === hover && n.kind === 0
+          if (chart) {
+            if (n !== selected && n !== hover && (n.kind === 0 ? n.domainMuted :
+                !(selected && (n.parent === selected || n.accent >= .8)))) continue
+          } else if (atlas && n !== selected && !hoveredCourse && !(domainFocused && n.kind === 0 && !n.domainMuted)) continue
           const scale=focal/n.depth, ratio=overviewDist/view.dist
           if (selected) {
             if(n.ci!==selected.ci && n.kind>0 && n.accent<0.8 && n!==hover) continue
@@ -999,7 +1235,7 @@
         }
         candidates.splice(0, candidates.length, ...featured, ...others)
       }
-      const maxLabels = overview ? (graph.groups.length <= 10 && w >= 700 && h >= 360 ? 10 : clamp(Math.floor(w * h / 49000), 5, 12))
+      const maxLabels = overview ? (chart && !domainFocused ? 6 : (graph.groups.length <= 10 && w >= 700 && h >= 360 ? 10 : clamp(Math.floor(w * h / 49000), 5, 12)))
         : clamp(Math.floor(w * h / (selected?.kind===0 ? 19000 : 13800)), 5, 41)
       let contextLabels=0, courseThemes=0, courseLeaves=0
       for (const n of candidates) {
@@ -1046,10 +1282,24 @@
         if(n.kind===2 && n.ci===selected?.ci) courseThemes++
         if(n.kind===3 && n.ci===selected?.ci) courseLeaves++
         const prominent=domainFocused || n===hover || (selected?.kind>0 && (n===selected || n.accent>=0.8))
-        el.style.background=prominent ? (darkMode?'#142a41':'rgba(255,255,255,.98)')
-          : n.kind===1 ? (darkMode?'rgba(13,29,46,.82)':'rgba(255,255,255,.76)') : 'transparent'
-        el.style.boxShadow=prominent?'0 0 0 1px '+courseTint(n.ci)+'88,0 1px 3px #25355116':'none'
-        el.style.fontWeight=prominent?'700':n.kind<2?'600':'500'
+        if (chart) {
+          const tint = n.domain !== undefined && domainsVisible && !graph.regions[n.domain]?.domain.deleted
+            ? graph.regions[n.domain].domain.color : courseTint(n.ci)
+          const pill = n.kind === 0 || n === hover || n === selected
+          el.style.background = pill ? (darkMode ? 'rgba(11,16,32,.82)' : 'rgba(255,255,255,.90)') : 'transparent'
+          el.style.border = pill ? '1px solid ' + tint + (n === hover || n === selected ? 'bb' : '58') : 'none'
+          el.style.boxShadow = pill ? 'inset 3px 0 ' + tint + ', 0 2px 8px rgba(4,6,16,.28)' : 'none'
+          el.style.padding = pill ? '0 7px 0 8px' : '0 5px'
+          el.style.borderRadius = pill ? '6px' : '4px'
+          el.style.fontWeight = prominent || n.kind === 0 ? '550' : '400'
+          const halo = darkMode ? '#080b15' : '#f6f8fc'
+          el.style.textShadow = pill ? 'none' : '0 0 2px ' + halo + ',0 0 4px ' + halo + ',0 0 10px ' + halo
+        } else {
+          el.style.background = prominent ? (darkMode?'#142a41':'rgba(255,255,255,.98)')
+            : n.kind===1 ? (darkMode?'rgba(13,29,46,.82)':'rgba(255,255,255,.76)') : 'transparent'
+          el.style.boxShadow = prominent?'0 0 0 1px '+courseTint(n.ci)+'88,0 1px 3px #25355116':'none'
+          el.style.fontWeight = prominent?'700':n.kind<2?'600':'500'
+        }
         const labelOpacity = distant ? clamp(0.32*view.dist/n.depth,0.20,0.38) : clamp(1.38*view.dist/n.depth,0.65,1)
         el.style.opacity=String(!selected && n!==hover ? labelOpacity*(0.60+0.40*globeOpacity(n.depth,view.dist,graph.sphereRadius)) : labelOpacity)
         el.hidden = false
@@ -1067,32 +1317,88 @@
     function draw(time) {
       frame = 0
       if (destroyed || !w || !h) return
-      const animateOrbit = orbiting && !reducedMotion?.matches
-      if (motion) {
+      const animateOrbit = orbiting && (!reducedMotion?.matches || requestedSpin)
+      spin?.setAttribute('aria-pressed', String(animateOrbit))
+      let openingElapsed
+      if (opening) {
+        opening.start ??= time
+        openingElapsed = clamp(time-opening.start,0,STAR_CHART_OPEN_MS)
+        const t=openingElapsed/STAR_CHART_OPEN_MS
+        const ease=t<.5 ? 4*t*t*t : 1-(-2*t+2)**3/2
+        view.yaw=opening.yaw+.35*(1-ease)
+        view.pitch=homePitch
+        view.dist=overviewDist*(1+.9*(1-ease))
+        if (t===1) opening=null
+      } else if (motion) {
         const t = clamp((time - motion.start) / 380, 0, 1)
         const ease = t * t * (3 - 2 * t)
         for (const key of ['x', 'y', 'z', 'yaw', 'pitch']) view[key] = motion.from[key] + (motion.target[key] - motion.from[key]) * ease
         view.dist = Math.exp(Math.log(motion.from.dist) * (1 - ease) + Math.log(motion.target.dist) * ease)
         if (t >= 1) motion = null
       }
-      if (animateOrbit && !motion) {
+      if (animateOrbit && !motion && openingElapsed===undefined) {
         const elapsed = time - (lastOrbitTime ?? time)
         // Decreasing camera yaw turns the globe counterclockwise around its vertical axis.
         view.yaw = (view.yaw - elapsed * FULL_TURN / OVERVIEW_REVOLUTION_MS) % FULL_TURN
         lastOrbitTime = time
       }
+      const hasSelection = selected !== null || activeGoal !== null || activeDomain !== null
+      const animateGoals = !chart && !hasSelection && goalView !== 'satellite' && ringGoals.length > 0 &&
+        domainsVisible && !pointFilter && !reducedMotion?.matches
+      if(animateGoals) {
+        const elapsed=Math.max(0,Math.min(100,time-(lastGoalTime ?? time)))
+        for(const satellite of ringGoals) {
+          satellite.phase=(satellite.phase+elapsed*FULL_TURN/(240000+satellite.orbit*30000))%FULL_TURN
+          Object.assign(satellite.position,global.KnowledgeDomainAtlas.ringPoint(graph.sphereRadius,homeYaw,homePitch,satellite.phase,0,satellite.orbit))
+        }
+        lastGoalTime=time
+      } else lastGoalTime=null
+      // One phase drives both renderers and the goal links. Reduced motion keeps a still trail.
+      const stream = goalView === 'stream'
+      const nodeLinks = selected && (pointFilter === 'cross-course' ? selected.relations.length :
+        !pointFilter && (selected.parent || selected.children.length || selected.relations.length))
+      const goalLinks = domainsVisible && !pointFilter && (activeGoal !== null || activeDomain !== null)
+      const animateFlow = stream && !reducedMotion?.matches && Boolean(nodeLinks || goalLinks)
+      const flowTime = stream ? (animateFlow ? (time % 3200) / 3200 : 0) : null
       const a = basis(view)
+      const intro = Boolean(host.inert && introContext)
+      if (intro) {
+        // The introduction offsets and scales the globe. Project the sky across the whole stage.
+        const width=introStars.clientWidth, height=introStars.clientHeight
+        const background=introStars.getBoundingClientRect(), globe=host.getBoundingClientRect()
+        if (width && height && background.width && background.height) {
+          if (introStars.width!==Math.round(width*dpr)) introStars.width=Math.round(width*dpr)
+          if (introStars.height!==Math.round(height*dpr)) introStars.height=Math.round(height*dpr)
+          const scale=width/background.width
+          const cx=(globe.left+globe.width/2-background.left)*scale
+          const cy=(globe.top+globe.height/2-background.top)*height/background.height
+          introContext.setTransform(dpr,0,0,dpr,0,0)
+          introContext.clearRect(0,0,width,height)
+          global.KnowledgeDomainAtlasPaint.drawStars(introContext,width,height,a,focal*globe.width*scale/w,darkMode,cx,cy)
+        }
+      }
       dotCells.fill(0)
       for (const group of graph.groups) {
         for (const n of group.nodes) {
           project(n, view, a, w, h, focal)
+          if (chart) {
+            const outward = (n.x*a.sx+n.z*a.cx)*a.cp+n.y*a.sp
+            n.visible &&= outward * view.dist > graph.sphereRadius ** 2
+            n.diameter = chart.diameter(n, selected, overviewDist/view.dist)
+          }
+          if (stream) n.diameter = n.kind === 0 ? n.diameter * STREAM_COURSE_SCALE + STREAM_COURSE_PADDING : n.diameter * 0.65 + 4
           if (!matchesPointFilter(n)) n.visible = false
           if (n.visible && n.sx >= 0 && n.sy >= 0 && n.sx < w && n.sy < h) dotCells[dotCell(n.sx, n.sy)] = 1
         }
       }
       updateLocator()
-      const core=terrain?.draw(view,a,focal,selected,overviewDist,mapVisible?mapBox:null,domainsVisible,activeDomain,activeGoal,darkMode,Boolean(pointFilter))
-      backend.draw(view, a, selected, core, darkMode)
+      let chartMoving=false
+      if (chart) chartMoving=chart.paint({view, a, focal, overviewDist, selected, domainsVisible, activeDomain, activeGoal, darkMode, pointFilter, mapBox,
+        time, intro, openingElapsed, reducedMotion:Boolean(reducedMotion?.matches)})
+      else {
+        const core=terrain?.draw(view,a,focal,selected,overviewDist,mapVisible?mapBox:null,domainsVisible,activeDomain,activeGoal,darkMode,pointFilter,flowTime)
+        backend.draw(view, a, selected, core, darkMode, flowTime)
+      }
       hoverRing.hidden = !hover?.visible
       if (hover?.visible) {
         const size = Math.max(13, hover.diameter + 4)
@@ -1101,7 +1407,7 @@
         hoverRing.style.transform = 'translate(' + (hover.sx - size / 2) + 'px,' + (hover.sy - size / 2) + 'px)'
       }
       placeLabels()
-      if (motion || animateOrbit) request()
+      if (opening || motion || animateOrbit || animateGoals || animateFlow || chartMoving) request()
     }
 
     function captureFrame() {
@@ -1119,6 +1425,7 @@
     }
 
     function translate(dx, dy, scale) {
+      if (chart) return
       const a = basis(view)
       view.x += (dx * a.cx - dy * a.sx * a.sp) * scale
       view.y += dy * a.cp * scale
@@ -1198,6 +1505,7 @@
       if (!prev) {
         if (pointers.size || e.pointerType === 'touch') return
         const n = pick(p)
+        chart?.showTip(n,p)
         const node=n?.act ? null : n
         if (node !== hover) { hover = node; request() }
         canvas.style.cursor = n ? 'pointer' : 'grab'
@@ -1242,12 +1550,15 @@
     listen(canvas, 'pointerup', e => finish(e, true))
     listen(canvas, 'pointercancel', e => finish(e, false))
     listen(canvas, 'lostpointercapture', e => finish(e, false))
-    listen(canvas, 'pointerleave', () => { if (!pointers.size && hover) { hover = null; request() } })
+    listen(canvas, 'pointerleave', () => {
+      chart?.showTip(null)
+      if (!pointers.size && hover) { hover = null; request() }
+    })
     listen(canvas, 'contextmenu', e => e.preventDefault())
     function wheelZoom(e) {
       e.preventDefault()
       const p = at(e), multiplier = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? h : 1
-      zoom(Math.exp(-clamp(e.deltaY * multiplier, -400, 400) * 0.0025), p.x, p.y)
+      zoom(Math.exp(-clamp(e.deltaY * multiplier, -400, 400) * (chart ? .00125 : .0025)), p.x, p.y)
     }
     listen(canvas,'wheel',wheelZoom,{passive:false})
     if(terrain) listen(terrain.layer,'wheel',wheelZoom,{passive:false})
@@ -1269,16 +1580,21 @@
     listen(labels, 'click', e => select(e.target._knowledgeNode))
     const observer = global.ResizeObserver ? new global.ResizeObserver(resize) : null
     observer?.observe(host)
-    listen(canvas, 'webglcontextrestored', () => { if (w && h) { backend.resize(w, h, dpr); request() } })
+    listen(canvas, 'webglcontextrestored', () => { if (backend && w && h) { backend.resize(w, h, dpr); request() } })
     listen(global, 'resize', resize)
     if (reducedMotion?.addEventListener) listen(reducedMotion, 'change', () => {
+      if (opening && reducedMotion.matches) {
+        view = fit(null,opening.yaw,homePitch)
+        opening = null
+      }
       lastOrbitTime = null
+      requestedSpin = false
       request()
     })
     function setPointFilter(filter) {
       if (destroyed || pointFilter===filter) return
       pointFilter = filter
-      backend.setPointFilter(filter)
+      backend?.setPointFilter(filter)
       hover = null
       if (filter) clearGoal()
       for (const [ci, dot] of dots.entries()) {
@@ -1288,10 +1604,24 @@
       request()
     }
     function setCrossCourseOnly(value) { setPointFilter(value ? 'cross-course' : '') }
+    function playOpening() {
+      if (!chart || destroyed || reducedMotion?.matches || selected || activeGoal!==null || activeDomain!==null || pointFilter) return
+      motion = null
+      opening = {start:null,yaw:homeYaw+Math.round((view.yaw-homeYaw)/FULL_TURN)*FULL_TURN}
+      lastOrbitTime = null
+      cameraWasMoved = false
+      request()
+    }
     setPointFilter(options.pointFilter || (options.crossCourseOnly === true ? 'cross-course' : ''))
     paintSceneTheme()
     resize()
-    return { focus, zoom, reset, pauseRotation, clearGoal, locateGoal, clearDomain, locateDomain, setDarkMode, setCrossCourseOnly, setPointFilter, captureFrame, setDomainsVisible(show) {
+    if (options.playOpening) playOpening()
+    return { setGoalView(value) {
+      if (destroyed || !['ring','stream','satellite'].includes(value) || value===goalView) return
+      goalView=value
+      stage.dataset.goalView=value
+      request()
+    }, refresh:request, focus, zoom, reset, pauseRotation, clearGoal, locateGoal, clearDomain, locateDomain, setDarkMode, setCrossCourseOnly, setPointFilter, captureFrame, setDomainsVisible(show) {
       if(destroyed || !atlas || domainsVisible===show) return
       domainsVisible=show
       if(!show) { clearGoal(); clearDomain() }
@@ -1303,7 +1633,8 @@
       observer?.disconnect()
       for (const unlisten of listeners) unlisten()
       pointers.clear()
-      backend.destroy()
+      backend?.destroy()
+      chart?.destroy()
       stage.remove()
       if (previousPosition !== host.style.position && host.style.position === 'relative') host.style.position = previousPosition
     } }

@@ -1,0 +1,213 @@
+{
+  "source": {
+    "workbook": "岗位群汇总_定稿.xlsx",
+    "sheets": [
+      "岗位群成员",
+      "岗位群详情"
+    ],
+    "snapshotDate": "2026-11-24",
+    "sha256": "68eaa4d3549e8910f03c0c6c2fad8a48ca1ba85712ac1df4fc1cb4215976b204",
+    "membershipRowCount": 42663,
+    "basis": "按岗位群成员表所列产业链拆分关联，链内按岗位ID和岗位群ID分别去重。岗位群成员名称与详情表名称精确连接。"
+  },
+  "chains": [
+    {
+      "id": "chain-9481f42383",
+      "name": "半导体与集成电路产业链",
+      "jobGroupCount": 27,
+      "jobCount": 111
+    },
+    {
+      "id": "chain-f7b6bda244",
+      "name": "纺织产业链",
+      "jobGroupCount": 41,
+      "jobCount": 311
+    },
+    {
+      "id": "chain-131d5e2458",
+      "name": "高端装备与智能制造产业链",
+      "jobGroupCount": 131,
+      "jobCount": 1647
+    },
+    {
+      "id": "chain-f080adfe8c",
+      "name": "工业生产与设备综合服务产业链",
+      "jobGroupCount": 237,
+      "jobCount": 3806
+    },
+    {
+      "id": "chain-a2c0830779",
+      "name": "公共管理与社会服务产业链",
+      "jobGroupCount": 60,
+      "jobCount": 902
+    },
+    {
+      "id": "chain-ca3e2403b8",
+      "name": "机器人产业链",
+      "jobGroupCount": 14,
+      "jobCount": 52
+    },
+    {
+      "id": "chain-9e9e843530",
+      "name": "基础设施与城市建设产业链",
+      "jobGroupCount": 163,
+      "jobCount": 2881
+    },
+    {
+      "id": "chain-b4e85e2302",
+      "name": "教育服务产业链",
+      "jobGroupCount": 53,
+      "jobCount": 2678
+    },
+    {
+      "id": "chain-00a41d373f",
+      "name": "金融服务产业链",
+      "jobGroupCount": 37,
+      "jobCount": 2343
+    },
+    {
+      "id": "chain-46077db1fa",
+      "name": "居民生活与修理服务产业链",
+      "jobGroupCount": 50,
+      "jobCount": 489
+    },
+    {
+      "id": "chain-4e368ae532",
+      "name": "科学研究与科技服务产业链",
+      "jobGroupCount": 44,
+      "jobCount": 294
+    },
+    {
+      "id": "chain-1e25bc3077",
+      "name": "空天装备与低空经济产业链",
+      "jobGroupCount": 60,
+      "jobCount": 230
+    },
+    {
+      "id": "chain-9b646eb12e",
+      "name": "矿产资源开发与矿业服务产业链",
+      "jobGroupCount": 25,
+      "jobCount": 307
+    },
+    {
+      "id": "chain-16d104cadf",
+      "name": "旅游住宿与会展服务产业链",
+      "jobGroupCount": 26,
+      "jobCount": 824
+    },
+    {
+      "id": "chain-b04225e061",
+      "name": "绿色环保与资源循环产业链",
+      "jobGroupCount": 48,
+      "jobCount": 527
+    },
+    {
+      "id": "chain-7294441cde",
+      "name": "农林牧渔与农业服务产业链",
+      "jobGroupCount": 62,
+      "jobCount": 434
+    },
+    {
+      "id": "chain-6e6e267028",
+      "name": "汽车与智能网联汽车产业链",
+      "jobGroupCount": 49,
+      "jobCount": 627
+    },
+    {
+      "id": "chain-ff970ee9c1",
+      "name": "轻工家居与日用消费品产业链",
+      "jobGroupCount": 41,
+      "jobCount": 427
+    },
+    {
+      "id": "chain-75155ff272",
+      "name": "人工智能产业链",
+      "jobGroupCount": 28,
+      "jobCount": 184
+    },
+    {
+      "id": "chain-9950c9af20",
+      "name": "软件与数字安全产业链",
+      "jobGroupCount": 62,
+      "jobCount": 936
+    },
+    {
+      "id": "chain-7e83ad96d8",
+      "name": "商贸流通与电子商务产业链",
+      "jobGroupCount": 72,
+      "jobCount": 9106
+    },
+    {
+      "id": "chain-29e527716f",
+      "name": "石油化工产业链",
+      "jobGroupCount": 31,
+      "jobCount": 470
+    },
+    {
+      "id": "chain-8312fecd94",
+      "name": "食品饮料产业链",
+      "jobGroupCount": 93,
+      "jobCount": 892
+    },
+    {
+      "id": "chain-59d9997d54",
+      "name": "数据要素与数字经济产业链",
+      "jobGroupCount": 63,
+      "jobCount": 725
+    },
+    {
+      "id": "chain-2fe026fb22",
+      "name": "文化传媒与体育服务产业链",
+      "jobGroupCount": 100,
+      "jobCount": 2672
+    },
+    {
+      "id": "chain-87cb7e671c",
+      "name": "现代物流与交通运输产业链",
+      "jobGroupCount": 82,
+      "jobCount": 1695
+    },
+    {
+      "id": "chain-0cacfa927a",
+      "name": "新材料产业链",
+      "jobGroupCount": 23,
+      "jobCount": 150
+    },
+    {
+      "id": "chain-f49e7ff713",
+      "name": "新能源与电力装备产业链",
+      "jobGroupCount": 65,
+      "jobCount": 1054
+    },
+    {
+      "id": "chain-5f6ad92dd2",
+      "name": "新型显示与虚拟现实产业链",
+      "jobGroupCount": 32,
+      "jobCount": 83
+    },
+    {
+      "id": "chain-e01128f97f",
+      "name": "新一代信息基础设施产业链",
+      "jobGroupCount": 71,
+      "jobCount": 663
+    },
+    {
+      "id": "chain-866bbe01b5",
+      "name": "医药生物与医疗健康产业链",
+      "jobGroupCount": 138,
+      "jobCount": 2062
+    },
+    {
+      "id": "chain-42904634f9",
+      "name": "智能物联与消费电子产业链",
+      "jobGroupCount": 120,
+      "jobCount": 695
+    },
+    {
+      "id": "chain-8cc979f8c0",
+      "name": "专业商务与企业运营服务产业链",
+      "jobGroupCount": 88,
+      "jobCount": 4582
+    }
+  ]
+}

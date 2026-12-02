@@ -2,20 +2,22 @@
 ;(function(root) {
   const tau=2*Math.PI
   const day={
+    starCool:'#6889af',starWarm:'#a58b69',
     mapOcean:'#eef5f9',mapGrid:'#d6e2e9',mapBorder:'95',mapFill:'25',
     ocean:[[0,'#fbfdff'],[.68,'#edf5fa'],[.94,'#dcebf4'],[1,'#dbe9f2']],
     rim:'#b4cddc',outerRim:'#dceaf2',graticule:'#97b3c442',
-    land:{rear:'05',overview:'13',selected:'15',nearby:'09',linked:'42',muted:'07'},
-    coast:{normal:'56',selected:'76',linked:'d0',muted:'30'},
-    link:{normal:'80',dense:'60',muted:'46',underlay:'#ffffffd9',markerRim:'#fff'},
+    land:{rear:'03',overview:'0c',selected:'0e',nearby:'05',linked:'24',muted:'04'},
+    coast:{normal:'38',selected:'50',linked:'7c',muted:'1c'},
+    link:{normal:'80',dense:'60',muted:'46',markerRim:'#fff'},
   }
   const night={
+    starCool:'#c6dfff',starWarm:'#efdab6',
     mapOcean:'#102133',mapGrid:'#20394b',mapBorder:'c0',mapFill:'35',
-    ocean:[[0,'#274359bc'],[.66,'#172e42c7'],[.91,'#122636dd'],[1,'#33566bcb']],
-    rim:'#8fc1db86',outerRim:'#6195b526',graticule:'#96c3db39',
-    land:{rear:'06',overview:'1b',selected:'28',nearby:'0c',linked:'3b',muted:'08'},
-    coast:{normal:'76',selected:'b0',linked:'fa',muted:'35'},
-    link:{normal:'a0',dense:'68',muted:'56',underlay:'#091522dc',markerRim:'#d9f1ff'},
+    ocean:[[0,'#27435924'],[.66,'#172e4226'],[.91,'#1226362a'],[1,'#33566b38']],
+    rim:'#8fc1db50',outerRim:'#6195b518',graticule:'#96c3db1c',
+    land:{rear:'03',overview:'0e',selected:'14',nearby:'07',linked:'1c',muted:'04'},
+    coast:{normal:'42',selected:'60',linked:'88',muted:'20'},
+    link:{normal:'a0',dense:'68',muted:'56',markerRim:'#d9f1ff'},
   }
   function coordinates(canvas,w,h,dpr) {
     canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr)
@@ -95,6 +97,32 @@
     }
     return image
   }
+  // The stars occupy a distant sphere. Camera rotation moves them without changing their size.
+  let seed=217
+  function randomStar() {
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0
+    return seed/4294967296
+  }
+  const stars=Array.from({length:4800},()=>{
+    const y=randomStar()*2-1, lon=randomStar()*tau, ring=Math.sqrt(1-y*y)
+    const brightness=randomStar(), hue=randomStar()
+    return {x:ring*Math.sin(lon), y, z:ring*Math.cos(lon), brightness,
+      color:hue<.1?'#b8ceff':hue<.17?'#ffe1ab':'#e1e8f5'}
+  })
+  function drawStars(c,width,height,a,focal,dark,cx=width/2,cy=height/2) {
+    for (const star of stars) {
+      const along=star.x*a.sx+star.z*a.cx, depth=-(along*a.cp+star.y*a.sp)
+      if (depth<=0) continue
+      const scale=focal/depth
+      const x=cx+(star.x*a.cx-star.z*a.sx)*scale
+      const y=cy-(star.y*a.cp-along*a.sp)*scale
+      if (x<0 || y<0 || x>width || y>height) continue
+      c.fillStyle=dark ? star.color : '#7392ae'
+      c.globalAlpha=(dark?.79:.40)*(.22+.78*star.brightness)
+      c.beginPath(); c.arc(x,y,.38+star.brightness*.51,0,tau); c.fill()
+    }
+    c.globalAlpha=1
+  }
   function mount(stage,graph,atlas,satellites,options) {
     const doc=stage.ownerDocument,canvas=doc.createElement('canvas'),layer=doc.createElement('div')
     canvas.className='kdg-globe-terrain';canvas.setAttribute('aria-hidden','true')
@@ -136,6 +164,23 @@
       layer.appendChild(name)
       return {el,name,action,index,position,goal}
     })
+    const ringGoals=(options.ringGoals || []).map(({index,position,orbit=0})=>{
+      const goal=atlas.goals[index], action=()=>options.onGoal?.(index)
+      const el=button('kdg-ring-goal',goal.title,action)
+      const marker=button('kdg-ring-anchor','',action)
+      marker.dataset.goal=String(index)
+      marker.dataset.orbit=String(orbit)
+      el.dataset.orbit=String(orbit)
+      marker.title=goal.title
+      marker.setAttribute('aria-label','定位培养目标，'+goal.title)
+      marker.style.setProperty('--ripple-delay',(-index*.47)+'s')
+      el.dataset.goal=String(index)
+      el.title=goal.text
+      el.setAttribute('aria-label','查看培养目标及关联知识领域，'+goal.title)
+      return {index,position,goal,action,el,marker,orbit}
+    })
+    // Ring view repeats a lone goal on its far side. Stream view uses one light per entity.
+    const streamGoals = ringGoals.length === 2 && ringGoals[0].index === ringGoals[1].index ? ringGoals.slice(0,1) : ringGoals
     // Store graticule samples in world space so rotation and the atlas use one globe.
     const grid=[]
     const R=graph.sphereRadius
@@ -149,21 +194,47 @@
     }
     for(let i=0;i<12;i++) gridLine(i*tau/12,-Math.PI/2,0,Math.PI/40,40)
     for(let j=-2;j<=2;j++) gridLine(0,j*Math.PI/6,tau/70,0,70)
-    const workspaceOverlays = stage.closest('.kdg-workspace')?.querySelectorAll('.kdg-graph-search, .kdg-detail, .kdg-viewport-controls, .kdg-initialize')
+    const workspaceOverlays = stage.closest('.kdg-workspace')?.querySelectorAll('.kdg-graph-search, .kdg-detail, .kdg-viewport-controls, .kdg-initialize, .kdg-goal-view')
     let w,h,dpr,ctx,boxes=[],regionPaths=[],globeDisk=null
+    const skyCanvas=doc.createElement('canvas')
+    skyCanvas.className='kdg-star-field'
+    skyCanvas.setAttribute('aria-hidden','true')
+    stage.appendChild(skyCanvas)
+    let skyContext, skyPalette, skyYaw, skyPitch
     function resize(width,height,pixelRatio) {
       w=width;h=height;dpr=pixelRatio;ctx=coordinates(canvas,w,h,dpr)
+      skyContext=coordinates(skyCanvas,w,h,dpr)
+      skyPalette=null
     }
-    function draw(view,a,focal,selected,overviewDist,avoid,domainsVisible,activeDomain,activeGoal,darkMode=false,pointsFiltered=false) {
+    function draw(view,a,focal,selected,overviewDist,avoid,domainsVisible,activeDomain,activeGoal,darkMode=false,pointsFiltered=false,flowTime=null) {
       if (!ctx) return
       const paint=darkMode ? night : day
+      if (!options.hasIntroSky?.() && (skyPalette!==paint || skyYaw!==view.yaw || skyPitch!==view.pitch)) {
+        skyContext.clearRect(0,0,w,h)
+        drawStars(skyContext,w,h,a,focal,darkMode)
+        skyPalette=paint;skyYaw=view.yaw;skyPitch=view.pitch
+      }
+      const goalView=options.getGoalView?.() || 'satellite'
+      const stream = goalView === 'stream'
+      for(const {el,marker} of ringGoals) {el.hidden=true;marker.hidden=true}
       ctx.clearRect(0,0,w,h);boxes=[];regionPaths=[];globeDisk=null
       const goalFocused=activeGoal!==null, domainFocused=activeDomain!==null
       const linkedDomains=goalFocused ? new Set(atlas.goals[activeGoal].domains.map(d=>d.index))
         : domainFocused ? new Set([activeDomain]) : null
-      const relatedDomains=domainsVisible && selected ? new Set(root.KnowledgeDomainAtlas.relatedDomains(atlas,selected.path)) : null
+      const relatedDomains=domainsVisible ? selected
+        ? new Set(root.KnowledgeDomainAtlas.relatedDomains(atlas,selected.path))
+        : pointsFiltered === 'cross-domain' ? new Set(graph.sharedNodes.flatMap(node=>node.domains)) : null : null
+      // The introduction translates/scales the scene; keep captions inside its visible viewport.
+      const viewport=stage.closest('.kdg-stage')?.getBoundingClientRect()
+      const sceneRect=viewport ? stage.getBoundingClientRect() : null
+      const visible=viewport && sceneRect.width && sceneRect.height ? {
+        left:Math.max(0,(viewport.left-sceneRect.left)*w/sceneRect.width),
+        right:Math.min(w,(viewport.right-sceneRect.left)*w/sceneRect.width),
+        top:Math.max(0,(viewport.top-sceneRect.top)*h/sceneRect.height),
+        bottom:Math.min(h,(viewport.bottom-sceneRect.top)*h/sceneRect.height),
+      } : {left:0,right:w,top:0,bottom:h}
       const overlayBoxes = []
-      if ((goalFocused || domainFocused || relatedDomains?.size) && workspaceOverlays?.length) {
+      if ((goalView!=='satellite' || goalFocused || domainFocused || relatedDomains?.size) && workspaceOverlays?.length) {
         const scene = stage.getBoundingClientRect()
         const scaleX = w / scene.width, scaleY = h / scene.height
         for (const overlay of workspaceOverlays) {
@@ -219,22 +290,6 @@
         }
         ctx.strokeStyle=paint.graticule;ctx.lineWidth=.8;ctx.stroke()
       }
-      // Clip surface tiles at the visible horizon. A single fill per region avoids seams.
-      function triangle(p,q,s,path) {
-        const points=[p,q,s]
-        if (points.some(v=>v.depth<.2) || points.every(v=>v.front<=0)) return
-        let old=s,first=true
-        for (const v of points) {
-          if ((v.front>0)!==(old.front>0)) {
-            const t=old.front/(old.front-v.front),x=old.x+(v.x-old.x)*t,y=old.y+(v.y-old.y)*t
-            if(first)path.moveTo(x,y);else path.lineTo(x,y)
-            first=false
-          }
-          if(v.front>0){if(first)path.moveTo(v.x,v.y);else path.lineTo(v.x,v.y);first=false}
-          old=v
-        }
-        path.closePath()
-      }
       const anchors=regions.map(r=>project(r.center))
       if(domainsVisible) for(const [di,r] of regions.entries()) {
         if (r.domain.deleted) continue
@@ -247,16 +302,7 @@
           ctx.beginPath();back.forEach((p,j)=>{if(j)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y)})
           ctx.closePath();ctx.fillStyle=r.domain.color+paint.land.rear;ctx.fill()
         }
-        let previous
-        for(const ring of r.rings) {
-          const next=ring.map(project)
-          for(let j=0;j<next.length;j++) {
-            const k=(j+1)%next.length
-            if (previous) {triangle(previous[j],next[j],next[k],path);triangle(previous[j],next[k],previous[k],path)}
-            else triangle(middle,next[j],next[k],path)
-          }
-          previous=next
-        }
+        const previous=root.KnowledgeDomainAtlas.traceSurface(path,r,middle,project)
         const fill=linkedDomains ? (linked?paint.land.linked:paint.land.muted)
           : (globalView?paint.land.overview:active?paint.land.selected:paint.land.nearby)
         ctx.fillStyle=r.domain.color+fill;ctx.fill(path)
@@ -267,7 +313,7 @@
           if(p.depth>1&&q.depth>1&&p.front>=0&&q.front>=0){ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y)}
         }
         ctx.strokeStyle=r.domain.color+(linked?paint.coast.linked:linkedDomains?paint.coast.muted:active?paint.coast.selected:paint.coast.normal)
-        ctx.lineWidth=linked?1.8:active?1.15:.9;ctx.stroke()
+        ctx.lineWidth=linked?1.05:active?.85:.65;ctx.stroke()
       }
       if(domainsVisible) {
         ctx.save()
@@ -283,7 +329,7 @@
       }
       function show(el,x,y,width,height,act) {
         const left=x-width/2,top=y-height/2
-        if (left<1||top<1||left+width>w-1||top+height>h-1) {el.hidden=true;return false}
+        if (left<visible.left+1||top<visible.top+1||left+width>visible.right-1||top+height>visible.bottom-1) {el.hidden=true;return false}
         el.hidden=false;el.style.transform='translate('+Math.round(left)+'px,'+Math.round(top)+'px)'
         el.style.width=width+'px';el.style.height=height+'px'
         boxes.push({x:left,y:top,w:width,h:height,act})
@@ -297,7 +343,7 @@
       }
       const overlaps=(x,y,width,height,obstacles=[...boxes,...reserved])=>obstacles.some(b=>x-width/2 < b.x+b.w+4 && x+width/2>b.x-4 && y-height/2<b.y+b.h+4 && y+height/2>b.y-4)
       function nearestLabel(base,width,height,obstacles) {
-        const left = width/2+6, right = w-width/2-6, top = height/2+6, bottom = h-height/2-6
+        const left = visible.left+width/2+6, right = visible.right-width/2-6, top = visible.top+height/2+6, bottom = visible.bottom-height/2-6
         if (width<=0 || right<left || bottom<top) return null
         const fitX = x => Math.max(left, Math.min(right,x))
         const fitY = y => Math.max(top, Math.min(bottom,y))
@@ -329,7 +375,7 @@
         ctx.strokeStyle=region.domain.color;ctx.lineWidth=1;ctx.stroke()
       }
       // The land, its labels and its connections use the same visibility toggle.
-      for (const r of regions) r.title.hidden=true
+      for (const r of regions) {r.title.hidden=true;r.title.toggleAttribute('data-overview',false)}
       for (const {el,name,index} of goalSatellites) {
         el.hidden=true;name.hidden=true
         const pressed=String(index===activeGoal)
@@ -339,7 +385,7 @@
       if (!domainsVisible) return core
       if (relatedDomains?.size) {
         reserved.push(...overlayBoxes)
-        if (selected.visible) {
+        if (selected?.visible) {
           const r = selected.diameter / 2 + 5
           reserved.push({x:selected.sx-r,y:selected.sy-r,w:2*r,h:2*r})
         }
@@ -371,6 +417,103 @@
         position ??= nearestLabel(preferred,width,height,obstacles) ?? nearestLabel(preferred,width,height,hardObstacles)
         if (position) show(region.title,position.x,position.y,width,height,region.action)
       }
+      if (globalView && goalView!=='satellite' && !pointsFiltered && ringGoals.length) {
+        // Each companion orbit uses a distinct world-space plane; up to ten goals share one orbit.
+        ctx.save()
+        for(let orbit=0;orbit<(options.orbitCount || 3);orbit++) {
+          const secondary=orbit!==0
+          ctx.setLineDash(stream ? [3,6] : [4,6])
+          ctx.strokeStyle=darkMode ? (secondary?'#91b8da80':'#b4dbefb5') : (secondary?'#446d99ad':'#3e6895c7')
+          ctx.lineWidth=secondary ? 1 : 1.15
+          ctx.shadowColor=darkMode?'#a0d5ee55':'transparent';ctx.shadowBlur=secondary || stream ? 0 : 5
+          ctx.beginPath()
+          let previous=null
+          for(let i=0;i<=240;i++) {
+            const world=options.ringPoint(i*tau/240,0,orbit),p=project(world)
+            const occluded=behindGlobe(world)
+            if(p.depth<1 || (occluded&&!secondary)) {previous=null;continue}
+            if(previous) ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y)
+            previous=p
+          }
+          ctx.stroke()
+        }
+        ctx.restore()
+        const highlighted=[]
+        const labelledOrbits=new Set()
+        let titleCount=0
+        const labelLimit=Math.max(options.orbitCount || 1,w<680 ? 3 : 5)
+        const projected=(stream ? streamGoals : ringGoals).map(s=>({s,p:project(s.position),active:s.index===activeGoal,
+          muted:domainFocused && !s.goal.domains.some(({index})=>index===activeDomain)}))
+          .sort((a,b)=>Number(b.active)-Number(a.active)||Number(a.muted)-Number(b.muted)||a.p.depth-b.p.depth)
+        reserved.push(...overlayBoxes)
+        if(!goalFocused && !domainFocused && !selected) {
+          const candidates=regions.map((r,index)=>({r,index,p:anchors[index]}))
+            .filter(({r,p})=>!r.domain.deleted && p.front>0 && p.depth>1 && p.x>20 && p.x<w-20 && p.y>40 && p.y<h-60)
+            .sort((a,b)=>b.p.front-a.p.front).slice(0,3)
+          for(const {r,index,p} of candidates) {
+            r.title.toggleAttribute('data-overview',true)
+            showLinkedDomain(index,p,false)
+          }
+        }
+        // Give every orbit one front-side caption before adding any extra captions.
+        const front=s=>s.position.x*eye.x+s.position.y*eye.y+s.position.z*eye.z>0
+        const candidates=projected.filter(({s,p})=>front(s) && p.depth>1 && p.x>=visible.left+15 && p.x<=visible.right-15 && p.y>=visible.top+15 && p.y<=visible.bottom-15)
+        const firstByOrbit=new Map()
+        for(const item of candidates) if(!firstByOrbit.has(item.s.orbit)) firstByOrbit.set(item.s.orbit,item)
+        const priority=new Set(firstByOrbit.values())
+        const ordered=[...priority,...projected.filter(item=>!priority.has(item))]
+        for(const {s,p,active,muted} of ordered) {
+          s.el.setAttribute('aria-pressed',String(active))
+          s.el.toggleAttribute('data-muted',muted || (goalFocused && !active))
+          if(p.depth<1) continue
+          const rear=!front(s)
+          s.marker.setAttribute('aria-pressed',String(active))
+          s.marker.toggleAttribute('data-muted',muted || (goalFocused && !active))
+          s.marker.toggleAttribute('data-rear',rear)
+          if(!show(s.marker,p.x,p.y,28,28,s.action)) continue
+          if (stream) {
+            for (const {index} of s.goal.domains) {
+              const base=anchors[index]
+              if (base.depth<=1) continue
+              const color=regions[index].domain.color
+              const linked=active || index===activeDomain
+              ctx.globalAlpha=linked ? 1 : (rear || muted || goalFocused ? .08 : .20)
+              ctx.beginPath();ctx.moveTo(base.x,base.y);ctx.lineTo(p.x,p.y)
+              ctx.strokeStyle=color+'72';ctx.lineWidth=.8;ctx.stroke()
+              if (linked) options.drawCurrent(ctx,base.x,base.y,p.x,p.y,flowTime+s.index*.618+index*.382,color,darkMode)
+              if(active) highlighted.push({base,index})
+            }
+            ctx.globalAlpha=1
+          }
+          if(rear || titleCount>=labelLimit || (labelledOrbits.has(s.orbit) && labelledOrbits.size<firstByOrbit.size)) continue
+          ctx.font='500 12px system-ui, sans-serif'
+          const width=Math.min(208,Math.max(90,ctx.measureText(s.goal.title).width+30),w*.36)
+          const height=Math.max(30,Math.ceil(ctx.measureText(s.goal.title).width/Math.max(20,width-28))*16+14)
+          const side=p.x<center.x ? -1 : 1, vertical=p.y<center.y ? -1 : 1
+          const preferred={x:p.x+side*(width/2+30),y:p.y+vertical*26}
+          const placement=nearestLabel(preferred,width,height,[...boxes,...reserved])
+          if(!placement || !show(s.el,placement.x,placement.y,width,height,s.action)) continue
+          titleCount++
+          labelledOrbits.add(s.orbit)
+          const color=s.goal.domains[0] ? regions[s.goal.domains[0].index].domain.color : '#88aaca'
+          s.el.style.setProperty('--goal-color',color)
+          s.marker.style.setProperty('--goal-color',color)
+          const edgeX=placement.x+(p.x<placement.x?-width/2:width/2),edgeY=Math.max(placement.y-height/2+5,Math.min(placement.y+height/2-5,p.y))
+          ctx.beginPath();ctx.moveTo(p.x,p.y)
+          const dx=edgeX-p.x
+          ctx.bezierCurveTo(p.x+dx*.38,p.y,edgeX-dx*.25,edgeY,edgeX,edgeY)
+          ctx.strokeStyle=darkMode?'#a2c3db66':'#466d98a6';ctx.lineWidth=.8;ctx.stroke()
+          if(!stream && (active || (domainFocused && !muted))) for(const {index} of s.goal.domains) {
+            const base=anchors[index],color=regions[index].domain.color
+            ctx.beginPath();ctx.moveTo(base.x,base.y);ctx.lineTo(p.x,p.y)
+            ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.stroke()
+            if(active) highlighted.push({base,index})
+          }
+        }
+        for(const {base,index} of highlighted) showLinkedDomain(index,base,true)
+        return core
+      }
+      if(goalView!=='satellite') return core
       if (!globalView) return core
       // Keep relationships visible through the globe, independently of icon placement.
       const projected=(pointsFiltered ? [] : goalSatellites).map(s=>{
@@ -404,7 +547,6 @@
       }
       for(const {base,p,color} of highlighted) {
         ctx.beginPath();ctx.moveTo(base.x,base.y);ctx.lineTo(p.x,p.y)
-        ctx.strokeStyle=paint.link.underlay;ctx.lineWidth=4.2;ctx.stroke()
         ctx.strokeStyle=color;ctx.lineWidth=2.3;ctx.stroke()
         ctx.beginPath();ctx.arc(base.x,base.y,3.9,0,tau)
         ctx.fillStyle=color;ctx.fill()
@@ -450,5 +592,5 @@
     }
     return {resize,draw,layer,nucleus,regionAt,containsGlobe,boxes:()=>boxes}
   }
-  root.KnowledgeDomainAtlasPaint={mount,miniature}
+  root.KnowledgeDomainAtlasPaint={mount,miniature,drawStars}
 })(globalThis)

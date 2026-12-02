@@ -78,7 +78,7 @@ test('standalone CMS initialization mirrors official major selection without cus
   ]) {
     assert.match(source, /id="initMajorPickerOverlay"/, `${label} should include initialization major picker`)
     assert.match(source, /选择教育部备案专业/, `${label} should name the ministry-filed major selection`)
-    assert.match(source, /可选择多个教育部备案专业，系统将合并匹配产业链数据/, `${label} should explain why the major is required`)
+    assert.match(source, /选择一个专业，查看相关产业链和岗位/, `${label} should explain why the major is required`)
     assert.match(source, /id="initMajorSearch"/, `${label} should support major search`)
     assert.match(source, /placeholder="搜索专业名称或专业代码"/, `${label} should search by name or code`)
     assert.match(source, /data-init-major-level="undergraduate"/, `${label} should support undergraduate majors`)
@@ -150,12 +150,9 @@ test('standalone CMS entries use workbook-generated major and relation data', ()
   ]) {
     assert.match(source, /import \{ industryDataset, industryMajorSelection as IndustryMajorSelection \} from/, `${label} should bundle canonical data and rules`)
     assert.match(source, /const industryMajorChainData = industryDataset/, `${label} should consume canonical data`)
-    assert.match(source, /getIndustryMajorProfile/, `${label} should use exact profile lookup`)
-    assert.match(source, /暂无确定关联产业链/, `${label} should render strict empty state`)
-    assert.match(source, /专业数据不存在，请重新选择专业/, `${label} should render missing-major feedback`)
     assert.match(source, /relation\.majorKey === major\.key/, `${label} should look up relations by composite key`)
-    assert.match(source, /activeChains = buildMultiMajorChains\(\)/, `${label} should use only confirmed profile chains`)
-    assert.match(source, /activeChains\.map\(\(chain\) => chain\.id\)/, `${label} should initially select confirmed chains`)
+    assert.match(source, /type="radio" name="init-official-major"/, `${label} should select one major`)
+    assert.match(source, /该专业暂无推荐产业链/, `${label} should render the recommendation empty state`)
     assert.doesNotMatch(source, /const officialIndustryMajors = \[/, `${label} should not embed major data`)
     assert.doesNotMatch(source, /const chains = \[/, `${label} should not embed chain data`)
     assert.doesNotMatch(source, /智能建造产业链', 96/, `${label} should not retain invented scores`)
@@ -180,21 +177,9 @@ test('industry chain cards show stable demo KPI fields', () => {
   assert.match(appVue, /toggleIndustryResearchChain\(chain\.id\)/)
   assert.match(appVue, /selectedIndustryResearchChainIds\.includes\(chain\.id\)/)
 
-  for (const [label, source] of [
-    ['root static html', rootLocalHtml],
-  ]) {
-    for (const field of ['产业环节', '包含岗位数', '包含企业数']) {
-      assert.match(source, new RegExp(field), `${label} should render ${field}`)
-    }
-    for (const field of ['匹配依据', '关系说明']) {
-      assert.doesNotMatch(source, new RegExp(field), `${label} should omit ${field}`)
-    }
-    assert.match(source, /'chain-75155ff272':\s*\{\s*jobCount:\s*128,\s*enterpriseCount:\s*37626\s*\}/, `${label} should use the AI demo KPI values`)
-    assert.doesNotMatch(source, /阶段：\$\{chain\.stage\}/, `${label} should hide the stage tag`)
-    assert.doesNotMatch(source, /置信度：\$\{chain\.confidence\}/, `${label} should hide the confidence tag`)
-    assert.doesNotMatch(source, /规则得分：\$\{chain\.score\}/, `${label} should hide the score tag`)
-    assert.doesNotMatch(source, /匹配度 \$\{chain\[2\]\}%/, `${label} should not render invented match percentages`)
-  }
+  assert.match(rootLocalHtml, /industry-chain-job-counts\.json/)
+  assert.match(rootLocalHtml, /<th scope="col">岗位群数<\/th>/)
+  assert.match(rootLocalHtml, /<th scope="col">岗位数<\/th>/)
 })
 
 test('industry chain recommendations support multi-select and pagination', () => {
@@ -223,13 +208,13 @@ test('associated industry chains mirror the selected chain choices', () => {
   for (const [label, source] of [
     ['root static html', rootLocalHtml],
   ]) {
-    assert.match(source, /id="associatedChainCard"/, `${label} should include an associated-chain card`)
+    assert.match(source, /class="associated-chain-card"/, `${label} should include an associated-chain card`)
     assert.match(source, /已关联产业链/, `${label} should label selected chains as associated`)
     assert.match(source, /id="associatedChainList"/, `${label} should render associated chain names`)
     assert.match(source, /renderAssociatedChains/, `${label} should update associated chains from selected choices`)
-    assert.match(source, /selected\.has\(chain\.id\)/, `${label} should link the associated list to selected chains`)
-    assert.match(source, />关联产业链</, `${label} should rename the recommendation section`)
-    assert.doesNotMatch(source, />推荐产业链</, `${label} should not show the old section title`)
+    assert.match(source, /selected\.has\(button\.dataset\.id\)/, `${label} should link the associated list to selected chains`)
+    assert.match(source, />推荐产业链</)
+    assert.match(source, />全量产业链 /)
   }
 })
 
@@ -247,9 +232,7 @@ test('industry research result displays associated official major without the ch
     ['root static html', rootLocalHtml],
   ]) {
     assert.match(source, /id="associatedMajorResults"/, `${label} should show the associated official major`)
-    assert.match(source, /id="associatedMajorCount"/, `${label} should render selected major name`)
-    assert.doesNotMatch(source, /id="chainSearch"/, `${label} should omit the chain search input`)
-    assert.doesNotMatch(source, /class="chain-tools"/, `${label} should omit the chain toolbar`)
+    assert.match(source, /id="catalogSearch"/, `${label} should support searching the full catalog`)
     assert.doesNotMatch(source, /自主添加产业链/, `${label} should omit custom chain creation`)
   }
 })
@@ -304,10 +287,8 @@ test('industry research CMS persists selected chains for demo handoff', () => {
     assert.match(source, /const industryBrowserBridge = createIndustryBrowserBridge\(window\)/)
     assert.match(source, /const persistSelection = \(\) =>/)
     assert.match(source, /industryBrowserBridge\.write\(/)
-    assert.match(source, /const activeChainIds = new Set\(activeChains\.map/)
     assert.match(source, /selected\.delete\(id\)/)
-    assert.match(source, /initialized:\s*selected\.size > 0/)
-    assert.match(source, /selectedChainIds:\s*\[\.\.\.selected\]/)
+    assert.match(source, /manualChainIds: selectedChainIds\.filter/)
   }
 })
 

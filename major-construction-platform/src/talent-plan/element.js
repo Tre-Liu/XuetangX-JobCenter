@@ -28,8 +28,8 @@
    root.addEventListener('pagehide',this.pagehideListener)
    this.render()
   }
-  disconnectedCallback(){clearTimeout(this.saveTimer);clearTimeout(this.searchTimer);clearTimeout(this.generationTimer);if(this.started){this.flushChapterActivity();if(this.pendingTextSave||this.pendingActivity?.length)this.save()}root.removeEventListener('storage',this.storageListener);root.removeEventListener('pagehide',this.pagehideListener)}
-  attributeChangedCallback(name,old,value){if(this.started&&old!==value){this.flushChapterActivity();if(this.pendingActivity?.length)this.save();if(name==='mode'){this.screen=value==='results'?'results':'home';this.viewResult=null;this.recordDialog=null}else{this.identityContext=null;this.revisionDraft=null}this.render()}}
+  disconnectedCallback(){this.revisionOperation=null;clearTimeout(this.saveTimer);clearTimeout(this.searchTimer);clearTimeout(this.generationTimer);if(this.started){this.flushChapterActivity();if(this.pendingTextSave||this.pendingActivity?.length)this.save()}root.removeEventListener('storage',this.storageListener);root.removeEventListener('pagehide',this.pagehideListener)}
+  attributeChangedCallback(name,old,value){if(this.started&&old!==value){this.flushChapterActivity();if(this.pendingActivity?.length)this.save();if(name==='mode'){this.revisionOperation=null;this.suggestion=null;this.screen=value==='results'?'results':'home';this.viewResult=null;this.recordDialog=null}else{this.identityContext=null;this.revisionDraft=null}this.render()}}
   get draft(){return this.state.draft}
   get identity(){const role=this.getAttribute?.('actor-role')||'professional-lead';return this.identityContext||{id:this.getAttribute?.('actor-id')||'local-'+role,name:this.getAttribute?.('actor-name')||M.roleLabel(role),role}}
   get identityPreview(){return this.getAttribute?.('identity-preview')!=='false'}
@@ -114,11 +114,18 @@
    const action=b.dataset.tp
    if(!action&&!b.dataset.tpStep&&!b.dataset.chapter&&!b.dataset.panel)return
    event.stopPropagation();if(b.disabled)return
-   if(this.busy)return
+   if(this.busy||this.revisionOperation?.phase==='apply')return
    this.error='';this.notice=''
    const d=this.draft
-   if(b.dataset.tpStep){const step=Number(b.dataset.tpStep);if(![1,2,3,5].includes(step))return;if(step<=d.step||!M.validateStep(d,d.step)){this.flushChapterActivity();d.step=step;this.save();this.render()}return}
-   if(b.dataset.chapter){this.flushChapterActivity();if(this.pendingActivity?.length)this.save();this.chapter=b.dataset.chapter;this.editing=false;this.suggestion=null;this.render();return}
+   if(b.dataset.tpStep){const step=Number(b.dataset.tpStep);if(![1,2,3,5].includes(step))return;if(step<=d.step||!M.validateStep(d,d.step)){this.revisionOperation=null;this.flushChapterActivity();d.step=step;this.save();this.render()}return}
+   if(b.dataset.chapter){
+    const nav=this.querySelector('.tp-chapter-nav'),left=nav?.scrollLeft||0,top=nav?.scrollTop||0
+    this.revisionOperation=null;this.flushChapterActivity();if(this.pendingActivity?.length)this.save()
+    this.chapter=b.dataset.chapter;this.editing=false;this.suggestion=null;this.render()
+    this.querySelector('.tp-chapter-nav')?.scrollTo(left,top)
+    this.querySelector('[data-chapter].selected')?.focus({preventScroll:true})
+    return
+   }
    if(b.dataset.panel){this.panel=b.dataset.panel;this.render();return}
    switch(action){
     case 'open-revisions':case 'open-activity':{
@@ -177,8 +184,8 @@
     case 'rich-image':this.querySelector('[data-rich-image]')?.click();return
     case 'new-upload':this.start('upload');return
     case 'new-standard':this.start('standard');this.draft.standardId='policy-position';this.save();this.render();return
-    case 'home':this.flushChapterActivity();if(this.screen==='flow')this.log('保存方案草稿');this.screen='home';this.viewResult=null;this.drawer=null;this.relation=null;this.save();this.render();this.navigate('workbench');return
-    case 'results':this.flushChapterActivity();this.screen='results';this.viewResult=null;this.save();this.render();this.navigate('results');return
+    case 'home':this.revisionOperation=null;this.suggestion=null;this.flushChapterActivity();if(this.screen==='flow')this.log('保存方案草稿');this.screen='home';this.viewResult=null;this.drawer=null;this.relation=null;this.save();this.render();this.navigate('workbench');return
+    case 'results':this.revisionOperation=null;this.suggestion=null;this.flushChapterActivity();this.screen='results';this.viewResult=null;this.save();this.render();this.navigate('results');return
     case 'resume':{
      if(b.dataset.id && this.state.drafts?.some(x=>x.id===b.dataset.id)){const target=this.state.drafts.find(x=>x.id===b.dataset.id);this.rememberCurrent();this.state.draft=M.copy(target);this.state.drafts=this.state.drafts.filter(x=>x.id!==target.id)}
      this.screen='flow';this.viewResult=null;this.log('继续修订培养方案','打开已保存草稿',{type:'resume'});this.save();this.render();return
@@ -242,16 +249,13 @@
     case 'toggle-edit':this.saveRich();this.editing=!this.editing;if(!this.editing)this.flushChapterActivity();break
     case 'toggle-compare':this.compare=!this.compare;this.editing=false;this.render();return
     case 'insert-reference':{const before=d.chapters[this.chapter]||'',count=d.citations.length;M.insertReference(d,this.chapter,b.dataset.id);this.markEdited();if(d.citations.length>count)this.log('引用规范依据',M.references.find(r=>r.id===b.dataset.id)?.title,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title||this.chapter,before,after:d.chapters[this.chapter]});break}
-    case 'suggest':this.suggest();return
+    case 'suggest':return this.runRevision(b.dataset.revisionShortcut!==undefined?'ability':'suggest',()=>this.suggest())
     case 'diagnose':this.diagnose();return
-    case 'regenerate-chapter':this.suggestion={title:'重新起草预览',text:M.generate(d)[this.chapter]||'',apply:true,replace:true};this.render();return
-    case 'apply-suggestion':{
-     const before=d.chapters[this.chapter]||''
-     if(this.suggestion.replace && d.chapterHtml)delete d.chapterHtml[this.chapter]
-     else if(d.chapterHtml?.[this.chapter])d.chapterHtml[this.chapter]+=R.paragraphs(this.suggestion.text)
-     d.chapters[this.chapter]=this.suggestion.replace?this.suggestion.text:`${d.chapters[this.chapter]||''}\n\n${this.suggestion.text}`
-     this.markEdited();this.log('应用章节修订建议',this.suggestion.title,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title||this.chapter,before,after:d.chapters[this.chapter]});this.suggestion=null;break
-    }
+    case 'regenerate-chapter':return this.runRevision('redraft',()=>{
+     const text=M.generate(this.draft)[this.chapter]||''
+     this.suggestion={title:'重新起草预览',text,apply:!!text.trim(),replace:true}
+    })
+    case 'apply-suggestion':return this.runRevision('apply',()=>this.applyChapterSuggestion())
     case 'publish':{
      if(!d.generated){this.show('请先生成方案正文',true);return}
      if(!M.chapterDefs(d).every(c=>(d.chapters[c.id]||'').trim())){this.show('部分章节正文为空，请补充后再保存至建设成果',true);return}
@@ -260,7 +264,7 @@
      this.log('保存至建设成果','创建独立归档版本',{type:'archive',after:{归档版本:result.id}})
      this.log('创建归档版本','来自培养方案：'+current.name,{planId:result.id,type:'archive',object:result.name,before:{来源方案:current.id},after:{归档版本:result.id}})
      if(!this.save()){this.state.results.pop();delete this.state.planRecords[result.id];this.pendingActivity=(this.pendingActivity||[]).filter(a=>a.planId!==result.id&&a.fields.action!=='保存至建设成果');return}
-     this.screen='results';this.viewResult=null;this.render();this.show('已保存独立版本，后续修订不会修改本次归档内容');this.navigate('results');return
+     this.revisionOperation=null;this.suggestion=null;this.screen='results';this.viewResult=null;this.render();this.show('已保存独立版本，后续修订不会修改本次归档内容');this.navigate('results');return
     }
     case 'view-result':this.viewResult=this.state.results.find(r=>r.id===b.dataset.id);this.screen='result';this.editing=false;this.compare=false;this.chapter='goals';this.render();return
     case 'revise-result':{const source=this.viewResult;this.rememberCurrent();this.state.draft={...M.copy(source),id:M.uid('plan'),mode:'existing',step:5,generated:true,baseline:M.copy(source.chapters),history:[]};Object.assign(M.ensureRecord(this.state,this.draft.id),{sourcePlanId:source.id,relation:'revision'});this.viewResult=null;this.screen='flow';this.log('基于归档版本继续修订',source.name,{type:'resume',before:{来源版本:source.id},after:{新草稿:this.draft.id}});this.save();this.render();return}
@@ -348,7 +352,7 @@
    this.trackChapterChange();R.setChapter(this.draft,this.chapter,editor.innerHTML);this.markEdited();this.pendingTextSave=true
   }
   formatRich(command,value=null){
-   if(!this.editing)return
+   if(!this.editing||this.revisionOperation?.phase==='apply')return
    this.restoreSelection()
    if(command==='fontSize'){
     document.execCommand('fontSize',false,'7')
@@ -403,10 +407,82 @@
    if(d.mode==='standard' && !d.citations.length){M.insertReference(d,d.standardId==='eng-outcomes'?'requirements':'goals',d.standardId)}
    this.log('生成方案建议稿',`按结构化规则组织${defs.length}个章节；保留已编辑章节`);this.busy=false;this.chapter='goals';this.editing=false;this.panel='refs';this.save();this.render()
   }
+  renderRevision(applying){
+   const selectors=['.tp-chapter-nav','.tp-document-scroll','.tp-assistant-content']
+   const positions=selectors.map(selector=>{const area=this.querySelector(selector);return [area?.scrollTop||0,area?.scrollLeft||0]})
+   if(applying)this.render()
+   else if(this.panel==='assistant'){
+    const phase=this.revisionOperation?.phase,assistant=this.querySelector('.tp-assistant-content')
+    if(assistant)assistant.innerHTML=V.revisionAssistant(this,phase)
+    const status=this.querySelector('[data-tp-revision-status]')
+    if(status)status.textContent=phase==='redraft'?'正在重新起草本章':phase?'正在生成修订建议':this.suggestion?'修订建议已生成':''
+   }
+   selectors.forEach((selector,index)=>this.querySelector(selector)?.scrollTo(positions[index][1],positions[index][0]))
+   this.renderNotice()
+  }
+  revealRevision(selector,container,focus=selector){
+   const area=this.querySelector(container),target=this.querySelector(selector)
+   if(area&&target)area.scrollTop=target.offsetTop-16
+   this.querySelector(focus)?.focus({preventScroll:true})
+  }
+  async runRevision(phase,work){
+   if(this.revisionOperation||this.viewResult||this.screen!=='flow'||this.draft?.step!==5||!this.draft.generated)return
+   const applying=phase==='apply'
+   if(applying&&(!this.suggestion?.apply||!this.suggestion.text.trim()))return
+   const defs=M.chapterDefs(this.draft)
+   if(!defs.some(c=>c.id===this.chapter))this.chapter=defs[0].id
+   const operation={phase,planId:this.draft.id,chapter:this.chapter}
+   if(applying)clearTimeout(this.saveTimer)
+   this.revisionOperation=operation
+   if(this.panel==='assistant'&&!applying)this.suggestion=null
+   this.renderRevision(applying)
+   if(applying)this.querySelector('.tp-revision-overlay')?.focus({preventScroll:true})
+   let completed=false
+   try{
+    // Both operations are local. Give the browser time to paint the feedback before updating the editor.
+    await new Promise(resolve=>setTimeout(resolve,360))
+    if(!this.isConnected||this.revisionOperation!==operation||this.draft?.id!==operation.planId||this.chapter!==operation.chapter)return
+    work();completed=true
+   }catch(err){
+    if(applying&&this.pendingTextSave)this.save()
+    this.error=err.message||(applying?'修订建议应用失败，请重试。':'修订建议生成失败，请重试。')
+   }finally{
+    if(this.revisionOperation===operation){
+     this.revisionOperation=null
+     if(this.isConnected){
+      this.renderRevision(applying)
+      if(applying){
+       if(completed&&this.querySelector('.tp-revision-legend'))this.revealRevision('[data-tp-revision]','.tp-document-scroll','.tp-revision-legend')
+       else this.querySelector(completed?'[data-tp="toggle-edit"]':'[data-tp="apply-suggestion"]')?.focus({preventScroll:true})
+      }else if(completed&&this.panel==='assistant'&&!this.contains(document.activeElement)){
+       this.revealRevision('.tp-suggestion','.tp-assistant-content','[data-tp="apply-suggestion"]')
+      }
+     }
+    }
+   }
+  }
   suggest(){
    const d=this.draft,js=M.selectedJobs(d),cs=M.selectedCourses(d)
    const skills=js.slice(0,3).flatMap(j=>j.abilities.filter(a=>a.category==='技能').slice(0,1).map(a=>`${j.name}：围绕“${a.name}”设置可观察的学习成果，明确实践任务与评价依据。`))
-   this.suggestion={title:'当前章节修订建议',text:[this.prompt?.trim()?`修订重点：${this.prompt.trim()}`:'修订重点：强化专业实践与数字技术应用。',...skills,`课程落实：结合${cs.slice(0,4).map(c=>c.name).join('、')}，补充课程目标、实践成果和考核标准。`].join('\n\n'),apply:true};this.panel='assistant';this.render()
+   this.suggestion={title:'当前章节修订建议',text:[this.prompt?.trim()?`修订重点：${this.prompt.trim()}`:'修订重点：强化专业实践与数字技术应用。',...skills,`课程落实：结合${cs.slice(0,4).map(c=>c.name).join('、')}，补充课程目标、实践成果和考核标准。`].join('\n\n'),apply:true}
+  }
+  applyChapterSuggestion(){
+   const d=this.draft,id=this.chapter,suggestion=this.suggestion,before=d.chapters[id]||''
+   const next={...d,chapters:{...d.chapters},chapterHtml:{...d.chapterHtml}}
+   if(suggestion.replace)delete next.chapterHtml[id]
+   else if(typeof next.chapterHtml[id]==='string')next.chapterHtml[id]+=R.paragraphs(suggestion.text)
+   const updated=next.chapters[id]=suggestion.replace?suggestion.text:[before,suggestion.text].filter(Boolean).join('\n\n')
+   const beforeHtml=before||d.chapterHtml?.[id]||id==='courses'?R.chapter(d,id):''
+   const after=R.chapter(next,id),markup=R.revision(beforeHtml,after)
+   this.flushChapterActivity()
+   d.chapters=next.chapters;d.chapterHtml=next.chapterHtml
+   this.markEdited();this.log('应用章节修订建议',suggestion.title,{object:M.chapterDefs(d).find(c=>c.id===id)?.title||id,before,after:updated})
+   this.save()
+   if(this.draft){
+    this.chapterRevisions??=new Map()
+    this.chapterRevisions.set(this.draft.id+':'+id,{after,markup})
+   }
+   this.suggestion=null;this.editing=false;this.compare=false
   }
   diagnose(){
    const d=this.draft,text=d.chapters[this.chapter]||'',items=[]

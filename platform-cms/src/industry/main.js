@@ -2,6 +2,7 @@ import {managementHomeHref} from '../home-link.mjs';
 import '../home-link.css';
 import './styles.css';
 import { industryDataset, industryMajorSelection as IndustryMajorSelection } from '../../../packages/industry-core/index.mjs';
+import chainJobCounts from '../../../packages/industry-core/data/industry-chain-job-counts.json' with { type: 'json' };
 import { safeIndustryReturnUrl, createIndustryReturnUrl } from './state.mjs';
 import { createIndustryBrowserBridge } from '../../../packages/data-access/industry-browser.mjs';
 
@@ -10,22 +11,17 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     const industryMajorChainData = industryDataset;
     if (!industryMajorChainData) throw new Error('产业链专业数据加载失败');
     const officialIndustryMajors = industryMajorChainData.majors;
-    const industryResearchDemoKpisByChainId = {
-      'chain-75155ff272': { jobCount: 128, enterpriseCount: 37626 }
-    };
-    const getIndustryResearchDemoKpis = (chainId) => {
-      const configured = industryResearchDemoKpisByChainId[chainId];
-      if (configured) return configured;
-      const seed = Array.from(chainId).reduce(
-        (value, character) => ((value * 31) + character.charCodeAt(0)) >>> 0,
-        0
-      );
-      return {
-        jobCount: 48 + (seed % 121),
-        enterpriseCount: 1200 + (seed % 48000)
-      };
-    };
-    let activeChains = [];
+    const catalogById = new Map(chainJobCounts.chains.map(chain => [chain.id, chain]));
+    for (const chain of industryMajorChainData.chains) {
+      if (!catalogById.has(chain.id)) catalogById.set(chain.id, chain);
+    }
+    const catalogChains = [...catalogById.values()];
+    const countFormat = new Intl.NumberFormat('zh-CN');
+    const formatChainCount = count => count == null ? '暂无数据' : countFormat.format(count);
+    const source = chainJobCounts.source;
+    const chainCountBasis = `来源为《${source.workbook.replace(/\.xlsx$/, '')}》${source.snapshotDate}快照，按链内岗位群和岗位去重，关联待核验。`;
+    document.querySelector('#catalogBasis').textContent = chainCountBasis;
+    document.querySelector('#savedChainBasis').textContent = chainCountBasis;
     const disabledJobIds = new Set();
     let jobNameMatchingEnabled = false;
     let jobMatchingLoading = false;
@@ -100,56 +96,56 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       setStaticCourseError('courseCollege', courseForm.college ? '' : '请选择所属学院');
       return !Object.values(courseStaticErrors).some(Boolean);
     };
-    const getIndustryMajorProfile = (major) => {
+    const getRecommendedChains = major => {
       const relations = industryMajorChainData.relations
-        .filter((relation) => relation.majorKey === major.key)
+        .filter(relation => relation.majorKey === major.key && catalogById.has(relation.chainId))
         .sort((first, second) => first.order - second.order);
-      const chainLookup = new Map(industryMajorChainData.chains.map((chain) => [chain.id, chain]));
-      return {
+      return IndustryMajorSelection.mergeChains([{
         major,
-        chains: relations.map((relation) => ({
+        chains: relations.map(relation => ({
           ...relation,
-          id: relation.chainId,
-          name: chainLookup.get(relation.chainId)?.name || relation.chainId,
-          ...getIndustryResearchDemoKpis(relation.chainId)
-        }))
-      };
+          ...catalogById.get(relation.chainId),
+        })),
+      }]);
     };
     const industryBrowserBridge = createIndustryBrowserBridge(window);
     const selected = new Set();
-    let page = 1;
-    const pageSize = 3;
+    const catalogPageSize = 8;
+    let catalogPage = 1;
     let initMajorLevel = 'undergraduate';
-    let selectedInitMajorKeys = new Set();
-    let confirmedInitMajors = [];
-    const firstInitMajor = () => confirmedInitMajors[0] || null;
-    const majorProfiles = () => confirmedInitMajors.map(major => ({ major, profile: getIndustryMajorProfile(major) }));
-    const buildMultiMajorChains = () => IndustryMajorSelection.mergeChains(majorProfiles().map(({ major, profile }) => ({ major, chains: profile ? profile.chains : [] })));
+    let draftMajor = null;
+    let configMajor = null;
+    let recommendedChains = [];
     const escapeMajorText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
     let initMajorPage = 1;
     const initMajorPageSize = 8;
-    let chainKeyword = '';
-    let industryResearchMajorMissing = false;
     let currentIndustryState = industryBrowserBridge.consume();
+    let [savedMajor] = IndustryMajorSelection.restore(officialIndustryMajors, currentIndustryState);
+    const savedChainIds = recommendations => {
+      const recommendedIds = new Set(recommendations.map(chain => chain.id));
+      const manualIds = new Set(currentIndustryState.manualChainIds);
+      return currentIndustryState.selectedChainIds.filter(id => recommendedIds.has(id) || manualIds.has(id));
+    };
+    const majorLabel = major => `${major.name}（${major.code} · ${major.sourceLevel}）`;
+    const chainTags = chainIds => Array.from(chainIds, id => `<span>${escapeMajorText(catalogById.get(id).name)}</span>`).join('');
+    const chainCountCells = chain => `<th scope="row">${escapeMajorText(chain.name)}</th>
+      <td>${formatChainCount(chain.jobGroupCount)}</td><td>${formatChainCount(chain.jobCount)}</td>`;
     const persistSelection = () => {
-      const activeChainIds = new Set(activeChains.map((chain) => chain.id));
-      [...selected].forEach((id) => {
-        if (!activeChainIds.has(id)) selected.delete(id);
-      });
+      const selectedChainIds = [...selected];
+      const recommendedIds = new Set(recommendedChains.map(chain => chain.id));
       currentIndustryState = industryBrowserBridge.write({
-        initialized: selected.size > 0 || (jobNameMatchingEnabled && !jobMatchingLoading && activeChains.length === 0 && !!firstInitMajor()),
-        matchingMode: jobNameMatchingEnabled && activeChains.length === 0 ? 'job-name' : 'chain',
+        initialized: jobNameMatchingEnabled || selected.size > 0,
+        matchingMode: jobNameMatchingEnabled ? 'job-name' : 'chain',
         disabledJobIds: [...disabledJobIds],
-        matchedJobs: jobNameMatchingEnabled && !jobMatchingLoading ? IndustryMajorSelection.matchJobs(confirmedInitMajors) : [],
-        selectedChainIds: [...selected],
-        officialMajors: confirmedInitMajors.map(major => ({ level: major.uiLevel, sourceLevel: major.sourceLevel, code: major.code, name: major.name })),
-        officialMajor: firstInitMajor() ? {
-          level: firstInitMajor().uiLevel,
-          sourceLevel: firstInitMajor().sourceLevel,
-          code: firstInitMajor().code,
-          name: firstInitMajor().name
-        } : null,
-        selectedAt: new Date().toISOString()
+        selectedChainIds,
+        manualChainIds: selectedChainIds.filter(id => !recommendedIds.has(id)),
+        officialMajor: {
+          level: configMajor.uiLevel,
+          sourceLevel: configMajor.sourceLevel,
+          code: configMajor.code,
+          name: configMajor.name,
+        },
+        selectedAt: new Date().toISOString(),
       });
     };
     const filteredInitMajors = () => {
@@ -170,153 +166,208 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
         return tokens;
       }, []);
     };
+    const renderInitMajorDraft = () => {
+      document.querySelector('#confirmInitMajorPicker').disabled = !draftMajor;
+      document.querySelector('#initMajorSelected').textContent = draftMajor
+        ? `已选 ${majorLabel(draftMajor)}`
+        : '请选择一个专业';
+      for (const input of document.querySelectorAll('#initMajorList input')) {
+        input.checked = input.value === draftMajor?.key;
+        input.closest('label').classList.toggle('selected', input.checked);
+      }
+    };
     const renderInitMajorOptions = () => {
       const majors = filteredInitMajors();
       const totalPages = Math.max(1, Math.ceil(majors.length / initMajorPageSize));
       initMajorPage = Math.min(Math.max(1, initMajorPage), totalPages);
       const start = (initMajorPage - 1) * initMajorPageSize;
       document.querySelector('#initMajorList').innerHTML = majors.slice(start, start + initMajorPageSize).map(major => `
-        <label class="cms-industry-major-option ${selectedInitMajorKeys.has(major.key) ? 'selected' : ''}">
-          <input type="checkbox" name="init-official-major" value="${major.key}" data-init-major-key="${major.key}" ${selectedInitMajorKeys.has(major.key) ? 'checked' : ''}>
-          <span><strong>${major.code} ${major.name}</strong><em>${major.sourceLevel} · ${major.category} / ${major.majorCategory}</em><em>${major.matchStatus}</em></span>
-        </label>`).join('');
+        <label class="cms-industry-major-option">
+          <input type="radio" name="init-official-major" value="${escapeMajorText(major.key)}">
+          <span><strong>${escapeMajorText(major.code)} ${escapeMajorText(major.name)}</strong><em>${escapeMajorText(major.sourceLevel)} · ${escapeMajorText(major.category)} / ${escapeMajorText(major.majorCategory)}</em><em>${escapeMajorText(major.matchStatus)}</em></span>
+        </label>`).join('') || '<p>未找到相关专业，请调整搜索条件。</p>';
+      document.querySelector('#initMajorList').scrollTop = 0;
       document.querySelector('#initMajorPagination').innerHTML = `<button ${initMajorPage === 1 ? 'disabled' : ''} data-init-major-page="${initMajorPage - 1}">上一页</button>` +
         buildCompactPageTokens(initMajorPage, totalPages).map(token => token === 'ellipsis'
           ? '<span class="cms-pagination-ellipsis" aria-hidden="true">…</span>'
-          : `<button class="${initMajorPage === token ? 'active' : ''}" data-init-major-page="${token}">${token}</button>`).join('') +
+          : `<button ${initMajorPage === token ? 'class="active" aria-current="page"' : ''} data-init-major-page="${token}">${token}</button>`).join('') +
         `<button ${initMajorPage === totalPages ? 'disabled' : ''} data-init-major-page="${initMajorPage + 1}">下一页</button>`;
-      document.querySelector('#initMajorError').hidden = true;
-      document.querySelector('#confirmInitMajorPicker').disabled = selectedInitMajorKeys.size === 0;
-      document.querySelector('#confirmInitMajorPicker').textContent = `确认关联（${selectedInitMajorKeys.size}）`;
-      const chosen = [...selectedInitMajorKeys].flatMap(key => officialIndustryMajors.find(major => major.key === key) || []);
-      document.querySelector('#initMajorSelected').innerHTML = `<div class="cms-major-selected-heading"><strong>已选 ${chosen.length} 个专业</strong>${chosen.length ? '<button type="button" id="clearInitMajors">清空</button>' : ''}</div>` + (chosen.length ? `<div class="cms-major-selected-tags">${chosen.map(major => `<span>${escapeMajorText(major.name)} <small>${escapeMajorText(major.code)} · ${escapeMajorText(major.sourceLevel)}</small><button type="button" aria-label="移除${escapeMajorText(major.name)}（${escapeMajorText(major.sourceLevel)}）" data-remove-init-major="${escapeMajorText(major.key)}">×</button></span>`).join('')}</div>` : '<p>勾选下方专业，可跨分页和专业层次选择。</p>');
-      if (!majors.length) document.querySelector('#initMajorList').innerHTML = '<p>未找到相关专业，请调整搜索条件。</p>';
+      renderInitMajorDraft();
+    };
+    const showIndustryConfigStep = configuring => {
+      document.querySelector('.cms-industry-major-dialog').classList.toggle('configuring', configuring);
+      document.querySelector('#initMajorTitle').textContent = configuring ? '配置产业调研' : '选择教育部备案专业';
+      document.querySelector('#initMajorSubtitle').textContent = configuring
+        ? `备案专业：${majorLabel(configMajor)}`
+        : '选择一个专业，查看相关产业链和岗位。';
+      for (const id of ['initMajorStep', 'initMajorPagination', 'confirmInitMajorPicker']) {
+        document.getElementById(id).hidden = configuring;
+      }
+      for (const id of ['chains', 'backToMajorStep', 'saveIndustryConfig']) {
+        document.getElementById(id).hidden = !configuring;
+      }
+      document.querySelector(configuring ? '#initMajorTitle' : '#initMajorSearch').focus();
     };
     const openInitMajorPicker = () => {
-      selectedInitMajorKeys = new Set(confirmedInitMajors.map(major => major.key));
-      if (firstInitMajor()) initMajorLevel = firstInitMajor().uiLevel;
+      draftMajor = savedMajor;
+      configMajor = null;
+      if (savedMajor) initMajorLevel = savedMajor.uiLevel;
       document.querySelector('#initMajorSearch').value = '';
       initMajorPage = 1;
-      document.querySelectorAll('[data-init-major-level]').forEach(button => button.classList.toggle('active', button.dataset.initMajorLevel === initMajorLevel));
+      document.querySelectorAll('[data-init-major-level]').forEach(button => {
+        const active = button.dataset.initMajorLevel === initMajorLevel;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
       document.querySelector('#initMajorPickerOverlay').hidden = false;
+      document.querySelector('.cms-workspace').inert = true;
+      document.querySelector('.cms-sidebar').inert = true;
       renderInitMajorOptions();
+      showIndustryConfigStep(false);
     };
     const closeInitMajorPicker = () => {
+      cancelJobMatching();
       document.querySelector('#initMajorPickerOverlay').hidden = true;
+      document.querySelector('.cms-workspace').inert = false;
+      document.querySelector('.cms-sidebar').inert = false;
+      document.querySelector('#topInit').focus();
+    };
+    const renderSavedConfiguration = () => {
+      if (!savedMajor) return;
+      const summary = document.querySelector('#associatedMajorResults');
+      summary.textContent = `备案专业：${majorLabel(savedMajor)}`;
+      summary.hidden = false;
+      document.querySelector('#empty').hidden = true;
+      document.querySelector('#savedIndustryConfig').hidden = false;
+      const jobMode = currentIndustryState.matchingMode === 'job-name';
+      document.querySelector('#savedChainSummary').hidden = jobMode;
+      document.querySelector('#savedJobSummary').hidden = !jobMode;
+      if (jobMode) {
+        const disabled = new Set(currentIndustryState.disabledJobIds);
+        const jobs = currentIndustryState.initialized ? IndustryMajorSelection.matchJobs([savedMajor]) : [];
+        const activeCount = jobs.filter(job => !disabled.has(job.id)).length;
+        document.querySelector('#savedJobCount').textContent = `${activeCount} / ${jobs.length} 个岗位生效`;
+      } else {
+        const ids = savedChainIds(getRecommendedChains(savedMajor));
+        document.querySelector('#associatedChainCount').textContent = `${ids.length} 条`;
+        document.querySelector('#associatedChainList').innerHTML = ids.map(id => `<tr>${chainCountCells(catalogById.get(id))}</tr>`).join('');
+        document.querySelector('#savedChainTable').hidden = !ids.length;
+        document.querySelector('#associatedChainEmpty').hidden = ids.length > 0;
+      }
+    };
+    const renderDraftConfiguration = () => {
+      document.querySelector('#industryResults').scrollTop = 0;
+      document.querySelector('#chainEmpty').hidden = recommendedChains.length > 0;
+      document.querySelector('#recommendedTable').hidden = recommendedChains.length === 0;
+      document.querySelector('#chainList').innerHTML = recommendedChains.map(chain => `
+        <tr><th scope="row">${escapeMajorText(chain.name)}${chain.relationType ? ` <small class="chain-relation-tag">${escapeMajorText(chain.relationType)}</small>` : ''}</th>
+          <td>${escapeMajorText(chain.node)}</td><td>${chainAction(chain)}</td></tr>`).join('');
+      document.querySelector('#catalogSearch').value = '';
+      catalogPage = 1;
+      renderCatalog();
+      renderMode();
     };
     const confirmInitMajorPicker = () => {
-      const majors = [...selectedInitMajorKeys].flatMap(key => officialIndustryMajors.find(item => item.key === key) || []);
-      if (!majors.length) {
-        const errorNode = document.querySelector('#initMajorError');
-        errorNode.textContent = '请至少选择一个教育部备案专业';
-        errorNode.hidden = false;
-        return;
+      if (!draftMajor) return;
+      if (draftMajor.key !== configMajor?.key) {
+        cancelJobMatching();
+        configMajor = draftMajor;
+        recommendedChains = getRecommendedChains(configMajor);
+        const restoring = configMajor.key === savedMajor?.key;
+        const ids = restoring ? savedChainIds(recommendedChains) : recommendedChains.map(chain => chain.id);
+        selected.clear();
+        ids.forEach(id => selected.add(id));
+        disabledJobIds.clear();
+        if (restoring) currentIndustryState.disabledJobIds.forEach(id => disabledJobIds.add(id));
+        jobNameMatchingEnabled = restoring && currentIndustryState.matchingMode === 'job-name';
+        renderDraftConfiguration();
       }
-      const changed = majors.length !== confirmedInitMajors.length || majors.some(major => !confirmedInitMajors.some(item => item.key === major.key));
-      if (!changed) { closeInitMajorPicker(); return; }
-      jobNameMatchingEnabled = false; disabledJobIds.clear();
-      confirmedInitMajors = majors;
-      closeInitMajorPicker();
-      init();
+      showIndustryConfigStep(true);
     };
-    const filteredChains = () => {
-      const keyword = chainKeyword.trim().toLowerCase();
-      if (!keyword) return activeChains;
-      return activeChains.filter((chain) =>
-        [chain.name, chain.stage, chain.node, chain.confidence, chain.score, chain.evidence, chain.description]
-          .join(' ')
-          .toLowerCase()
-          .includes(keyword)
-      );
-    };
-    const renderAssociatedChains = () => {
-      const associatedChains = activeChains.filter((chain) => selected.has(chain.id));
-      document.querySelector('#associatedChainCount').textContent = `${associatedChains.length} 条`;
-      document.querySelector('#associatedChainList').innerHTML = associatedChains.map((chain) => `<span>${chain.name}</span>`).join('');
-      document.querySelector('#associatedChainList').hidden = associatedChains.length === 0;
-      document.querySelector('#associatedChainEmpty').hidden = associatedChains.length > 0;
-    };
-    const render = () => {
-      const visibleChains = filteredChains();
-      const totalPages = Math.max(1, Math.ceil(visibleChains.length / pageSize));
-      page = Math.min(Math.max(1, page), totalPages);
-      const start = (page - 1) * pageSize;
-      document.querySelector('#associatedMajorCount').textContent = confirmedInitMajors.length;
-      document.querySelector('#associatedMajorResults').innerHTML = majorProfiles().map(({ major, profile }) => `<article class="cms-major-result-card"><div><span class="cms-major-level-tag">${escapeMajorText(major.sourceLevel)}</span><span class="cms-major-match-status ${profile?.chains.length ? 'matched' : ''}">${profile?.chains.length ? `匹配 ${profile.chains.length} 条产业链` : escapeMajorText(major.matchStatus)}</span></div><h4>${escapeMajorText(major.name)} <small>${escapeMajorText(major.code)}</small></h4><p>${escapeMajorText(major.category)} / ${escapeMajorText(major.majorCategory)}</p>${profile?.chains.length ? `<div class="cms-major-chain-tags">${profile.chains.map(chain => `<span>${escapeMajorText(chain.name)}</span>`).join('')}</div>` : ''}</article>`).join('');
-      renderAssociatedChains();
-      document.querySelector('#jobMatchingPanel').hidden = activeChains.length > 0 || !firstInitMajor();
-      document.querySelector('#jobNameMatching').checked = jobNameMatchingEnabled;
-      document.querySelector('#jobMatchLoading').hidden = !jobMatchingLoading;
-      document.querySelector('#jobMatchingPanel').setAttribute('aria-busy', String(jobMatchingLoading));
-      document.querySelector('#jobMatchResults').hidden = !jobNameMatchingEnabled || jobMatchingLoading;
-      const jobs = jobNameMatchingEnabled && !jobMatchingLoading ? IndustryMajorSelection.matchJobs(confirmedInitMajors) : [];
-      document.querySelector('#jobMatchSummary').textContent = `已匹配 ${jobs.length} 个相关岗位 · 岗位画像测算`;
-      document.querySelector('#jobMatchList').replaceChildren(...jobs.map(job => { const row = document.createElement('tr'); [job.name, job.taskCount, job.abilityCount].forEach(value => { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); });
-        const action = document.createElement('td');
-        const label = document.createElement('label'); label.className = 'job-effectiveness-control';
-        const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', job.name + '是否生效'); toggle.checked = !disabledJobIds.has(job.id);
-        toggle.addEventListener('change', () => { if (toggle.checked) disabledJobIds.delete(job.id); else disabledJobIds.add(job.id); persistSelection(); render(); });
-        const status = document.createElement('span'); status.textContent = toggle.checked ? '生效' : '不生效';
-        label.append(toggle, status); action.append(label); row.append(action); return row; }));
-      document.querySelector('#profileEmpty').hidden = activeChains.length > 0;
-      document.querySelector('#profileEmptyTitle').textContent = industryResearchMajorMissing ? '专业数据不存在，请重新选择专业' : '暂无确定关联产业链';
-      document.querySelector('#chainRecommendations').hidden = activeChains.length === 0;
-      document.querySelector('#chainEmpty').hidden = visibleChains.length > 0;
-      document.querySelector('#chainList').hidden = visibleChains.length === 0;
-      document.querySelector('#chainList').innerHTML = visibleChains.slice(start, start + pageSize).map(chain => `
-        <article class="chain-row ${selected.has(chain.id) ? 'selected' : ''}">
-          <div><div class="chain-title"><h4>${chain.name}</h4><span>${escapeMajorText(chain.relationType || '')}</span></div><p class="cms-chain-major-origin">关联专业：${chain.matchedMajors.map(major => escapeMajorText(major.name)).join('、')}</p><p>产业环节：${escapeMajorText(chain.node)} · 包含岗位数：${chain.jobCount.toLocaleString('zh-CN')} · 包含企业数：${chain.enterpriseCount.toLocaleString('zh-CN')}</p></div>
-          <button class="select" data-id="${chain.id}">${selected.has(chain.id) ? '取消选择' : '选择'}</button>
-        </article>`).join('');
-      document.querySelector('#selectedCount').textContent = `已选 ${selected.size} 条产业链`;
-      document.querySelector('#pagination').innerHTML = `<button ${page === 1 ? 'disabled' : ''} data-chain-page="${page - 1}">上一页</button>` +
-        Array.from({ length: totalPages }, (_, index) => index + 1).map(num => `<button class="${page === num ? 'active' : ''}" data-chain-page="${num}">${num}</button>`).join('') +
-        `<button ${page === totalPages ? 'disabled' : ''} data-chain-page="${page + 1}">下一页</button>`;
-    };
-    const init = () => {
-      cancelJobMatching();
-      const profiles = majorProfiles();
-      activeChains = buildMultiMajorChains();
-      if (activeChains.length) jobNameMatchingEnabled = false;
-      selected.clear();
-      activeChains.map((chain) => chain.id).forEach((id) => selected.add(id));
-      industryResearchMajorMissing = profiles.length === 0;
-      chainKeyword = '';
-      page = 1;
+    const saveIndustryConfiguration = () => {
+      if (!configMajor || jobMatchingLoading) return;
       persistSelection();
-      document.querySelector('#empty').style.display = 'none';
-      document.querySelector('#chains').style.display = 'none';
-      document.querySelector('#progress').style.display = 'grid';
-      document.querySelector('#progressTitle').textContent = `正在为 ${confirmedInitMajors.length} 个关联专业匹配产业链数据`;
-      setTimeout(() => { document.querySelector('#progress').style.display = 'none'; document.querySelector('#chains').style.display = 'block'; render(); }, 700);
+      savedMajor = configMajor;
+      renderSavedConfiguration();
+      closeInitMajorPicker();
     };
-    document.querySelector('#jobNameMatching').addEventListener('change', event => {
+    const chainAction = chain => `<button type="button" class="select" data-id="${escapeMajorText(chain.id)}" data-name="${escapeMajorText(chain.name)}"></button>`;
+    const renderAssociatedChains = () => {
+      document.querySelector('#draftChainCount').textContent = `${selected.size} 条`;
+      document.querySelector('#draftChainList').innerHTML = chainTags(selected);
+      document.querySelector('#draftChainList').hidden = !selected.size;
+      document.querySelector('#draftChainEmpty').hidden = selected.size > 0;
+      for (const button of document.querySelectorAll('button.select[data-id]')) {
+        const linked = selected.has(button.dataset.id);
+        button.textContent = linked ? '解除关联' : '关联';
+        button.setAttribute('aria-label', `${button.textContent}${button.dataset.name}`);
+        button.classList.toggle('linked', linked);
+      }
+    };
+    const renderCatalog = () => {
+      const keyword = document.querySelector('#catalogSearch').value.trim().toLowerCase();
+      const visibleChains = catalogChains.filter(chain => chain.name.toLowerCase().includes(keyword));
+      const totalPages = Math.max(1, Math.ceil(visibleChains.length / catalogPageSize));
+      catalogPage = Math.min(Math.max(1, catalogPage), totalPages);
+      const start = (catalogPage - 1) * catalogPageSize;
+      document.querySelector('#catalogCount').textContent = `${catalogChains.length} 条`;
+      document.querySelector('#catalogEmpty').hidden = visibleChains.length > 0;
+      document.querySelector('#catalogTable').hidden = !visibleChains.length;
+      document.querySelector('#catalogFooter').hidden = !visibleChains.length;
+      document.querySelector('#catalogPageSummary').textContent = `第 ${start + 1}–${Math.min(start + catalogPageSize, visibleChains.length)} 条，共 ${visibleChains.length} 条`;
+      document.querySelector('#catalogChainList').innerHTML = visibleChains.slice(start, start + catalogPageSize)
+        .map(chain => `<tr>${chainCountCells(chain)}<td>${chainAction(chain)}</td></tr>`).join('');
+      document.querySelector('#pagination').innerHTML = `<button ${catalogPage === 1 ? 'disabled' : ''} data-chain-page="${catalogPage - 1}">上一页</button>` +
+        buildCompactPageTokens(catalogPage, totalPages).map(token => token === 'ellipsis'
+          ? '<span class="cms-pagination-ellipsis" aria-hidden="true">…</span>'
+          : `<button ${catalogPage === token ? 'class="active" aria-current="page"' : ''} data-chain-page="${token}">${token}</button>`).join('') +
+        `<button ${catalogPage === totalPages ? 'disabled' : ''} data-chain-page="${catalogPage + 1}">下一页</button>`;
+      document.querySelector('#pagination').hidden = totalPages < 2;
+      renderAssociatedChains();
+    };
+    const renderMode = () => {
+      document.querySelector('#chainMatching').checked = !jobNameMatchingEnabled;
+      document.querySelector('#jobNameMatching').checked = jobNameMatchingEnabled;
+      document.querySelector('#chainRecommendations').hidden = jobNameMatchingEnabled;
+      document.querySelector('#jobMatchingPanel').hidden = !jobNameMatchingEnabled;
+      document.querySelector('#jobMatchingPanel').setAttribute('aria-busy', String(jobMatchingLoading));
+      document.querySelector('#jobMatchLoading').hidden = !jobMatchingLoading;
+      document.querySelector('#jobMatchResults').hidden = !jobNameMatchingEnabled || jobMatchingLoading;
+      document.querySelector('#saveIndustryConfig').disabled = jobMatchingLoading;
+      document.querySelector('#jobMatchBasis').textContent = `按“${configMajor.name}”匹配的岗位画像和任务能力数量为测算结果，待核验。此模式下前台展示岗位分析。`;
+      if (!jobNameMatchingEnabled || jobMatchingLoading) return;
+      const jobs = IndustryMajorSelection.matchJobs([configMajor]);
+      document.querySelector('#jobMatchSummary').textContent = jobs.length ? `匹配岗位 ${jobs.length} 个` : '暂无匹配岗位';
+      document.querySelector('.job-match-table-wrap').hidden = !jobs.length;
+      document.querySelector('#jobMatchList').innerHTML = jobs.map(job => `
+        <tr><th scope="row">${escapeMajorText(job.name)}</th><td>${job.taskCount}</td><td>${job.abilityCount}</td>
+          <td><label class="job-effectiveness-control"><input type="checkbox" role="switch" aria-label="${escapeMajorText(job.name)}是否生效"
+            value="${escapeMajorText(job.id)}" ${disabledJobIds.has(job.id) ? '' : 'checked'}><span>${disabledJobIds.has(job.id) ? '不生效' : '生效'}</span></label></td></tr>`).join('');
+    };
+    const setMatchingMode = jobNameMode => {
+      if (!configMajor) return;
       cancelJobMatching();
-      jobNameMatchingEnabled = event.target.checked && activeChains.length === 0 && !!firstInitMajor();
-      jobMatchingLoading = jobNameMatchingEnabled;
-      persistSelection(); render();
-      if (jobNameMatchingEnabled) {
+      jobNameMatchingEnabled = jobNameMode;
+      jobMatchingLoading = jobNameMode;
+      document.querySelector('#industryResults').scrollTop = 0;
+      renderMode();
+      if (jobNameMode) {
         jobMatchingTimer = setTimeout(() => {
           jobMatchingTimer = undefined;
           jobMatchingLoading = false;
-          persistSelection(); render();
+          renderMode();
         }, 1000);
       }
+    };
+    document.querySelector('#jobNameMatching').addEventListener('change', () => setMatchingMode(true));
+    document.querySelector('#chainMatching').addEventListener('change', () => setMatchingMode(false));
+    document.querySelector('#jobMatchList').addEventListener('change', event => {
+      const toggle = event.target;
+      if (toggle.checked) disabledJobIds.delete(toggle.value);
+      else disabledJobIds.add(toggle.value);
+      toggle.nextElementSibling.textContent = toggle.checked ? '生效' : '不生效';
     });
-    try {
-      const saved = currentIndustryState;
-      const majors = IndustryMajorSelection.restore(officialIndustryMajors, saved);
-      if (majors.length) {
-        confirmedInitMajors = majors;
-        activeChains = buildMultiMajorChains();
-        jobNameMatchingEnabled = saved.matchingMode === 'job-name' && activeChains.length === 0;
-        (Array.isArray(saved.disabledJobIds) ? saved.disabledJobIds : []).forEach(id => disabledJobIds.add(id));
-        (saved.selectedChainIds || []).forEach(id => { if (activeChains.some(chain => chain.id === id)) selected.add(id); });
-        document.querySelector('#empty').style.display = 'none';
-        document.querySelector('#chains').style.display = 'block';
-        render();
-      }
-    } catch { /* Ignore invalid stored state. */ }
+    renderSavedConfiguration();
     renderCourseRows();
     if (cmsEntryParam === 'industry') showIndustryResearchPage();
     document.querySelector('#backToCourseList').addEventListener('click', showCourseListPage);
@@ -355,34 +406,54 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     document.querySelector('#closeInitMajorPicker').addEventListener('click', closeInitMajorPicker);
     document.querySelector('#cancelInitMajorPicker').addEventListener('click', closeInitMajorPicker);
     document.querySelector('#confirmInitMajorPicker').addEventListener('click', confirmInitMajorPicker);
+    document.querySelector('#backToMajorStep').addEventListener('click', () => showIndustryConfigStep(false));
+    document.querySelector('#saveIndustryConfig').addEventListener('click', saveIndustryConfiguration);
     document.querySelector('#initMajorList').addEventListener('change', event => {
-      const key = event.target.dataset.initMajorKey;
-      if (!key) return;
-      event.target.checked ? selectedInitMajorKeys.add(key) : selectedInitMajorKeys.delete(key);
-      renderInitMajorOptions();
+      draftMajor = officialIndustryMajors.find(major => major.key === event.target.value);
+      renderInitMajorDraft();
     });
     document.querySelector('#initMajorPickerOverlay').addEventListener('keydown', event => { if (event.key === 'Escape') closeInitMajorPicker(); });
     document.querySelector('#initMajorSearch').addEventListener('input', () => {
       initMajorPage = 1;
       renderInitMajorOptions();
     });
-    document.addEventListener('click', event => {
-      if (event.target.matches('.select')) { const id = event.target.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); persistSelection(); render(); }
-      if (event.target.dataset.chainPage) {
-        const totalPages = Math.max(1, Math.ceil(filteredChains().length / pageSize));
-        page = Math.max(1, Math.min(totalPages, Number(event.target.dataset.chainPage)));
-        render();
+    document.querySelector('#catalogSearch').addEventListener('input', () => {
+      catalogPage = 1;
+      renderCatalog();
+    });
+    document.querySelector('#chainRecommendations').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const id = button.dataset.id;
+      if (catalogById.has(id)) {
+        if (selected.has(id)) selected.delete(id);
+        else selected.add(id);
+        renderAssociatedChains();
       }
-      if (event.target.dataset.initMajorLevel) {
-        initMajorLevel = event.target.dataset.initMajorLevel;
+      if (button.dataset.chainPage) {
+        catalogPage = Number(button.dataset.chainPage);
+        renderCatalog();
+        document.querySelector('#pagination [aria-current="page"]')?.focus();
+      }
+    });
+    document.querySelector('#initMajorPickerOverlay').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.dataset.initMajorLevel) {
+        initMajorLevel = button.dataset.initMajorLevel;
         initMajorPage = 1;
         document.querySelector('#initMajorSearch').value = '';
-        document.querySelectorAll('[data-init-major-level]').forEach(button => button.classList.toggle('active', button === event.target));
+        document.querySelectorAll('[data-init-major-level]').forEach(option => {
+          option.classList.toggle('active', option === button);
+          option.setAttribute('aria-pressed', String(option === button));
+        });
         renderInitMajorOptions();
       }
-      if (event.target.dataset.initMajorPage) { initMajorPage = Number(event.target.dataset.initMajorPage); renderInitMajorOptions(); }
-      if (event.target.id === 'clearInitMajors') { selectedInitMajorKeys.clear(); renderInitMajorOptions(); }
-      if (event.target.dataset.removeInitMajor) { selectedInitMajorKeys.delete(event.target.dataset.removeInitMajor); renderInitMajorOptions(); }
+      if (button.dataset.initMajorPage) {
+        initMajorPage = Number(button.dataset.initMajorPage);
+        renderInitMajorOptions();
+        document.querySelector('#initMajorPagination [aria-current="page"]')?.focus();
+      }
     });
 
     const returnTo = safeIndustryReturnUrl(new URLSearchParams(window.location.search).get('returnTo'), window.location.href);

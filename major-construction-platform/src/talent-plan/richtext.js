@@ -40,7 +40,52 @@
   if(id!=='courses')return paragraphs(d.chapters?.[id]||'本章内容待补充')
   const codes=M.courseCatalog(d).map(c=>c.code)
   const notes=(d.chapters?.courses||'').split('\n').filter(line=>!codes.some(code=>line.trim().startsWith(code))&&!/^(原方案课程内容[：:]|本次纳入修订的教务课程[（(])/.test(line.trim())).join('\n').trim()
-  return courseTable(d)+paragraphs(notes)
+  return courseTable(d)+(notes?paragraphs(notes):'')
+ }
+ const revision=(before,after)=>{
+  const parse=html=>{const template=document.createElement('template');template.innerHTML=html;return template}
+  const blocks=template=>[...template.content.childNodes].filter(node=>node.nodeType===1||node.nodeType===3&&node.textContent.trim())
+  const current=parse(after),newBlocks=blocks(current)
+  const key=block=>block.outerHTML??'text:'+block.nodeValue
+  const oldKeys=blocks(parse(before)).map(key),newKeys=newBlocks.map(key)
+  const counts={added:0,changed:0,removed:0}
+  const markRange=(start,end,oldCount)=>{
+   const rewritten=Math.min(end-start,oldCount)
+   const removed=oldCount-rewritten
+   for(let j=start;j<end;j++){
+    const kind=j<start+rewritten?'changed':'added'
+    let block=newBlocks[j]
+    if(block.nodeType===3){
+     const span=document.createElement('span')
+     block.replaceWith(span);span.append(block);block=span
+    }
+    block.setAttribute('data-tp-revision',kind)
+    counts[kind]++
+   }
+   counts.removed+=removed
+  }
+  // Match unchanged blocks in order. Bound the comparison for large imported chapters.
+  let left=0,oldEnd=oldKeys.length,newEnd=newKeys.length
+  while(left<oldEnd&&left<newEnd&&oldKeys[left]===newKeys[left])left++
+  while(oldEnd>left&&newEnd>left&&oldKeys[oldEnd-1]===newKeys[newEnd-1]){oldEnd--;newEnd--}
+  if((oldEnd-left)*(newEnd-left)<=250000){
+   const width=newEnd-left+1
+   const sizes=new Uint16Array((oldEnd-left+1)*width)
+   for(let i=oldEnd-1;i>=left;i--)for(let j=newEnd-1;j>=left;j--){
+    const k=(i-left)*width+j-left
+    sizes[k]=oldKeys[i]===newKeys[j]?1+sizes[k+width+1]:Math.max(sizes[k+width],sizes[k+1])
+   }
+   let i=left,j=left,oldStart=left,newStart=left
+   while(i<oldEnd&&j<newEnd){
+    if(oldKeys[i]===newKeys[j]){
+     markRange(newStart,j,i-oldStart)
+     oldStart=++i;newStart=++j
+    }else if(sizes[(i-left+1)*width+j-left]>=sizes[(i-left)*width+j-left+1])i++
+    else j++
+   }
+   markRange(newStart,newEnd,oldEnd-oldStart)
+  }else markRange(left,newEnd,oldEnd-left)
+  return {html:current.innerHTML,...counts}
  }
  const setChapter=(d,id,html)=>{
   const clean=sanitize(html);d.chapterHtml={...(d.chapterHtml||{}),[id]:clean};d.chapters[id]=plain(clean)
@@ -60,5 +105,5 @@
  const toolbar=()=>`<div class="tp-rich-toolbar" role="toolbar" aria-label="正文格式工具栏"><label>字号<select data-rich-size aria-label="字号">${[12,14,16,18,20,24,28,32].map(n=>`<option value="${n}" ${n===14?'selected':''}>${n}</option>`).join('')}</select></label>${[['bold','加粗','B'],['italic','斜体','I'],['underline','下划线','U'],['strikeThrough','删除线','S'],['insertUnorderedList','无序列表','• 列表'],['insertOrderedList','有序列表','1. 列表'],['justifyLeft','左对齐','左对齐'],['justifyCenter','居中','居中'],['justifyRight','右对齐','右对齐'],['removeFormat','清除格式','清除格式']].map(([command,label,text])=>`<button type="button" data-tp="rich-format" data-command="${command}" aria-label="${label}" title="${label}">${toolbarIcons[command]?toolbarIcon(command):text}</button>`).join('')}<button type="button" data-tp="rich-table" aria-label="插入表格" title="插入表格">${toolbarIcon('table')}</button><button type="button" data-tp="rich-image" aria-label="插入图片" title="插入图片">${toolbarIcon('image')}</button><input type="file" data-rich-image accept="image/png,image/jpeg,image/gif,image/webp" aria-label="选择正文图片" hidden></div>`
  const tableDialog=()=>`<div class="tp-overlay" data-rich-table-overlay><section class="tp-dialog tp-insert-table" role="dialog" aria-modal="true" aria-labelledby="tp-table-title" tabindex="-1"><header><h2 id="tp-table-title">插入表格</h2><button type="button" class="tp-btn icon" data-tp="close-rich-table" aria-label="关闭插入表格">×</button></header><div class="tp-course-form"><label class="tp-field"><span>行数（含表头）</span><input type="number" data-table-rows min="1" max="30" value="3" aria-label="表格行数"></label><label class="tp-field"><span>列数</span><input type="number" data-table-cols min="1" max="12" value="3" aria-label="表格列数"></label></div><p role="alert" data-table-error></p><footer><span></span><div><button type="button" class="tp-btn" data-tp="close-rich-table">取消</button><button type="button" class="tp-btn primary" data-tp="insert-rich-table">插入</button></div></footer></section></div>`
  const blankTable=(rows,cols)=>'<table><tbody>'+Array.from({length:rows},(_,i)=>'<tr>'+Array.from({length:cols},()=>i===0?'<th>表头</th>':'<td><br></td>').join('')+'</tr>').join('')+'</tbody></table><p><br></p>'
- root.TalentPlanRichText={sanitize,plain,paragraphs,chapter,setChapter,courseTable,toolbar,tableDialog,blankTable,imageSource}
+ root.TalentPlanRichText={sanitize,plain,paragraphs,chapter,revision,setChapter,courseTable,toolbar,tableDialog,blankTable,imageSource}
 })(globalThis)

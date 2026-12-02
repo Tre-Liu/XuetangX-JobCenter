@@ -20,10 +20,11 @@ test('disabled fallback and invalid major cannot initialize', () => {
  assert.equal(sanitizeIndustryResearchStoredState(dataset, {initialized:true,officialMajor:{level:major.uiLevel,sourceLevel:major.sourceLevel,code:major.code}}).initialized,false)
  assert.equal(sanitizeIndustryResearchStoredState(dataset, {initialized:true, matchingMode:'job-name',officialMajor:{level:'undergraduate',code:'invalid'}}).initialized,false)
 })
-test('chain-backed majors reject job-name fallback without valid selected chains', () => {
+test('chain-backed majors can use job-name mode independently of their recommendations', () => {
  const m = dataset.majors.find(m=>m.name==='土木工程')
  const result = sanitizeIndustryResearchStoredState(dataset, {initialized:true,matchingMode:'job-name',officialMajor:{level:m.uiLevel,sourceLevel:m.sourceLevel,code:m.code},selectedChainIds:[]})
- assert.equal(result.initialized,false)
+ assert.equal(result.initialized,true)
+ assert.ok(result.matchedJobs.some(job => job.name === 'BIM建模工程师'))
 })
 test('matching produces distinct occupation pools and handles missing major', () => {
  assert.deepEqual(globalThis.MAJOR_JOB_MATCHING.match(null),[])
@@ -88,11 +89,13 @@ test('generated compatibility CMS cancels actual pending matching when turned of
     const code = script.hasAttribute('src') ? readFileSync(new URL(script.getAttribute('src'), sourceUrl), 'utf8') : script.textContent
     vm.runInContext(code, dom.getInternalVMContext())
   }
+  dom.window.document.querySelector('#topInit').click()
+  dom.window.document.querySelector('#confirmInitMajorPicker').click()
   const toggle = dom.window.document.querySelector('#jobNameMatching')
   toggle.click()
   assert.equal(dom.window.document.querySelector('#jobMatchLoading').hidden, false)
   assert.equal(timers.size, 1)
-  toggle.click()
+  dom.window.document.querySelector('#chainMatching').click()
   assert.equal(timers.size, 0)
   assert.equal(dom.window.document.querySelector('#jobMatchLoading').hidden, true)
   assert.equal(dom.window.document.querySelector('#jobMatchResults').hidden, true)

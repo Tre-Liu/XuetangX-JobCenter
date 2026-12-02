@@ -6,6 +6,7 @@ import vm from 'node:vm'
 const source = fs.readFileSync(new URL('../src/knowledge-domain/scene.js', import.meta.url), 'utf8')
 const atlasSource = fs.readFileSync(new URL('../src/knowledge-domain/atlas.js', import.meta.url), 'utf8')
 const atlasPaintSource = fs.readFileSync(new URL('../src/knowledge-domain/atlas-paint.js', import.meta.url), 'utf8')
+const chartSource = fs.readFileSync(new URL('../src/knowledge-domain/star-chart.js', import.meta.url), 'utf8')
 const courses = Array.from({ length: 65 }, (_, ci) => ({
   name: '课程' + ci, isCore: ci % 3 === 1,
   topics: Array.from({ length: 6 }, (_, ti) => ({
@@ -15,13 +16,17 @@ const courses = Array.from({ length: 65 }, (_, ci) => ({
 
 function harness(data = courses, relations = [], reducedMotion = true, options = {}) {
   const callbacks = new Map()
-  const dots = [], markers = [], mapMarkers = []
+  const pageTimers = new Map()
+  const dots = [], markers = [], mapMarkers = [], currents = [], dashPatterns = [], strokes = []
   let frameId = 0, observer
   const context = new Proxy({
     measureText: s => ({ width: s.length * 12 }),
+    createLinearGradient(...coords) { currents.push(coords); return { addColorStop() {} } },
+    setLineDash(dash) { dashPatterns.push(dash.join(',')) },
     createRadialGradient: (_x, _y, _r, x, y) => ({ x, y, addColorStop() {} }),
     clearRect() { dots.length = 0; markers.length = 0 },
-    arc(x, y) { dots.push({ x, y, opacity: this.globalAlpha, color: this.fillStyle }) },
+    arc(x, y, radius) { dots.push({ x, y, radius, opacity: this.globalAlpha, color: this.fillStyle }) },
+    stroke() { strokes.push({color:this.strokeStyle, opacity:this.globalAlpha}) },
     fill(rule) {
       if (rule === 'evenodd') markers.push({ x: this.fillStyle.x, y: this.fillStyle.y, opacity: this.globalAlpha })
     },
@@ -32,12 +37,18 @@ function harness(data = courses, relations = [], reducedMotion = true, options =
       Object.assign(this, { type, style: { setProperty(name, value) { this[name] = value } }, dataset: {}, children: [], attributes: {}, hidden: false })
     }
     appendChild(child) { this.children.push(child); child.parent = this; return child }
+    append(...children) { children.forEach(child => this.appendChild(child)) }
+    prepend(child) { this.children.unshift(child); child.parent = this }
+    replaceChildren(...children) { this.children = []; this.append(...children) }
+    add(option) { this.appendChild(option) }
     replaceWith(child) { this.parent.children[this.parent.children.indexOf(this)] = child; child.parent = this.parent }
     remove() { this.parent.children = this.parent.children.filter(c => c !== this) }
     setAttribute(k, v) { this.attributes[k] = v }
     getAttribute(k) { return this.attributes[k] }
     toggleAttribute(k, show) { if (show) this.attributes[k] = ''; else delete this.attributes[k] }
-    closest() { return null }
+    closest(selector) { return selector === '.kdg-stage' && options.goalView === 'chart' ? host : null }
+    querySelectorAll() { return [] }
+    matches() { return Boolean(this.hovered || this.focused) }
     getContext(kind) {
       if (kind !== '2d') return null
       if (this.className === 'kdg-atlas-map') {
@@ -52,6 +63,10 @@ function harness(data = courses, relations = [], reducedMotion = true, options =
   }
   const doc = { createElement: type => Object.assign(new Element(type), { ownerDocument: doc }) }
   const host = Object.assign(doc.createElement('div'), { clientWidth: 950, clientHeight: 515 })
+  if (options.resultsIntro) {
+    host.inert = true
+    options = {...options,introStars:Object.assign(doc.createElement('canvas'),{clientWidth:950,clientHeight:515})}
+  }
   const win = Object.assign(new EventTarget(), {
     getComputedStyle: () => ({ position: 'static' }), devicePixelRatio: 2,
     requestAnimationFrame(fn) { callbacks.set(++frameId, fn); return frameId },
@@ -69,7 +84,7 @@ function harness(data = courses, relations = [], reducedMotion = true, options =
   let terrainActions, atlasGraph
   if (options.atlas) {
     vm.runInNewContext(atlasSource, { globalThis: win })
-    options = { ...options, atlas: win.KnowledgeDomainAtlas.build('专业', data, { text:'目标1：掌握课程0。' }) }
+    options = { ...options, atlas: win.KnowledgeDomainAtlas.build('专业', data, options.goalPlan || { text:'目标1：掌握课程0。' }, options.suggestedGoals) }
     win.KnowledgeDomainAtlasPaint = {
       miniature(canvas, regions, darkMode) { mapThemes.push(darkMode) },
       mount(_stage, graph, _atlas, _satellites, actions) {
@@ -78,19 +93,27 @@ function harness(data = courses, relations = [], reducedMotion = true, options =
         return { layer: new Element('div'), resize() {}, boxes: () => [], regionAt: (x, y) => x === 300 && y === 240 ? 0 : -1,
         draw(...args) { terrainFrames.push(args) } } },
     }
-    if (options.paintAtlas) {
+    if (options.paintAtlas || options.goalView === 'chart') {
       class Path2D { moveTo() {} lineTo() {} closePath() {} }
       vm.runInNewContext(atlasPaintSource, { globalThis: win, Path2D })
+    }
+    if (options.goalView === 'chart') {
+      let timerId = 0
+      vm.runInNewContext(chartSource, {globalThis:win,
+        setTimeout(callback) { pageTimers.set(++timerId, callback); return timerId },
+        clearTimeout(id) { pageTimers.delete(id) },
+      })
     }
   }
   const api = win.KnowledgeDomainScene.mount(host, { ...options, courses:data, relations, onSelect: (...v) => selected.push(v),
     onAtlasSelect: (...v) => atlasSelections.push(v), onReset: () => resets.push(true) })
   const stage = host.children[0], [canvas, overlay] = stage.children
   function flush(time = 1000) {
+    strokes.length = 0
     for (const [id, fn] of [...callbacks]) { callbacks.delete(id); fn(time) }
   }
   function visible() { return overlay.children.filter(c => !c.hidden) }
-  return { win, host, api, canvas, stage, selected, resets, callbacks, observer, visible, flush, dots, markers, mapMarkers, atlasGraph, terrainFrames, mapThemes, terrainActions, atlasSelections }
+  return { win, host, api, canvas, stage, selected, resets, callbacks, pageTimers, observer, visible, flush, dots, markers, mapMarkers, currents, dashPatterns, strokes, atlasGraph, terrainFrames, mapThemes, terrainActions, atlasSelections }
 }
 function pointer(kind, x, y, button = 0) {
   return Object.assign(new Event(kind, { cancelable: true }), { clientX: x, clientY: y, pointerId: 1,
@@ -129,6 +152,234 @@ test('cross-course mode draws and exposes only the endpoints of valid cross-cour
   assert.ok(h.dots.length > 2)
   assert.ok(h.visible().some(label => label.dataset.level === 'course'))
   h.api.destroy()
+})
+
+test('知识星图连续放大仍可见球体边缘，近景收起目标轨道，复位恢复全图', () => {
+  const h=harness(courses.slice(0,3),[],true,{atlas:true,goalView:'chart'})
+  const layer=h.stage.children.find(el=>el.className==='kdg-chart-annotations')
+  const goal=layer.children.find(el=>el.dataset.goal==='0')
+  const pager=h.stage.children.find(el=>el.className==='kdg-goal-pager')
+  function diameterFraction() {
+    h.flush()
+    const {clientWidth:w,clientHeight:t}=h.host
+    const disk=h.dots.filter(dot=>dot.x===w/2 && dot.y===t/2)
+    return 2*Math.max(...disk.map(dot=>dot.radius))/Math.min(w,t)
+  }
+  const overview=diameterFraction()
+  assert.equal(goal.hidden,false)
+  h.api.zoom(100)
+  const close=diameterFraction()
+  assert.ok(close>overview && close<1,'近景球体直径占可用短边的比例为 '+close)
+  assert.equal(goal.hidden,true)
+  assert.equal(pager.hidden,false)
+  h.api.focus(0,0,null,0)
+  assert.ok(diameterFraction()<1)
+  assert.equal(goal.hidden,true)
+  h.host.clientWidth=360
+  h.observer.resize()
+  assert.ok(diameterFraction()<1)
+  h.host.clientWidth=950
+  h.observer.resize()
+  h.api.reset()
+  assert.equal(diameterFraction(),overview)
+  assert.equal(goal.hidden,false)
+  h.api.destroy()
+})
+
+test('知识星图开场按顺序推近、点亮节点与目标，用户缩放可接管，减少动态效果时直接显示全图', () => {
+  const options = {atlas:true,goalView:'chart',playOpening:true}
+  const diskRadius = (h,time) => {
+    h.flush(time)
+    return Math.max(...h.dots.filter(dot=>dot.x===h.host.clientWidth/2 && dot.y===h.host.clientHeight/2).map(dot=>dot.radius))
+  }
+  const goal = h => h.stage.children.find(el=>el.className==='kdg-chart-annotations').children.find(el=>el.dataset.goal==='0')
+  const h = harness(courses.slice(0,3),[],false,options)
+  const distant = diskRadius(h,1000)
+  assert.ok(goal(h).hidden)
+  const midway = diskRadius(h,2300)
+  assert.ok(midway>distant)
+  assert.ok(goal(h).hidden)
+  const overview = diskRadius(h,3600)
+  assert.ok(overview>midway)
+  assert.equal(goal(h).hidden,false)
+  h.api.destroy()
+
+  const interactive = harness(courses.slice(0,3),[],false,options)
+  assert.ok(diskRadius(interactive,4000)<overview)
+  interactive.api.zoom(1.12)
+  const manual = diskRadius(interactive,4100)
+  assert.ok(manual>distant && manual<overview)
+  assert.equal(diskRadius(interactive,8000),manual)
+  assert.equal(goal(interactive).hidden,false)
+  interactive.api.destroy()
+
+  const reduced = harness(courses.slice(0,3),[],true,options)
+  assert.equal(diskRadius(reduced,1000),overview)
+  assert.equal(goal(reduced).hidden,false)
+  reduced.api.destroy()
+})
+
+test('知识星图选中培养目标只绘制关联虚线，领域无需描边', () => {
+  const data=[{name:'课程0',domain:'工程管理',topics:[{name:'施工管理',points:['施工组织','工程计划']}]}]
+  const goalPlan={text:Array.from({length:11},(_,i)=>'目标'+(i+1)+'：掌握工程管理及课程0的技能'+(i+1)+'。').join('\n')}
+  const h=harness(data,[],false,{atlas:true,goalView:'chart',goalPlan})
+  assert.ok(h.api.locateGoal(8))
+  for (const width of [950,590]) {
+    h.host.clientWidth=width
+    h.observer.resize()
+    h.currents.length=h.dashPatterns.length=0
+    h.flush(1400)
+    assert.ok(h.dashPatterns.includes('2,7'))
+    assert.ok(!h.dashPatterns.includes('3,4'))
+    assert.equal(h.currents.length,0)
+  }
+  h.api.destroy()
+})
+
+test('知识星图的培养目标标签显示关联领域数量，不显示色点', () => {
+  const data=[{name:'课程0',domain:'工程管理',topics:[{name:'施工管理',points:['施工组织']}]}]
+  const h=harness(data,[],true,{atlas:true,goalView:'chart',goalPlan:{text:'目标1：掌握工程管理及课程0。'}})
+  h.flush()
+  const layer=h.stage.children.find(el=>el.className==='kdg-chart-annotations')
+  const goal=layer.children.find(el=>el.dataset.goal==='0')
+  assert.equal(goal.hidden,false)
+  assert.deepEqual(goal.children.map(el=>el.type),['i','strong','small'])
+  assert.equal(goal.children.at(-1).textContent,'1 领域')
+  h.api.destroy()
+})
+
+test('知识星图聚焦领域时，只分页展示相应培养目标，轨道收起后自动展开列表', () => {
+  const data = [
+    {name:'课程甲',domain:'工程管理',topics:[{name:'合同管理',points:['进度款']}]},
+    {name:'课程乙',domain:'数字建模',topics:[{name:'建模实施',points:['碰撞检测']}]},
+    {name:'课程丙',domain:'工程测量',topics:[]}
+  ]
+  const goalPlan={text:Array.from({length:9},(_,i)=>'目标'+(i+1)+'：掌握'+(i<7?'合同管理':'建模实施')+'技能'+(i+1)+'。').join('\n')}
+  const suggestedGoals=[{title:'合同实训',text:'完成工程管理中的合同管理。'}]
+  const h=harness(data,[],true,{atlas:true,goalView:'chart',goalPlan,suggestedGoals})
+  const pager=h.stage.children.find(el=>el.className==='kdg-goal-pager')
+  const byClass=name=>pager.children.find(el=>el.className===name)
+  const list=byClass('kdg-goal-list'), status=byClass('kdg-goal-range'), dots=byClass('kdg-goal-dots')
+  const visibleGoals=()=>h.stage.children.find(el=>el.className==='kdg-chart-annotations').children
+    .filter(el=>!el.hidden && el.dataset.goal!==undefined).map(el=>+el.dataset.goal)
+  assert.ok(h.api.locateDomain(0))
+  h.flush()
+  assert.equal(status.textContent,'1–4 / 8')
+  assert.deepEqual(visibleGoals(),[0,1,2,3])
+  assert.equal(h.dashPatterns.filter(pattern=>pattern==='2,7').length,4)
+  h.host.clientWidth=590
+  h.observer.resize()
+  h.flush()
+  assert.equal(list.hidden,false)
+  assert.deepEqual(visibleGoals(),[])
+  dots.children[1].onclick()
+  h.flush()
+  assert.equal(status.textContent,'5–8 / 8')
+  assert.deepEqual(list.children.map(button=>button.children[0].textContent),['GO-05','GO-06','GO-07','GO-10'])
+  list.children.at(-1).onclick()
+  h.flush()
+  assert.deepEqual(h.atlasSelections.at(-1),['goal',9])
+  assert.equal(list.hidden,true)
+  assert.ok(h.api.locateDomain(2))
+  h.flush()
+  assert.equal(pager.hidden,true)
+  h.api.reset()
+  h.flush()
+  assert.equal(pager.hidden,false)
+  assert.equal(status.textContent,'1–5 / 9')
+  h.api.destroy()
+})
+
+test('成果页首屏随开场展开培养目标轨道，进入探索后保留轨道', () => {
+  const h = harness(courses.slice(0,3),[],false,{atlas:true,goalView:'chart',playOpening:true,resultsIntro:true,darkMode:true})
+  const orbit = () => h.strokes.filter(stroke=>['#8190ab80','#66738b50'].includes(stroke.color))
+  const pager = h.stage.children.find(el=>el.className==='kdg-goal-pager')
+  h.flush(1000)
+  assert.equal(orbit().length,0)
+  h.flush(2350)
+  assert.ok(orbit().some(stroke=>stroke.opacity>0 && stroke.opacity<1))
+  h.flush(3600)
+  assert.deepEqual(orbit().map(stroke=>stroke.opacity),[1,1])
+  assert.equal(pager.hidden,true)
+  h.host.inert = false
+  h.api.refresh()
+  h.flush(3700)
+  assert.equal(orbit().length,2)
+  assert.equal(pager.hidden,false)
+  h.api.setDomainsVisible(false)
+  h.flush(3800)
+  assert.equal(orbit().length,0)
+  h.api.destroy()
+})
+
+test('培养目标按组轮播，悬停暂停，圆点和收起轨道的列表都能定位目标', () => {
+  const text = Array.from({length:11},(_,i)=>'目标'+(i+1)+'：掌握课程0的技能'+(i+1)+'。').join('')
+  const h = harness(courses.slice(0,2), [], false, {atlas:true,goalView:'chart',goalPlan:{text}})
+  h.flush()
+  const pager = h.stage.children.find(el=>el.className==='kdg-goal-pager')
+  const byClass = name => pager.children.find(el=>el.className===name)
+  const status = byClass('kdg-goal-range'), dots = byClass('kdg-goal-dots'), picker = byClass('kdg-goal-picker')
+  const list = byClass('kdg-goal-list')
+  assert.equal(status.textContent,'1–6 / 11')
+  assert.equal(dots.children.length,2)
+  assert.equal(h.pageTimers.size,1)
+  pager.hovered = true
+  pager.dispatchEvent(new Event('pointerenter'))
+  h.flush()
+  assert.equal(h.pageTimers.size,0)
+  pager.hovered = false
+  pager.dispatchEvent(new Event('pointerleave'))
+  h.flush()
+  const [id, rotate] = h.pageTimers.entries().next().value
+  h.pageTimers.delete(id)
+  rotate()
+  h.flush()
+  assert.equal(status.textContent,'7–11 / 11')
+  dots.children[0].onclick()
+  h.flush()
+  assert.equal(dots.children[0].getAttribute('aria-current'),'true')
+  h.host.clientWidth=590
+  h.observer.resize()
+  h.flush()
+  assert.ok('data-docked' in pager.attributes)
+  dots.children[1].onclick()
+  picker.onclick()
+  h.flush()
+  assert.equal(list.hidden,false)
+  assert.equal(list.children.length,5)
+  list.children.at(-1).onclick()
+  h.flush()
+  assert.equal(list.hidden,true)
+  assert.deepEqual(h.atlasSelections.at(-1),['goal',10])
+  assert.equal(h.pageTimers.size,0)
+  h.api.destroy()
+})
+
+test('知识星图选中无跨课程关系的主题后，层级连线在镜头停稳后继续显示移动拖尾', () => {
+  const data = [{name:'建筑信息模型基础', domain:'数字建模', topics:[
+    {name:'建筑交通与场地建模', sections:[{name:'场地地形', points:['地形边界','场地剖面']}]}
+  ]}]
+  for (const reducedMotion of [false,true]) {
+    const h=harness(data,[],reducedMotion,{atlas:true,goalView:'chart'})
+    h.api.focus(0,0,0)
+    h.flush(0)
+    h.flush(1400)
+    const sample = time => {
+      h.currents.length=0
+      h.flush(time)
+      return [...h.currents]
+    }
+    const first=sample(1700), second=sample(2000)
+    if (reducedMotion) {
+      assert.equal(h.callbacks.size,0)
+    } else {
+      assert.ok(first.length && second.length, '应在两帧中都绘出层级连线的渐变拖尾')
+      assert.notDeepEqual(first,second)
+      assert.equal(h.callbacks.size,1)
+    }
+    h.api.destroy()
+    assert.equal(h.callbacks.size,0)
+  }
 })
 
 test('跨领域筛选只显示有多个有效领域归属的知识点', () => {
@@ -178,6 +429,49 @@ test('球面展开图省略跨领域圆环和知识点点击目标', () => {
   h.flush()
   assert.equal(locator.children[1].children[0].hidden, true)
   h.api.destroy()
+})
+
+test('知识星图按课程聚合，同名点保持独立路径，跨领域点共用球面位置', () => {
+  const env = vm.createContext({})
+  vm.runInContext(atlasSource, env)
+  const api = env.KnowledgeDomainAtlas
+  const data = ['甲', '乙'].map(name => ({
+    name, domain: '现场检测', topics: [{name: '准备', points: ['校准', '记录']}]
+  }))
+  data[0].topics[0].pointDomains = [['现场检测', '质量管理']]
+  const atlas = api.build('专业', data, null)
+  const normal = api.geometry(atlas, 65)
+  const chart = api.geometry(atlas, 65, true)
+  const first = chart[0].world.get('0/0//0')
+  assert.notDeepEqual(first, chart[0].world.get('1/0//0'))
+  assert.equal(first, chart[1].world.get('0/0//0'))
+  assert.notDeepEqual(first, normal[0].world.get('0/0//0'))
+  assert.equal(normal[0].domain.color, atlas.domains[0].color)
+  assert.ok(Object.values(first).every(Number.isFinite))
+  assert.equal(atlas.goals.length, 0)
+})
+
+test('知识星图的圆滑领域边界包住各课程点簇，绘图与点击沿同一轮廓', () => {
+  const env=vm.createContext({})
+  vm.runInContext(atlasSource,env)
+  const api=env.KnowledgeDomainAtlas
+  const data=courses.slice(0,7).map(course=>({...course,domain:'建筑结构与施工'}))
+  for(const catalog of [data,[{name:'测量',domain:'工程测量',topics:[{name:'高程',points:['测站']}]}]]) {
+    const [region]=api.geometry(api.build('专业',catalog,null),60,true)
+    const outline=region.outline
+    let sharpest=0
+    outline.forEach((p,i)=>{
+      const prev=outline[(i+outline.length-1)%outline.length],next=outline[(i+1)%outline.length]
+      const ax=p.x-prev.x,ay=p.y-prev.y,bx=next.x-p.x,by=next.y-p.y
+      sharpest=Math.max(sharpest,Math.abs(Math.atan2(ax*by-ay*bx,ax*bx+ay*by)))
+    })
+    assert.ok(sharpest<.23,'分区边缘的最大折角为 '+sharpest+' 弧度')
+    assert.equal(region.rim.length,outline.length)
+    for(const member of region.domain.members.filter(m=>m.path[3]!==null)){
+      const p=region.world.get(member.key),r=Math.hypot(p.x,p.y,p.z)
+      assert.ok(api.inside(region,{x:p.x/r,y:p.y/r,z:p.z/r},false), member.key)
+    }
+  }
 })
 
 test('dense course catalogue shows a restrained set of course labels and stays idle with reduced motion', () => {
@@ -361,9 +655,9 @@ test('atlas and unfolded map receive the initial theme and repaint in place with
   const caption = locator.children[0]
   caption.dispatchEvent(new Event('click'))
   h.api.locateGoal(0); h.flush()
-  assert.deepEqual(h.terrainFrames.at(-1).slice(-3, -1), [0, true])
+  assert.deepEqual(h.terrainFrames.at(-1).slice(8, 10), [0, true])
   h.api.setDarkMode(false); h.flush()
-  assert.deepEqual(h.terrainFrames.at(-1).slice(-3, -1), [0, false])
+  assert.deepEqual(h.terrainFrames.at(-1).slice(8, 10), [0, false])
   assert.equal(h.mapThemes.at(-1), false)
   assert.equal(caption.attributes['aria-expanded'], 'true')
   h.api.destroy()
@@ -403,11 +697,11 @@ test('定位知识领域后绘制高亮，并在返回全图时清除', () => {
   h.api.locateDomain(0)
   h.flush()
   assert.equal(h.stage.dataset.domainFocused, '0')
-  assert.deepEqual(h.terrainFrames.at(-1).slice(-4, -2), [0, null])
+  assert.deepEqual(h.terrainFrames.at(-1).slice(7, 9), [0, null])
   h.api.reset()
   h.flush()
   assert.equal(h.stage.dataset.domainFocused, undefined)
-  assert.deepEqual(h.terrainFrames.at(-1).slice(-4, -2), [null, null])
+  assert.deepEqual(h.terrainFrames.at(-1).slice(7, 9), [null, null])
   h.api.destroy()
 })
 
@@ -698,5 +992,235 @@ test('refocusing a leaf after manual zoom keeps the close view when the details 
   h.host.clientWidth += 20; h.observer.resize(); h.flush()
   assert.ok(node.depth <= closeDistance + 0.01)
   assert.ok(Math.abs(node.sx - h.host.clientWidth / 2) < 0.01)
+  h.api.destroy()
+})
+
+test('土星环和卫星原位切换保留选中目标与相机，筛选后隐藏环文字', () => {
+  const h = harness(courses.slice(0, 3), [], true, { atlas:true, paintAtlas:true, goalView:'ring' })
+  h.flush()
+  const layer = h.stage.children.find(el => el.className === 'kdg-globe-annotations')
+  const ringLabels = () => layer.children.filter(el => el.className === 'kdg-ring-goal' && !el.hidden)
+  assert.equal(h.stage.dataset.goalView, 'ring')
+  assert.ok(ringLabels().length > 0)
+  const label = ringLabels()[0]
+  label.dispatchEvent(Object.assign(new Event('click'), {detail:0}))
+  h.flush()
+  assert.deepEqual(h.atlasSelections.at(-1), ['goal', Number(label.dataset.goal)])
+  const selection = h.stage.dataset.goalFocused
+  const position = h.dots.map(({x,y})=>[x,y])
+  h.api.setGoalView('satellite'); h.flush()
+  assert.equal(h.stage.dataset.goalView, 'satellite')
+  assert.equal(ringLabels().length, 0)
+  assert.equal(h.stage.dataset.goalFocused, selection)
+  assert.deepEqual(h.dots.map(({x,y})=>[x,y]), position)
+  h.api.setGoalView('ring'); h.flush()
+  assert.ok(ringLabels().length > 0)
+  h.api.focus(0); h.flush()
+  h.api.locateGoal(0); h.flush()
+  assert.ok(ringLabels().length > 0, '从课程局部定位培养目标应回到环带')
+  h.api.setPointFilter('cross-course'); h.flush()
+  assert.equal(ringLabels().length, 0)
+  h.api.setPointFilter(''); h.api.setDomainsVisible(false); h.flush()
+  assert.equal(ringLabels().length, 0)
+  h.api.destroy()
+})
+
+test('五十个目标分配到交叉轨道，每环最多十点，保留源数据', () => {
+  const win={};vm.runInNewContext(atlasSource,{globalThis:win})
+  for(const [count,orbitCount] of [[1,1],[10,3],[11,3],[12,3],[20,3],[21,3],[49,5],[50,5],[55,5]]) {
+    const goals=Array.from({length:count},(_,i)=>({title:'目标'+i}))
+    goals.splice(1,0,{title:'课程建议',suggested:true})
+    const result=win.KnowledgeDomainAtlas.ringTargets({goals})
+    assert.equal(result.length,Math.min(50,count))
+    assert.ok(result.every(({index})=>!goals[index].suggested))
+    const groups=new Map()
+    for(const {orbit,phase} of result) {
+      groups.set(orbit,(groups.get(orbit)||0)+1)
+      assert.ok(Number.isFinite(phase))
+    }
+    assert.ok([...groups.values()].every(n=>n<=10))
+    assert.equal(groups.size,orbitCount)
+    assert.equal(goals.length,count+1)
+  }
+  const normal=orbit=>{
+    const u=win.KnowledgeDomainAtlas.ringPoint(1,1.5,.54,0,0,orbit)
+    const v=win.KnowledgeDomainAtlas.ringPoint(1,1.5,.54,Math.PI/2,0,orbit)
+    const n={x:u.y*v.z-u.z*v.y,y:u.z*v.x-u.x*v.z,z:u.x*v.y-u.y*v.x}
+    const length=Math.hypot(n.x,n.y,n.z)
+    return Object.values(n).map(x=>x/length)
+  }
+  const main=normal(0)
+  for(let orbit=1;orbit<5;orbit++) assert.ok(Math.abs(normal(orbit).reduce((s,x,i)=>s+x*main[i],0))<.96,'轨道须在不同平面')
+})
+
+test('环上点位可独立选择目标，切换模式后与文字一起隐藏', () => {
+  const h=harness(courses.slice(0,3),[],true,{atlas:true,paintAtlas:true,goalView:'ring'})
+  h.flush()
+  const layer=h.stage.children.find(el=>el.className==='kdg-globe-annotations')
+  const dot=layer.children.find(el=>el.className==='kdg-ring-anchor'&&!el.hidden)
+  assert.ok(dot)
+  dot.dispatchEvent(Object.assign(new Event('click'),{detail:0}));h.flush()
+  assert.deepEqual(h.atlasSelections.at(-1),['goal',Number(dot.dataset.goal)])
+  h.api.setGoalView('satellite');h.flush()
+  assert.ok(layer.children.filter(el=>el.className==='kdg-ring-anchor').every(el=>el.hidden))
+  h.api.destroy()
+})
+
+test('每条轨道展示正面目标标牌，选择目标后仍保留各轨道标签',()=>{
+  const text=Array.from({length:50},(_,i)=>'目标'+(i+1)+'：掌握课程0的技能'+i+'。').join('\n')
+  const h=harness(courses.slice(0,2),[],true,{atlas:true,paintAtlas:true,goalView:'ring',goalPlan:{text}})
+  h.flush()
+  const layer=h.stage.children.find(el=>el.className==='kdg-globe-annotations')
+  const markers=layer.children.filter(el=>el.className==='kdg-ring-anchor')
+  assert.equal(markers.length,50)
+  const visibleTitles=()=>layer.children.filter(el=>el.className==='kdg-ring-goal'&&!el.hidden)
+  assert.ok(visibleTitles().length<=5)
+  assert.deepEqual([...new Set(visibleTitles().map(el=>el.dataset.orbit))].sort(),['0','1','2','3','4'])
+  assert.ok(visibleTitles().every(el=>!('data-rear' in markers.find(m=>m.dataset.goal===el.dataset.goal).attributes)))
+  const next=markers.find(el=>el.dataset.orbit==='2'&&!el.hidden)
+  assert.ok(next)
+  next.dispatchEvent(Object.assign(new Event('click'),{detail:0}));h.flush()
+  assert.deepEqual(h.atlasSelections.at(-1),['goal',Number(next.dataset.goal)])
+  assert.deepEqual([...new Set(visibleTitles().map(el=>el.dataset.orbit))].sort(),['0','1','2','3','4'])
+  h.api.destroy()
+})
+
+test('环面总览展示少量知识领域名称，知识领域开关仍能统一隐藏',()=>{
+ const h=harness(courses.slice(0,10),[],true,{atlas:true,paintAtlas:true,goalView:'ring'})
+ h.flush()
+ const layer=h.stage.children.find(el=>el.className==='kdg-globe-annotations')
+ const names=()=>layer.children.filter(el=>el.className==='kdg-globe-region'&&!el.hidden)
+ assert.ok(names().length>0&&names().length<=3)
+ h.api.setDomainsVisible(false);h.flush();assert.equal(names().length,0)
+ h.api.destroy()
+})
+
+// Pausing the globe isolates the satellite motion from camera rotation.
+test('卫星在相机停止后仍缓慢沿轨道运动，减少动态效果时保持静止',()=>{
+  for(const reducedMotion of [false,true]) {
+    const text=Array.from({length:10},(_,i)=>'目标'+(i+1)+'：掌握课程0。').join('\n')
+    const h=harness(courses.slice(0,2),[],reducedMotion,{atlas:true,paintAtlas:true,goalView:'ring',goalPlan:{text}})
+    h.flush(1000)
+    h.canvas.dispatchEvent(pointer('pointerdown',1,1));h.flush(1016)
+    h.canvas.dispatchEvent(pointer('pointerup',40,40));h.flush(1032)
+    const layer=h.stage.children.find(el=>el.className==='kdg-globe-annotations')
+    const marker=layer.children.find(el=>el.className==='kdg-ring-anchor'&&!el.hidden)
+    const start=marker.style.transform
+    for(let time=1048;time<=3048;time+=16) h.flush(time)
+    if(reducedMotion) assert.equal(marker.style.transform,start)
+    else {
+      assert.notEqual(marker.style.transform,start)
+      const xy=v=>v.match(/-?\d+/g).map(Number)
+      assert.ok(Math.hypot(...xy(marker.style.transform).map((v,i)=>v-xy(start)[i]))<40,'两秒内缓慢移动')
+      assert.equal(h.callbacks.size,1)
+    }
+    h.api.destroy()
+    assert.equal(h.callbacks.size,0)
+  }
+})
+
+
+for (const goalView of ['ring', 'stream']) {
+  test(goalView + ' 选中目标或领域时所有培养目标停在原位，返回全图后恢复公转', () => {
+    const text = '目标1：掌握课程0。\n目标2：掌握课程1。\n目标3：协同工作。'
+    const h = harness(courses.slice(0, 2), [], false, {atlas:true, paintAtlas:true, goalView, goalPlan:{text}})
+    const layer = h.stage.children.find(el => el.className === 'kdg-globe-annotations')
+    const positions = () => layer.children
+      .filter(el => el.className === 'kdg-ring-anchor' && !el.hidden)
+      .map(el => [el.dataset.goal, el.style.transform])
+    let time = 0
+    const advance = (ms) => {
+      const end = time + ms
+      while (time < end) h.flush(time += 100)
+    }
+    h.api.pauseRotation() // Keep camera projection fixed while the goals orbit.
+    h.flush(time)
+    advance(2000)
+    const beforeSelection = positions()
+    for (const select of [() => h.api.locateGoal(0, false), () => h.api.locateDomain(0)]) {
+      assert.ok(select())
+      advance(500)
+      const stopped = positions()
+      assert.ok(stopped.length > 1)
+      advance(2000)
+      assert.deepEqual(positions(), stopped)
+    }
+    h.api.reset()
+    h.api.pauseRotation()
+    h.flush(time)
+    assert.deepEqual(positions(), beforeSelection)
+    advance(2000)
+    assert.notDeepEqual(positions(), beforeSelection)
+    h.api.destroy()
+  })
+}
+
+test('卫星视图选中无关联的培养目标后，切换星流仍停在选中态', () => {
+  const goalPlan = {text:'目标1：协同工作。\n目标2：掌握课程0。'}
+  const h = harness(courses.slice(0, 2), [], false, {atlas:true, goalView:'satellite', goalPlan})
+  assert.ok(h.api.locateGoal(0))
+  h.api.setGoalView('stream')
+  h.flush(1000)
+  assert.equal(h.terrainFrames.at(-1)[8], 0)
+  h.api.destroy()
+})
+
+test('星流总览无拖尾，课程更醒目，选中知识点才沿直接关系流动', () => {
+  const edges = [{ from: [0,0,null,0], to: [1,0,null,0] }]
+  for (const reduced of [false,true]) {
+    const h = harness(courses.slice(0,2),edges,reduced,{ atlas:true, goalView:'ring' })
+    h.api.pauseRotation()
+    h.flush(0)
+    const positions = () => Array.from(h.atlasGraph.nodes,n=>[n.sx,n.sy])
+    const initial = positions()
+    h.api.setGoalView('stream')
+    h.flush(400)
+    assert.equal(h.stage.dataset.goalView,'stream')
+    assert.deepEqual(positions(),initial)
+    assert.equal(h.terrainFrames.at(-1).at(-1),0)
+    assert.equal(h.currents.length,0)
+    const [course,,point] = h.atlasGraph.groups[0].nodes
+    assert.ok(course.diameter > point.diameter*4)
+    const hoveredCourse = h.atlasGraph.groups[0].nodes[0]
+    h.canvas.dispatchEvent(pointer('pointermove',hoveredCourse.sx,hoveredCourse.sy))
+    h.flush(520)
+    assert.ok(h.visible().some(el=>el.textContent===hoveredCourse.name))
+    assert.equal(h.currents.length,0)
+    h.api.setPointFilter('cross-course')
+    h.flush(1200)
+    assert.equal(h.atlasGraph.nodes.filter(n=>n.visible).length,2)
+    h.api.focus(0,0,null,0)
+    h.flush(1600)
+    assert.equal(h.terrainFrames.at(-1).at(-1),reduced ? 0 : 0.5)
+    if (!reduced) {
+      for(let t=1650;t<=4850;t+=130) h.flush(t)
+      assert.ok(h.currents.length>0)
+    }
+    h.api.setGoalView('satellite')
+    h.flush(2200)
+    assert.equal(h.stage.dataset.selection,'[0,0,null,0]')
+    assert.equal(h.terrainFrames.at(-1).at(-1),null)
+    assert.equal(h.callbacks.size,0)
+    h.api.destroy()
+  }
+})
+
+
+test('星流显示培养目标轨道，目标与知识领域仅在选中时产生拖尾',()=>{
+  const h=harness(courses.slice(0,3),[],false,{atlas:true,paintAtlas:true,goalView:'stream'})
+  h.api.pauseRotation()
+  h.flush(300)
+  assert.ok(h.dashPatterns.includes('3,6'))
+  assert.equal(h.currents.length,0)
+  assert.ok(h.api.locateGoal(0))
+  for(let t=400;t<=3600;t+=120) h.flush(t)
+  assert.ok(h.currents.length>0)
+  h.api.reset()
+  h.currents.length=0
+  for(let t=3800;t<=4500;t+=150) h.flush(t)
+  assert.equal(h.currents.length,0)
+  h.api.locateDomain(0)
+  for(let t=4600;t<=8000;t+=120) h.flush(t)
+  assert.ok(h.currents.length>0)
   h.api.destroy()
 })

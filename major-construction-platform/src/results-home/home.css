@@ -2,6 +2,7 @@
 body:has(.results-portal-shell) { min-width: 0; }
 .results-source-icon { font-family: ResultsSourceIcons !important; font-weight: normal; font-style: normal; }
 .results-portal-shell {
+  color-scheme: dark;
   --results-font-family: 'Helvetica Neue', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   --results-title-fill: linear-gradient(92deg,#fff 14.55%,#8185d8 51.76%,#fff 96.44%);
   min-width: 0; min-height: 100vh; -webkit-font-smoothing: antialiased;
@@ -66,12 +67,17 @@ body:has(.results-portal-shell) { min-width: 0; }
 .results-user strong { font-size: 14px; font-weight: 400; }
 .results-user button,.results-user .results-exit { display: grid; place-items: center; border-radius: 7px; color: #fff; background: rgba(255,255,255,.28); text-decoration: none; width: 32px; height: 32px; font-size: 19px; cursor: pointer; }
 .results-user .small-avatar { width: 32px; height: 32px; flex-basis: 32px; }
+.results-user button.results-theme-toggle { border: 1px solid #b9c8ff55; background: #7585bb29; color: #e9ecff; flex: none; }
+.results-user button.results-theme-toggle:hover { background: #8b9bce59; }
 .results-home-layout { position: relative; min-height: calc(100vh - 90px); }
 .results-home-layout { isolation: isolate; z-index: 0; }
 .results-portal-shell:has(results-home) { background-image: radial-gradient(ellipse at -10% 12%, rgba(89,67,222,.54), transparent 38%); background-size: 100% 100%; background-position: 0 0; }
 .results-portal-shell:has([data-motion="ray"][data-motion-state="ready"]) { background-image: none; }
-.results-home-layout::before { content: ''; position: absolute; inset: -90px 0 0; z-index: 1; background: url('../../public/results-assets/earth.png') no-repeat right -300px bottom -600px / 1194px auto; pointer-events: none; }
-.results-home-atmosphere { position: absolute; inset: -90px 0 0; overflow: hidden; z-index: 0; pointer-events: none; }
+/* Keep the shared backdrop outside the home scroller's clipping area, behind the header. */
+.results-home-layout::before { content: ''; position: fixed; inset: 0; z-index: 1; background: url('../../public/results-assets/earth.png') no-repeat right -300px bottom -600px / 1194px auto; pointer-events: none; }
+.results-home-atmosphere { position: fixed; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
+.results-editing .results-home-atmosphere,
+.results-editing .results-home-layout::before { top: 48px; }
 .results-home-atmosphere canvas { position: absolute; top: 0; left: 0; width: 1600px; height: 900px; transform-origin: top left; pointer-events: none; }
 .results-motion-star { z-index: 1; }
 .results-home-overview { position: relative; z-index: 2; }
@@ -165,7 +171,7 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 /* Results-page editor: shared across both entry points. */
 .results-home-metrics { grid-template-columns:repeat(var(--metric-count,5),minmax(0,1fr)); }
 .results-portal-shell [hidden] { display:none !important; }
-.results-portal-shell > :is(.results-knowledge-domain,.results-ability-dimension) {
+.results-portal-shell > :is(.results-knowledge-domain,.results-ability-dimension,.results-quality-goal) {
   display: flex;
   flex: 1 1 0%;
   min-width: 0;
@@ -238,7 +244,9 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 @keyframes results-overlay-in { from {opacity:0} to {opacity:1} }
 @keyframes results-dialog-in { from {transform:translateY(8px);opacity:.5} to {transform:translateY(0);opacity:1} }
 /* Original light palette, translucent ball and the same Rive ray/frame/star assets. */
-.results-portal-shell[data-theme=light] { --results-title-fill:#343c53;background-color:#e6ebfc;color:#343c53; }
+.results-portal-shell[data-theme=light] { --results-title-fill:#343c53;background-color:#e6ebfc;color:#343c53;color-scheme:light; }
+.results-portal-shell[data-theme=light] .results-user :is(.results-theme-toggle,.results-exit) { border:1px solid #827db74f;background:#faf9ff;color:#484173; }
+.results-portal-shell[data-theme=light] .results-user :is(.results-theme-toggle,.results-exit):hover { background:#e6e0ff; }
 .results-portal-shell[data-theme=light] .results-home-layout::before { background-image:url('../../public/results-assets/earth-light.png');background-size:464px auto;background-position:right 300px bottom 200px; }
 .results-portal-shell[data-theme=light] .results-home-layout::after { content:'';position:absolute;bottom:-50px;right:0;width:522px;height:211px;background:linear-gradient(223.43deg,#bfbbff 32.28%,#aac5ff 75.69%);filter:blur(65px);pointer-events:none;z-index:0; }
 .results-portal-shell[data-theme=light] .results-portal-nav { background:rgba(255,255,255,.4);border-color:#ffffff90;box-shadow:none; }
@@ -357,6 +365,12 @@ body:has(.results-portal-shell),
   flex-direction:column;
   flex:1;
   min-height:0;
+}
+.results-portal-shell:not([data-theme=light]) .results-editor-bar { background:#11182c;color:#dbe3fb; }
+.results-portal-shell:not([data-theme=light]) .results-editor-bar a { color:#b6c7ff; }
+@media (max-width:1100px) {
+  .results-portal-shell:not(.results-editing) .results-portal-nav { flex:1; min-width:0; max-width:none; }
+  .results-portal-shell:not(.results-editing) .results-user { flex:none; }
 }
 .results-guide-scroll,
 .results-home-description p { overscroll-behavior:contain; }

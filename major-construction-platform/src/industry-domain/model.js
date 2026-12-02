@@ -28,6 +28,22 @@
     { id: 'trend-equipment', industry: industries[2], title: '智能装备应用带动调试、检测和安全协同', stage: '中游 → 下游', groupIndexes: [2, 4], summary: '岗位任务覆盖设备选型、现场调试、检测复核和运维。', evidence: '教学案例：机器人试运行、施工质量检测与人工复核。', impact: '在装备课程中补充现场约束识别、异常停机与检测报告编制。' }
   ]
   const storageKey = 'portrait-industry-integration-v2'
+  const smartConstructionMajor = { name: '智能建造工程', code: '240302', sourceLevel: '职业本科' }
+  // Local curriculum and course-to-job mappings in talent-industry-data.ts and job-center.ts.
+  const smartConstructionCoursesByJob = new Map([
+    ['job-bim-modeler', 'B261306 建筑信息模型基础'],
+    ['job-bim-deepening', 'B261315 建筑信息模型应用'],
+    ['job-prefab-designer', 'B261320 装配式深化设计协同与应用'],
+    ['job-smart-site-manager', 'B261317 工程项目智慧管理']
+  ])
+  function portraitCurriculumMatch(jobId) {
+    const course = smartConstructionCoursesByJob.get(jobId)
+    return course ? { name: smartConstructionMajor.name, code: smartConstructionMajor.code, level: smartConstructionMajor.sourceLevel, course } : undefined
+  }
+  function portraitMajors(pageMajorName, confirmedMajors = []) {
+    const name = (pageMajorName || '').trim().replace(/专业$/, '')
+    return !name || name === smartConstructionMajor.name ? [smartConstructionMajor] : confirmedMajors
+  }
   function number(value) {
     const text = String(value ?? '').replace(/,/g, '')
     const n = parseFloat(text) || 0
@@ -51,28 +67,32 @@
     }
     return known
   }
-  // Explicit group-chain membership and stored job-major matches; never infer from names.
+  // Use explicit group-chain membership and documented job-major relations.
   function portraitGroupScope(jobs, options = {}, overrides = {}) {
-    const { chain = '', major, majorOnly = true, group = '', matches = root.PortraitMajorMatchData?.records || {} } = options
+    const { chain = '', major, majorOnly = false, group = '', matches = root.PortraitMajorMatchData?.records || {} } = options
     const code = value => String(value || '').trim().toUpperCase()
     const level = value => ({ '高等职业教育本科': '职业本科', '高等职业教育专科': '高职专科', '中等职业教育': '中职' }[value] || value)
     const majors = Array.isArray(options.majors) ? options.majors : [major]
-    const relates = job => majors.some(major => Boolean(major?.code) && (matches[job.name]?.majors || []).some(item =>
-      code(item.code) === code(major.code) && (!major.sourceLevel || level(item.level) === level(major.sourceLevel))))
-    const all = groups(jobs, overrides).map(item => {
+    const relates = job => {
+      const curriculum = portraitCurriculumMatch(job.id)
+      const jobMajors = [...(matches[job.name]?.majors || []), ...(curriculum ? [curriculum] : [])]
+      return majors.some(major => Boolean(major?.code) && jobMajors.some(item =>
+        code(item.code) === code(major.code) && (!major.sourceLevel || level(item.level) === level(major.sourceLevel))))
+    }
+    const scopedJobs = majorOnly ? jobs.filter(relates) : jobs
+    const eligible = groups(scopedJobs, overrides).map(item => {
       // A declared group-chain relation links all its jobs; otherwise use each job's chain.
       const declared = definitions.find(d => d[0] === item.name)
       const members = !chain || declared?.[4].some(index => chains[index] === chain)
         ? item.members : item.members.filter(job => job.chain === chain)
       return { ...item, members }
     }).filter(item => item.members.length)
-    const eligible = all.filter(item => !majorOnly || item.members.some(relates))
       .sort((a, b) => b.members.length - a.members.length || a.name.localeCompare(b.name, 'zh-CN'))
     const selected = eligible.find(item => item.name === group)
     const visibleGroups = eligible.slice(0, 10)
     if (selected && !visibleGroups.includes(selected)) visibleGroups.splice(0, 10, selected, ...eligible.slice(0, 9))
     const memberIds = new Set(eligible.flatMap(item => item.members.map(job => job.id)))
-    return { groups: eligible, visibleGroups, group: selected?.name || '', jobs: jobs.filter(job =>
+    return { groups: eligible, visibleGroups, group: selected?.name || '', jobs: scopedJobs.filter(job =>
       memberIds.has(job.id) || (!majorOnly && !groupName(job, overrides) && (!chain || job.chain === chain))) }
   }
   function salary(value) {
@@ -126,5 +146,5 @@
     }
     return result
   }
-  root.IndustryDomain = { chains, industries, definitions, trends, applications, storageKey, number, salary, groupName, portraitTags, groups, portraitGroupScope, abilities, courseIds, coverage, filterJobs, load, validateRelations }
+  root.IndustryDomain = { chains, industries, definitions, trends, applications, storageKey, number, salary, groupName, portraitTags, groups, portraitMajors, portraitCurriculumMatch, portraitGroupScope, abilities, courseIds, coverage, filterJobs, load, validateRelations }
 })(globalThis)

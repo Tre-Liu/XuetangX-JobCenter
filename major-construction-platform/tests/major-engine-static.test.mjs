@@ -130,8 +130,15 @@ test('能力维度图谱在静态与 Vue 入口共用可创建的能力树', () 
   assert.match(vueSource, /<ability-dimension-graph/)
 })
 
-test('静态专业引擎未开放的图谱栏目继续渲染统一占位状态', () => {
+test('素质目标图谱在两个入口呈现同一张思维导图', () => {
   const html = renderMajorEngine('quality-goal-graph')
+  assert.match(html, /<quality-goal-graph/)
+  assert.doesNotMatch(html, /engine-lock-scene/)
+  assert.match(vueSource, /<quality-goal-graph/)
+})
+
+test('静态专业引擎未开放的图谱栏目继续渲染统一占位状态', () => {
+  const html = renderMajorEngine('course-group-graph')
 
   assert.match(html, /功能准备中，敬请期待~/)
   assert.match(html, /engine-lock-scene/)

@@ -5,6 +5,8 @@ import vm from 'node:vm'
 
 function load(records) {
   const context = { PortraitMajorMatchData: { records } }
+  const domain = new URL('../src/industry-domain/model.js', import.meta.url)
+  vm.runInNewContext(fs.readFileSync(domain, 'utf8'), context)
   const path = new URL('../src/utils/portrait-major-matching.js', import.meta.url)
   if (fs.existsSync(path)) vm.runInNewContext(fs.readFileSync(path, 'utf8'), context)
   assert.ok(context.PortraitMajorMatching, '岗位专业匹配渲染器已接入')
@@ -66,12 +68,30 @@ test('empty level selection shows an empty state while all restores available ma
   assert.ok(api.render('A', 'all').includes('240301'))
 })
 
+test('curriculum-related profiles identify the major and course without inventing a score', () => {
+  const api = load({})
+  const html = api.render('BIM建模工程师', 'vocational', 'job-bim-modeler')
+  assert.match(html, /智能建造工程[\s\S]*240302[\s\S]*B261306 建筑信息模型基础[\s\S]*培养方案关联/)
+  assert.doesNotMatch(html, /portrait-major-score-track/)
+  assert.doesNotMatch(api.render('BIM建模工程师', 'undergraduate', 'job-bim-modeler'), /240302/)
+
+  const scored = load({ 'BIM建模工程师': { majors: [{ name: '智能建造工程', code: '240302', level: '职业本科', score: 41 }] } })
+  const existing = scored.render('BIM建模工程师', 'all', 'job-bim-modeler')
+  assert.equal((existing.match(/240302/g) || []).length, 1)
+  assert.match(existing, /41\.0%/)
+})
+
 test('static portrait dialog consumes the shared calculated data instead of legacy major tags', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   const code = html.slice(html.indexOf('const showStaticPortraitDialog ='), html.indexOf('const showStaticCertificateDialog ='))
   const root = {}
   vm.runInNewContext(fs.readFileSync(new URL('../src/data/portrait-major-matches.js', import.meta.url), 'utf8'), root)
+  vm.runInNewContext(fs.readFileSync(new URL('../src/industry-domain/model.js', import.meta.url), 'utf8'), root)
   vm.runInNewContext(fs.readFileSync(new URL('../src/utils/portrait-major-matching.js', import.meta.url), 'utf8'), root)
+  vm.runInNewContext(fs.readFileSync(new URL('../src/data/portrait-recommended-courses.js', import.meta.url), 'utf8'), root)
+  vm.runInNewContext(fs.readFileSync(new URL('../src/utils/portrait-recommended-courses.js', import.meta.url), 'utf8'), root)
+  vm.runInNewContext(fs.readFileSync(new URL('../src/data/portrait-recommended-courses.js', import.meta.url), 'utf8'), root)
+  vm.runInNewContext(fs.readFileSync(new URL('../src/utils/portrait-recommended-courses.js', import.meta.url), 'utf8'), root)
   vm.runInNewContext(fs.readFileSync(new URL('../src/data/portrait-distribution-map.js', import.meta.url), 'utf8'), root)
   vm.runInNewContext(fs.readFileSync(new URL('../src/utils/portrait-job-distribution.js', import.meta.url), 'utf8'), root)
   let rendered = ''
@@ -86,6 +106,7 @@ test('static portrait dialog consumes the shared calculated data instead of lega
   render('job-bim-modeler')
   assert.ok(rendered.includes('智能建造技术'))
   assert.ok(rendered.includes('440304'))
+  assert.match(rendered, /240302[\s\S]*培养方案关联/)
   assert.match(rendered, /匹配度[\s\S]*\d+\.\d%/)
   assert.ok(!rendered.includes('旧示例专业'))
   assert.ok(!rendered.includes('岗位画像补充测算'))

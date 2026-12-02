@@ -22,6 +22,19 @@
   if(doc.querySelector('parsererror'))throw new Error('Word 正文损坏，无法读取')
   return [...doc.getElementsByTagNameNS('*','p')].map(p=>[...p.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')).join('\n')
  }
+ const readPptx=async buffer=>{
+  const Zip=await loadScript('jszip.min.js','JSZip'),zip=await Zip.loadAsync(buffer)
+  const slides=zip.file(/^ppt\/slides\/slide\d+\.xml$/).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+  if(!slides.length)throw new Error('未找到有效的 PowerPoint 正文')
+  const text=[]
+  for(const slide of slides.slice(0,60)){
+   if(slide._data?.uncompressedSize>2*1024*1024)throw new Error('幻灯片正文过大，请拆分后导入')
+   const doc=new DOMParser().parseFromString(await slide.async('string'),'application/xml')
+   if(doc.querySelector('parsererror'))throw new Error('PowerPoint 正文损坏，无法读取')
+   text.push([...doc.getElementsByTagNameNS('*','p')].map(p=>[...p.getElementsByTagNameNS('*','t')].map(t=>t.textContent).join('')).join('\n'))
+  }
+  return text.join('\n\n')
+ }
  const readPdf=async(buffer,onProgress)=>{
   const pdf=await loadScript('pdf-reader.js','TalentPlanPDF')
   const task=pdf.getDocument({data:new Uint8Array(buffer),useWorkerFetch:false,isEvalSupported:false,disableFontFace:true,useSystemFonts:true})
@@ -117,5 +130,5 @@
   zip.file('word/document.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`)
   return zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})
  }
- root.TalentPlanFiles={read,readDocx,readPdf,exportDocx,download}
+ root.TalentPlanFiles={read,readDocx,readPdf,readPptx,exportDocx,download}
 })(globalThis)

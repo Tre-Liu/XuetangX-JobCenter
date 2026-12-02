@@ -54,7 +54,7 @@
       if (!this.data || !this.state) return
       const opened = [...this.querySelectorAll('details[open]')].map(d => d.querySelector('summary span')?.textContent || d.querySelector('summary')?.textContent)
       const kind = this.data.kind
-      if (!this.jobGroupsEnabled && kind !== 'courses') { this.innerHTML = ''; return }
+      if (!this.jobGroupsEnabled && kind !== 'courses' && kind !== 'group-overview') { this.innerHTML = ''; return }
       this.className = 'industry-business-inline'
       this.innerHTML = (kind === 'group-overview' ? this.groupOverview() : kind === 'groups' ? this.groupCards() : kind === 'courses' ? this.coursePanel() : kind === 'trends' ? this.trends() : kind === 'applications' ? this.applications() : kind === 'resource' ? this.resource() : kind === 'recruitment' ? this.recruitment() : '') + (this.notice ? `<p role="status" class="ib-notice">${esc(this.notice)}</p>` : '')
       this.querySelectorAll('details').forEach(d => { if (opened.includes(d.querySelector('summary span')?.textContent || d.querySelector('summary')?.textContent)) d.open = true })
@@ -116,9 +116,11 @@
     }
     groupOverview() {
       const scope = this.groupScope, groups = scope.groups
+      const majorFilter = `<label class="portrait-major-only"><input type="checkbox" data-group-major-only ${this.data.majorOnly ? 'checked' : ''}>与本专业相关</label>`
+      if (!this.jobGroupsEnabled) return `<section class="portrait-group-overview" aria-label="专业筛选"><div class="portrait-group-filter-row">${majorFilter}</div></section>`
       return `<section class="portrait-group-overview" aria-label="岗位群筛选"><div class="portrait-group-filter-row"><h3>岗位群</h3>
       <button class="portrait-group-select" type="button" data-group-all aria-label="按岗位群筛选：${esc(scope.group || '不限')}" aria-haspopup="dialog" aria-expanded="false" ${!groups.length ? 'disabled' : ''} title="${esc(scope.group || '不限')}"><span>${esc(scope.group || '不限')}</span><span aria-hidden="true">⌄</span></button>
-      <label class="portrait-major-only"><input type="checkbox" data-group-major-only ${this.data.majorOnly !== false ? 'checked' : ''}>与本专业相关</label><span class="portrait-group-total">共 ${groups.length} 个岗位群</span></div>
+      ${majorFilter}<span class="portrait-group-total">共 ${groups.length} 个岗位群</span></div>
       ${groups.length ? `<div class="portrait-group-popover" popover="auto" role="dialog" aria-label="选择岗位群"><div class="portrait-group-picker-head"><span>按岗位数量从多到少</span><button type="button" data-group-close aria-label="关闭岗位群选择">×</button></div><input type="search" data-group-search placeholder="搜索全部 ${groups.length} 个岗位群" aria-label="搜索岗位群名称" autocomplete="off"><div class="portrait-group-options" data-group-options role="group" aria-label="岗位群选项">${this.groupOptions()}</div><button type="button" class="portrait-group-more" data-group-more ${groups.length <= 10 ? 'hidden' : ''}>查看全部 ${groups.length} 个岗位群</button></div>` : ''}</section>`
     }
     groupCards() {
@@ -182,7 +184,7 @@
     }
     async change(e) {
       const t = e.target
-      if (this.jobGroupsEnabled && t.hasAttribute('data-group-major-only')) { this.emit('group-scope', { majorOnly: t.checked }); return }
+      if (this.data.kind === 'group-overview' && t.hasAttribute('data-group-major-only')) { this.emit('group-scope', { majorOnly: t.checked }); return }
       if (!this.jobGroupsEnabled && ['data-membership', 'data-add-member', 'data-target', 'data-recruit-group'].some(attr => t.hasAttribute(attr))) return
       if (t.hasAttribute('data-membership')) { this.state.membership[t.dataset.membership] = t.value; this.save() }
       if (t.hasAttribute('data-add-member') && t.value) { this.state.membership[t.value] = this.currentGroupName; this.save() }

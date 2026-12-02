@@ -1,9 +1,11 @@
 import { industryDataset, industryMajorSelection } from '../industry-core/index.mjs';
+import chainJobCounts from '../industry-core/data/industry-chain-job-counts.json' with { type: 'json' };
 import { safeReturnUrl } from './navigation.mjs';
 
 export const INDUSTRY_STATE_KEY = 'major-construction-platform:industry-research';
 const HASH_KEY = 'industryState';
 const MAX_HASH_LENGTH = 1000000;
+const allCatalogChainIds = new Set(chainJobCounts.chains.map(chain => chain.id));
 
 /** Only catalog-backed identities and associations cross the application boundary. */
 export function normalizeIndustryState(value, data = industryDataset) {
@@ -13,14 +15,22 @@ export function normalizeIndustryState(value, data = industryDataset) {
   const majorKeys = new Set(majors.map(major => major.key));
   const currentChainIds = new Set(data.chains.map(chain => chain.id));
   const associatedIds = new Set(data.relations.filter(relation => majorKeys.has(relation.majorKey) && currentChainIds.has(relation.chainId)).map(relation => relation.chainId));
-  const selectedChainIds = [...new Set((Array.isArray(value.selectedChainIds) ? value.selectedChainIds : []).filter(id => associatedIds.has(id)))];
-  const matchingMode = value.matchingMode === 'job-name' && majors.length > 0 && associatedIds.size === 0 ? 'job-name' : 'chain';
-  const matchedJobs = matchingMode === 'job-name' && value.initialized === true ? industryMajorSelection.matchJobs(majors) : [];
-  const jobIds = new Set(matchedJobs.map(job => job.id));
-  const disabledJobIds = [...new Set((Array.isArray(value.disabledJobIds) ? value.disabledJobIds : []).filter(id => jobIds.has(id)))];
+  const manualIds = new Set(majors.length && Array.isArray(value.manualChainIds)
+    ? value.manualChainIds.filter(id => currentChainIds.has(id) || allCatalogChainIds.has(id))
+    : []);
+  const selectedChainIds = [...new Set((Array.isArray(value.selectedChainIds) ? value.selectedChainIds : [])
+    .filter(id => associatedIds.has(id) || manualIds.has(id)))];
+  const manualChainIds = selectedChainIds.filter(id => manualIds.has(id) && !associatedIds.has(id));
+  const matchingMode = value.matchingMode === 'job-name' && majors.length > 0 ? 'job-name' : 'chain';
+  const jobModeReady = matchingMode === 'job-name' && value.initialized === true;
+  const disabledIds = Array.isArray(value.disabledJobIds) ? value.disabledJobIds : [];
+  const jobs = jobModeReady || disabledIds.length ? industryMajorSelection.matchJobs(majors) : [];
+  const matchedJobs = jobModeReady ? jobs : [];
+  const jobIds = new Set(jobs.map(job => job.id));
+  const disabledJobIds = [...new Set(disabledIds.filter(id => jobIds.has(id)))];
   return {
-    initialized: selectedChainIds.length > 0 || (matchingMode === 'job-name' && matchedJobs.length > 0),
-    matchingMode, selectedChainIds, disabledJobIds, matchedJobs,
+    initialized: matchingMode === 'job-name' ? matchedJobs.length > 0 : selectedChainIds.length > 0,
+    matchingMode, selectedChainIds, manualChainIds, disabledJobIds, matchedJobs,
     officialMajors: identities, officialMajor: identities[0] || null,
     ...(typeof value.selectedAt === 'string' && Number.isFinite(Date.parse(value.selectedAt)) ? { selectedAt: value.selectedAt } : {}),
   };

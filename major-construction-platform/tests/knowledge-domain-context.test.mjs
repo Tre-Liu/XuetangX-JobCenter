@@ -231,6 +231,27 @@ test('十五项课程建议目标与方案原文分别标注，全部能由领�
   assert.ok(!context('?schoolId=other').suggestedGoals?.length)
   assert.ok(!context('',{selection:'all'}).suggestedGoals?.length)
 })
+
+test('旧图谱中连成一行的培养目标仍按方案拆成 11 条，保留原编号、来源与人工新增目标', async () => {
+  await import('../src/knowledge-domain/atlas.js')
+  const {build,readGoals}=globalThis.KnowledgeDomainAtlas
+  const {major,courses,plan,suggestedGoals}=context()
+  const expected=readGoals(plan)
+  const text=plan.text.slice(plan.text.indexOf('目标1：')).replaceAll('\n','')
+  const savedPlan={name:'培养方案附件.pdf',text}
+  const previousKey=JSON.stringify([savedPlan.name,'目标1',text.slice('目标1：'.length),0])
+  const changes={goals:{
+    [previousKey]:{name:'原有人工修订',text:'保留已保存的修订内容',domains:['数字建模与深化设计']},
+    extra:{added:true,name:'人工补充目标',text:'现场协同'}
+  }}
+  assert.deepEqual(readGoals(savedPlan),expected)
+  const atlas=build(major,courses,savedPlan,suggestedGoals,changes)
+  assert.deepEqual(atlas.goals.slice(0,11).map(({code,text,source})=>[code,text,source]),
+    expected.map(({text},i)=>['GO-'+String(i+1).padStart(2,'0'),text,savedPlan.name]))
+  assert.ok(atlas.goals.some(g=>g.key===previousKey && g.title==='原有人工修订' && g.domains.length===1))
+  assert.ok(atlas.goals.some(g=>g.title==='人工补充目标'))
+  assert.equal(readGoals({text:'目标1：详见附件目标9：安全规范。'}).length,1)
+})
 test('重命名领域保留原有成员，删除领域后保留课程和共有知识点的其他归属', async () => {
   await import('../src/knowledge-domain/atlas.js')
   const A = globalThis.KnowledgeDomainAtlas

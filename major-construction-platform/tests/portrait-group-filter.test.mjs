@@ -43,3 +43,29 @@ test('catalog education labels and stored match labels resolve the same vocation
   const options = { chain: '链一', major: { code: '081001', sourceLevel: '高等职业教育本科' }, majorOnly: true, matches }
   assert.deepEqual(ids(M.portraitGroupScope(jobs, options).jobs), ['b'])
 })
+test('the default scope retains every job in the current chain', () => {
+  assert.deepEqual(ids(M.portraitGroupScope(jobs, { chain: '链一', major, matches }).jobs), ['a', 'b', 'd'])
+})
+test('only individually related jobs count when a group also has unrelated members', () => {
+  const rows = jobs.map(job => job.id === 'b' ? { ...job, groupName: '甲群' } : job)
+  const scope = M.portraitGroupScope(rows, { chain: '链一', major, majorOnly: true, matches })
+  assert.deepEqual(ids(scope.jobs), ['a'])
+  assert.deepEqual(ids(scope.groups[0].members), ['a'])
+})
+test('the intelligent construction page finds its curriculum-related profiles by their stable IDs', () => {
+  const rows = [
+    { id: 'job-bim-modeler', name: 'BIM建模工程师', groupName: M.definitions[0][0] },
+    { id: 'job-bim-deepening', name: 'BIM深化设计工程师', groupName: M.definitions[0][0] },
+    { id: 'job-prefab-designer', name: '装配式建筑深化设计师', groupName: M.definitions[1][0] },
+    { id: 'job-smart-site-manager', name: '智慧工地管理工程师', groupName: M.definitions[3][0] },
+    { id: 'unrelated', name: '其他岗位', groupName: M.definitions[3][0] }
+  ]
+  const scoped = (pageMajorName, stored = []) => M.portraitGroupScope(rows, {
+    chain: '智能建造产业链', majors: M.portraitMajors(pageMajorName, stored), majorOnly: true
+  })
+  const expected = ['job-bim-modeler', 'job-bim-deepening', 'job-prefab-designer', 'job-smart-site-manager']
+  const otherMajor = { code: '081008T', sourceLevel: '普通本科' }
+  assert.deepEqual(ids(scoped('', [otherMajor]).jobs), expected)
+  assert.deepEqual(ids(scoped('智能建造工程专业').jobs), expected)
+  assert.deepEqual(ids(scoped('智能建造专业', [otherMajor]).jobs), [])
+})

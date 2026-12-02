@@ -27,11 +27,20 @@
     '复合岗位胜任与协同','技术创新与就业创业','智能建造高端技能人才',
   ]
   const colors = ['#559dba','#b98858','#839b71','#9b82b4','#579b91','#8c91bc','#ad877f']
+  const starColors = ['#6cb4ff','#929eff','#f2c66d','#efa879','#70d8da','#ad95ff','#79bee0','#e0b3ef']
   const tau = Math.PI * 2, golden = Math.PI * (3 - Math.sqrt(5))
-  function readGoals(plan) {
+  function readGoals(plan, lineOnly = false) {
     if (!plan?.text?.trim()) return []
     const text = plan.text.split('【参考依据')[0].trim()
-    const matches = [...text.matchAll(/(?:^|\n)\s*(?:培养)?目标\s*(\d+)\s*[：:、.．]\s*/g)]
+    let matches = [...text.matchAll(/(?:^|\n)\s*(?:培养)?目标\s*(\d+)\s*[：:、.．]\s*/g)]
+    if (!lineOnly) {
+      const inline = [...text.matchAll(/(?:培养)?目标\s*(\d+)\s*[：:、.．]\s*/g)]
+      const first = Number(inline[0]?.[1])
+      // PDF extraction can remove every line break. Require a complete sequence
+      // before treating inline references as boundaries between objectives.
+      if (inline.length > Math.max(matches.length, 1) && (first === 1 || matches[0]?.[1] === inline[0][1]) &&
+          inline.every((match, i) => Number(match[1]) === first + i)) matches = inline
+    }
     if (matches.length) return matches.map((m,i) => ({
       label:'目标' + m[1], text:text.slice(m.index+m[0].length,matches[i+1]?.index ?? text.length).trim(),
     })).filter(g=>g.text)
@@ -56,23 +65,52 @@
       goals.push({label:'建议目标'+(++number),title,text,suggested:true,domains:[]})
     }
     const goalOccurrences=new Map()
-    const visibleGoals=goals.flatMap(goal=>{
-      // Use the original source item so edits do not follow a reordered satellite index.
+    // Earlier saved edits use the source text as part of their key.
+    const goalKey = goal => {
       const identity=[goal.suggested ? '建议目标' : plan?.name || '', goal.suggested ? goal.title : goal.label, goal.text]
       const base=JSON.stringify(identity)
       const occurrence=goalOccurrences.get(base) || 0
       goalOccurrences.set(base,occurrence+1)
-      const key=JSON.stringify([...identity,occurrence])
+      return JSON.stringify([...identity,occurrence])
+    }
+    const currentKeys = new Set()
+    const visibleGoals=goals.flatMap(goal=>{
+      // Use the original source item so edits do not follow a reordered satellite index.
+      const key=goalKey(goal)
+      currentKeys.add(key)
       const change=changes?.goals?.[key]
       if(change?.deleted===true) return []
       const title=change?.name || goal.title
       const text=change?.text || goal.text
-      return [{...goal,key,title,text,source:change?.source,edited:title!==goal.title || text!==goal.text}]
+      return [{...goal,key,title,text,source:change?.source || (goal.suggested ? undefined : plan?.name),
+        edited:title!==goal.title || text!==goal.text}]
     })
+    if (Object.keys(changes?.goals || {}).length) {
+      goalOccurrences.clear()
+      for (const original of readGoals(plan, true)) {
+        const key = goalKey(original)
+        const change = changes.goals[key]
+        if (!change || currentKeys.has(key) || change.added || change.deleted) continue
+        const text=change.text || original.text
+        visibleGoals.push({key,label:'原合并目标修订',title:change.name || '原合并目标修订',text,domains:[],
+          source:change.source || plan?.name,edited:true})
+      }
+    }
     for (const [key, change] of Object.entries(changes?.goals || {})) {
       if (change.added && !change.deleted) {
         visibleGoals.push({key,label:change.imported ? '模板导入' : '人工添加',title:change.name,text:change.text,source:change.source,added:true,domains:[]})
       }
+    }
+    const usedNumbers = new Set()
+    for (const goal of visibleGoals) {
+      const code = Number(goal.label.match(/^(?:建议)?目标(?:条目)?(\d+)$/)?.[1])
+      if (code > 0 && !usedNumbers.has(code)) {
+        goal.code = 'GO-' + String(code).padStart(2,'0')
+        usedNumbers.add(code)
+      }
+    }
+    for (const goal of visibleGoals) {
+      if (!goal.code) goal.code = 'GO-' + String(++number).padStart(2,'0')
     }
     const paths=new Map(), memberships=new Map(), unassigned=new Set()
     function domainIndex(name) {
@@ -88,6 +126,7 @@
       return byName.get(name)
     }
     const courseDomain=courses.map(c=>{
+      if (c.outsideDomains) return undefined
       const sector=construction && sectors.find(s=>s[1].includes(c.id))
       const di=domainIndex(String(c.domain || sector?.[0] || c.category || c.type || '专业综合知识'))
       for(const term of [...(sector?.[2] || []),c.name,...(c.topics || []).map(t=>t.name)]) {
@@ -104,14 +143,14 @@
         let di=parent
         const active=explicit.filter(index=>!domains[index].deleted)
         if(active.length) di=active[0]
-        else if(item?.domain) di=domainIndex(item.domain)
-        else if(construction && course.source !== '模板导入' && path[1]!==null) {
+        else if(path[1] !== null && item?.domain) di=domainIndex(item.domain)
+        else if(construction && !course.outsideDomains && course.source !== '模板导入' && path[1]!==null) {
           const sector=families.findIndex(patterns=>patterns.some(pattern=>pattern.test(name)))
           if(sector>=0)di=domainIndex(sectors[sector][0])
         }
         const key=path.join('/')
         const isPoint=path[3]!==null
-        if(isPoint && (Array.isArray(assigned) ? !active.length : domains[di].deleted)) {
+        if(di===undefined || (isPoint && (Array.isArray(assigned) ? !active.length : domains[di].deleted))) {
           unassigned.add(key)
           return
         }
@@ -174,6 +213,25 @@
       return {index,position:{x:east.x*a+north.x*b,y:east.y*a+north.y*b,z:east.z*a+north.z*b}}
     })
   }
+  // A fine inclined orbit, fixed in world space like the existing goal satellites.
+  function ringTargets(atlas) {
+    const goals=atlas.goals.map((goal,index)=>({goal,index})).filter(({goal})=>!goal.suggested).slice(0,50)
+    const orbitCount=Math.min(Math.max(1,Math.floor(goals.length/2)),Math.max(3,Math.ceil(goals.length/10)))
+    return goals.map((entry,i)=>{
+      const orbit=i%orbitCount,slot=Math.floor(i/orbitCount)
+      const count=Math.ceil((goals.length-orbit)/orbitCount)
+      return {...entry,orbit,phase:tau*(slot+.15+orbit*.21)/count}
+    })
+  }
+  function ringPoint(radius,yaw,pitch,phase,lane=0,orbit=0) {
+    const {east,north,normal}=frame(yaw,pitch)
+    const rotations=[.20,-.62,.83,-.28,1.25], inclinations=[.20,.32,.28,.60,.44]
+    const rotation=rotations[orbit%5], tilt=inclinations[orbit%5]
+    const c=Math.cos(rotation),s=Math.sin(rotation)
+    const u=Math.cos(phase)*(1.40+orbit*.04+lane)*radius, v=Math.sin(phase)*(1.40+orbit*.04+lane)*radius
+    const x=u*c-v*s*tilt,y=u*s+v*c*tilt,z=v*Math.sqrt(1-tilt**2)
+    return {x:east.x*x+north.x*y+normal.x*z,y:east.y*x+north.y*y+normal.y*z,z:east.z*x+north.z*y+normal.z*z}
+  }
   function surface(f, east, north, radius=1) {
     const angle=Math.hypot(east,north), lateral=angle ? radius*Math.sin(angle)/angle : 0
     const forward=radius*Math.cos(angle), a=east*lateral,b=north*lateral
@@ -220,6 +278,36 @@
     outer.forEach((start,i)=>span(start,outer[i+1]??outer[0]+distinct.length))
     return {center,outline}
   }
+
+  // A periodic radial spline follows the course clusters without straight chords or pointed bays.
+  function chartFootprint(leaves,margin) {
+    const center={x:0,y:0}, outline=[]
+    if (!leaves.length) return {center,outline}
+    for (const p of leaves) { center.x+=p.x/leaves.length; center.y+=p.y/leaves.length }
+    const count=32, step=tau/count
+    const knots=Array(count).fill(margin)
+    const rays=knots.map((_,i)=>({x:Math.cos(i*step),y:Math.sin(i*step)}))
+    for (const p of leaves) {
+      const dx=p.x-center.x,dy=p.y-center.y,r=Math.hypot(dx,dy)
+      if (!r) continue
+      const x=dx/r,y=dy/r
+      for (let i=0;i<count;i++) {
+        const alignment=x*rays[i].x+y*rays[i].y
+        knots[i]=Math.max(knots[i],(r+margin)*Math.exp(2*(alignment-1)))
+      }
+    }
+    // Spline averaging slightly reduces the radius at a peak. Preserve the margin around outer nodes.
+    const expansion=Math.exp(step*step/3)
+    for (let i=0;i<count;i++) {
+      const a=knots[(i+count-1)%count], b=knots[i], c=knots[(i+1)%count], d=knots[(i+2)%count]
+      for (let j=0;j<6;j++) {
+        const t=j/6, u=1-t, angle=(i+t)*step
+        const radius=expansion*(u**3*a+(4-6*t*t+3*t**3)*b+(4-6*u*u+3*u**3)*c+t**3*d)/6
+        outline.push({x:center.x+Math.cos(angle)*radius,y:center.y+Math.sin(angle)*radius})
+      }
+    }
+    return {center,outline}
+  }
   function inside(region,normal,includeSharedSites=true) {
     if(includeSharedSites && region.sharedSites.some(site=>dot(normal,site.normal)>=Math.cos(site.angularRadius))) return true
     const f=region.frame, z=dot(normal,f.normal)
@@ -234,7 +322,7 @@
     return hit
   }
 
-  function geometry(atlas,radius) {
+  function geometry(atlas,radius,courseClusters=false) {
     const count=atlas.domains.length
     const frames=atlas.domains.map((_,i)=>frame(i*golden+.25,Math.asin(1-2*(i+.5)/count)))
     const regions=atlas.domains.map((domain,di)=>{
@@ -269,14 +357,38 @@
       const rows=Math.max(1,Math.round(Math.sqrt(parcels.length)/1.5))
       const row=p=>Math.floor((p.y+1)*rows/2)
       sites.sort((a,b)=>row(a)-row(b)||(row(a)%2?b.x-a.x:a.x-b.x))
+      // A course has one cluster per field in which it actually has points.
+      // Use the same points for the globe, picking and the unfolded map.
+      const clusterSites = new Map()
+      if (courseClusters) {
+        const courses = new Map()
+        for (const parcel of parcels) {
+          if (!courses.has(parcel.ci)) courses.set(parcel.ci, [])
+          courses.get(parcel.ci).push(parcel)
+        }
+        let courseIndex = 0
+        for (const branches of courses.values()) {
+          const theta = courseIndex * golden + di
+          const distance = courses.size === 1 ? .24 : .68 * Math.sqrt((courseIndex + .6) / courses.size)
+          const spread = Math.min(.24, .48 / Math.sqrt(courses.size))
+          branches.forEach((parcel, i) => {
+            const angle = i * golden + theta
+            const offset = spread * Math.sqrt((i + .35) / branches.length)
+            clusterSites.set(parcel, { x: distance * Math.cos(theta) + offset * Math.cos(angle),
+              y: distance * Math.sin(theta) + offset * Math.sin(angle), half: spread / Math.sqrt(branches.length) * .7 })
+          })
+          courseIndex++
+        }
+      }
       function put(member,x,y,z=0) {
         const t=Math.atan2(y,x),stretch=bounds(t)
         positions.set(member.key,{x:x*stretch,y:y*stretch,z})
       }
       const leaves=[]
       parcels.forEach((parcel,j)=>{
-        const site=sites[j], n=parcel.leaves.length, half=Math.min(.28,.89/Math.sqrt(parcels.length))
-        const east=site.x*(.96-half),north=site.y*(.96-half)
+        const cluster=clusterSites.get(parcel), site=cluster || sites[j], n=parcel.leaves.length
+        const half=cluster?.half ?? Math.min(.28,.89/Math.sqrt(parcels.length))
+        const east=cluster ? site.x : site.x*(.96-half),north=cluster ? site.y : site.y*(.96-half)
         const turn=j*golden+parcel.ci*.69
         parcel.leaves.forEach((leaf,k)=>{
           const a=turn+k*golden, spread=n===1?.30:Math.sqrt((k+.65)/n)
@@ -312,7 +424,7 @@
       const members=leaves.length?leaves:[...positions.values()]
       if (!members.length && domain.added) members.push({x:0,y:0})
       const margin=Math.min(.048,Math.max(.018,.39/Math.sqrt(members.length)))
-      const {center:mid,outline}=footprint(members,margin)
+      const {center:mid,outline}=courseClusters ? chartFootprint(members,margin) : footprint(members,margin)
       // Subdivide long chords for accurate curvature on the globe and in its flat map.
       const ring=[]
       outline.forEach((p,i)=>{
@@ -324,7 +436,8 @@
       for(const [key,p] of positions)world.set(key,surface(f,p.x,p.y,radius*(1+p.z)))
       const center=surface(f,mid.x,mid.y,radius)
       const maxAngle=ring.reduce((max,p)=>Math.max(max,Math.hypot(p.x,p.y)),0)
-      return {domain,frame:f,world,outline,maxAngle,center,rim:rings[2],rings,sharedSites:[],
+      const field = courseClusters ? {...domain, color:starColors[di % starColors.length]} : domain
+      return {domain:field,frame:f,world,outline,maxAngle,center,rim:rings[2],rings,sharedSites:[],
         caption:surface(f,mid.x,mid.y-.15*maxAngle,radius*1.012)}
     })
     // A shared concept has one location. Other fields include a small footprint at
@@ -380,7 +493,7 @@
   }
   function relatedDomains(atlas, path) {
     const key = path.join('/')
-    if (atlas.unassigned?.has(key)) return []
+    if (path[1] !== null && atlas.unassigned?.has(key)) return []
     const indices = new Set(atlas.memberships?.get(key) ?? [atlas.paths.get(key)])
     const [course, unit] = path
     if (unit === null) atlas.domains.forEach((domain, index) => {
@@ -389,5 +502,38 @@
     return [...indices].filter(index => atlas.domains[index] && !atlas.domains[index].deleted)
   }
 
-  root.KnowledgeDomainAtlas={build,readGoals,geometry,surface,mapPoint,inside,satellites,unassignedPositions,relatedDomains}
+  // Clip surface tiles at the visible horizon. A single fill per region avoids seams.
+  function triangle(p,q,s,path) {
+    const points=[p,q,s]
+    if (points.some(v=>v.depth<.2) || points.every(v=>v.front<=0)) return
+    let old=s,first=true
+    for (const v of points) {
+      if ((v.front>0)!==(old.front>0)) {
+        const t=old.front/(old.front-v.front),x=old.x+(v.x-old.x)*t,y=old.y+(v.y-old.y)*t
+        if(first)path.moveTo(x,y);else path.lineTo(x,y)
+        first=false
+      }
+      if(v.front>0){if(first)path.moveTo(v.x,v.y);else path.lineTo(v.x,v.y);first=false}
+      old=v
+    }
+    path.closePath()
+  }
+
+  function traceSurface(path, region, middle, project) {
+    let previous
+    for (const ring of region.rings) {
+      const next=ring.map(project)
+      for (let j=0;j<next.length;j++) {
+        const k=(j+1)%next.length
+        if (previous) {
+          triangle(previous[j],next[j],next[k],path)
+          triangle(previous[j],next[k],previous[k],path)
+        } else triangle(middle,next[j],next[k],path)
+      }
+      previous=next
+    }
+    return previous || []
+  }
+
+  root.KnowledgeDomainAtlas={traceSurface,build,readGoals,geometry,surface,mapPoint,inside,satellites,ringPoint,ringTargets,unassignedPositions,relatedDomains}
 })(globalThis)

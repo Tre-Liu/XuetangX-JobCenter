@@ -24,6 +24,7 @@ test('专业引擎为专业全景图谱和知识库返回各自内容模式', ()
   assert.equal(getMajorEngineContentMode('knowledge'), 'knowledge')
   assert.equal(getMajorEngineContentMode('knowledge-domain-graph'), 'domain')
   assert.equal(getMajorEngineContentMode('ability-dimension-graph'), 'ability')
+  assert.equal(getMajorEngineContentMode('quality-goal-graph'), 'quality')
   assert.equal(getMajorEngineContentMode('course-group-graph'), 'placeholder')
 })
 

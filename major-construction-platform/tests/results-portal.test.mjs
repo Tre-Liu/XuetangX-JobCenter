@@ -592,6 +592,16 @@ test('results portal navigation places 岗位中心 before 课程体系', () => 
   assert.ok(navMatch[1].indexOf("label: '岗位中心'") < navMatch[1].indexOf("label: '课程体系'"))
 })
 
+test('results portal lists 共建课程群图谱 only under 专业引擎 in both entries', () => {
+  for (const source of [appVue, staticHtml]) {
+    const nav = source.match(/const resultsPortalNav = \[([\s\S]*?)\]/)?.[1] ?? ''
+    const engineTabs = source.match(/const resultsEngineTabs = \[([^\]]*)\]/)?.[1] ?? ''
+    assert.match(nav, /'专业引擎'/)
+    assert.doesNotMatch(nav, /'(?:共建)?课程群图谱'/)
+    assert.match(engineTabs, /'共建课程群图谱'/)
+  }
+})
+
 test('static html entry exposes hover menu and results portal renderer', () => {
   assert.match(staticHtml, /data-results-open/)
   assert.match(staticHtml, /resultsPortalHtml/)

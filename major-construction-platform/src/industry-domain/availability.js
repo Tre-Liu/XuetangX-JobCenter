@@ -2,7 +2,7 @@
 ;(function (root) {
   const normalizeCode = value => String(value ?? '').trim().toUpperCase().replace(/^(\d+)([A-Z]*)$/, (_, code, suffix) => code.padStart(6, '0') + suffix)
   const hasJobGroups = (data, state) => {
-    if (!data || state?.initialized !== true || !Array.isArray(state.selectedChainIds)) return false
+    if (!data || state?.initialized !== true || state.matchingMode === 'job-name' || !Array.isArray(state.selectedChainIds)) return false
     const identities = Array.isArray(state.officialMajors) ? state.officialMajors : [state.officialMajor]
     return identities.some(identity => {
       if (!identity) return false

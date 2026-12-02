@@ -75,7 +75,7 @@ test('generation retains file names and requirements while source text stays out
   assert.equal(record.includes(raw), false)
 })
 
-test('课程群建成后自动显示课程底图，AI 创建沿用课程群', async () => {
+test('选择课程群图谱后显示课程底图，AI 创建沿用课程群', async () => {
   const { panel, env, records } = fixture()
   vm.runInContext(readFileSync(new URL('../src/knowledge-domain/model.js', import.meta.url), 'utf8'), env)
   panel.context = {
@@ -83,8 +83,12 @@ test('课程群建成后自动显示课程底图，AI 创建沿用课程群', as
     curriculumRevision: 'archive-v1',
     courses: [{ id: 'a', name: '档案课程', topics: [{ name: '档案单元', sections: [{ name: '档案主题', points: ['档案知识点'] }] }] }]
   }
+  assert.equal(panel.graph, null)
+  panel.useCourseGroup()
+  panel.loadContext()
+  assert.equal(panel.graph.courseOnly, true)
   assert.equal(panel.graph.mode, 'course-group')
-  assert.equal(records.has(panel.storageKey), false)
+  assert.deepEqual(JSON.parse(records.get(panel.storageKey)), { courseGroup: true })
   panel.draft = { files: [] }
   await panel.generate()
   assert.deepEqual(Array.from(panel.graph.courses, course => course.name), ['档案课程'])
@@ -139,6 +143,97 @@ test('the scene uses core course flags from matching catalogue IDs; a late loade
   await panel.mountScene()
   assert.equal(snapshot[0].isCore, true)
   assert.equal(snapshot[1].isCore, false)
+})
+
+test('成果页首屏打开知识星图并播放开场，建设页仍默认使用土星环', async () => {
+  for (const presentation of ['results', 'editor']) {
+    const { panel, env, records } = fixture()
+    panel.dataset.presentation = presentation
+    let mounted
+    env.KnowledgeStarChart = {}
+    env.KnowledgeDomainScene = { mount(host, options) { mounted = options; return { destroy() {} } } }
+    for (const graph of [makeGraph('甲专业'), { ...makeGraph('甲专业'), mode: 'course-group', courseOnly: true }]) {
+      records.set(panel.storageKey, JSON.stringify({ graph }))
+      panel.loadContext()
+      await panel.mountScene()
+      assert.equal(mounted.goalView, presentation === 'results' ? 'chart' : 'ring')
+      assert.equal(mounted.playOpening, presentation === 'results')
+    }
+  }
+})
+
+test('知识星图迟到的载入结果不会替换已切回的视图，切入时保留选中的知识点', async () => {
+  const { panel, env } = fixture()
+  panel.graph = makeGraph('甲专业')
+  const lookup = panel.$
+  const explore = {disabled:false}
+  panel.$ = selector => selector === '[data-act="explore-graph"]' ? explore : lookup(selector)
+  const modes = [], focused = []
+  env.KnowledgeDomainScene = { mount(host, options) {
+    modes.push(options.goalView)
+    return { destroy() {}, focus(...path) { focused.push(path) } }
+  } }
+  let finish
+  env.loadKnowledgeStarChart = () => new Promise(resolve => { finish = resolve })
+  panel.goalView = 'chart'
+  const pending = panel.mountScene()
+  assert.equal(explore.disabled,true)
+  panel.setGoalView('satellite')
+  assert.equal(explore.disabled,false)
+  finish()
+  await pending
+  assert.deepEqual(modes, ['satellite'])
+
+  env.KnowledgeStarChart = {}
+  panel.selected = {course:0, topic:0, section:null, point:0}
+  panel.renderDetail = () => {}
+  panel.setGoalView('chart')
+  assert.deepEqual(modes, ['satellite', 'chart'])
+  assert.deepEqual(focused, [[0,0,null,0]])
+})
+
+test('知识星图反复切换跨课程筛选时统计栏只列一次跨课程关联', () => {
+  const { panel } = fixture()
+  panel.goalView = 'chart'
+  panel.pointFilter = 'cross-course'
+  panel.relations = [{}]
+  panel.graphCounts = [[1, '条', '跨课程关联']]
+  assert.equal(panel.viewCounts, '1 条跨课程关联')
+  assert.equal(panel.viewCounts, '1 条跨课程关联')
+  assert.equal(panel.graphCounts.length, 1)
+})
+
+test('当前状态导出按完整舞台取景，只包含图谱和实际打开的抽屉', async () => {
+  const { panel, env } = fixture()
+  const stage = { clientWidth: 900, clientHeight: 600 }
+  const viewport = { parentElement: stage, clientWidth: 560, clientHeight: 600 }
+  const detail = { parentElement: stage, hidden: false }
+  const leavingDetail = { parentElement: stage }
+  const toolbar = { parentElement: stage }
+  const label = {}
+  const trigger = { getAttribute: () => 'false', setAttribute() {}, querySelector: () => label }
+  const status = {}
+  const nodes = {
+    '.kdg-stage': stage, '.kdg-scene': viewport, '.kdg-detail': detail,
+    '[data-act="toggle-export"]': trigger, '.kdg-export-status': status
+  }
+  panel.$ = selector => nodes[selector]
+  panel.graph = makeGraph('甲专业')
+  panel.scene = { captureFrame: () => ({}) }
+  panel.setExportOpen = () => {}
+  env.html2canvas = (target, options) => ({
+    target, size: [options.width, options.height],
+    elements: [viewport, detail, leavingDetail, toolbar].filter(element => !options.ignoreElements(element))
+  })
+  let downloaded
+  env.PortraitCompetencyMapExport = { downloadCanvasPng: canvas => { downloaded = canvas } }
+
+  await panel.exportScreenshot()
+  assert.deepEqual(downloaded, { target: stage, size: [900, 600], elements: [viewport, detail] })
+
+  detail.hidden = true
+  await panel.exportScreenshot()
+  assert.deepEqual(downloaded, { target: stage, size: [900, 600], elements: [viewport] })
 })
 
 test('unmatched attachments are explained without listing them among used source files', () => {
@@ -340,6 +435,38 @@ test('知识领域详情显示知识点数量和关联课程、培养目标，�
   assert.match(detail.innerHTML, /data-act="atlas-course" data-index="0"><strong>工程课程/)
   assert.match(detail.innerHTML, /data-act="atlas-goal" data-index="0"><strong>岗位协同/)
   assert.doesNotMatch(detail.innerHTML, /个知识单元|个主题|待教研确认|关联知识点|atlas-point|知识点26|kdg-pager/)
+  panel.goalView = 'chart'
+  Object.assign(panel.atlas.goals[0], {code:'GO-01',suggested:true})
+  panel.showAtlasDetail({ kind:'domain', index:0 })
+  assert.ok(detail.innerHTML.indexOf('关联培养目标') < detail.innerHTML.indexOf('关联课程'))
+  assert.match(detail.innerHTML, /岗位协同<\/strong><small>课程底稿建议<\/small>/)
+  assert.match(detail.innerHTML, /GO-01/)
+})
+
+test('知识星图以整行显示所属和关联课程，学期来自当前课程目录', () => {
+  const { panel, env } = fixture()
+  panel.context = { ...panel.context, courses: [{ id: 'a', name: '课程甲', semester: '第6学期' }] }
+  panel.graph = makeGraph('甲专业')
+  panel.graph.courses.push({ id: 'import:乙', name: '课程乙', topics: [{ name: '单元乙', points: ['知识点乙'] }] })
+  panel.atlas = env.KnowledgeDomainAtlas.build('甲专业', panel.graph.courses)
+  const domain = panel.atlas.domains[0]
+  assert.deepEqual(Array.from(domain.courses), [0, 1])
+  panel.goalView = 'chart'
+  const detail = {}, stage = { classList: { toggle() {} } }
+  panel.$ = selector => ({ '.kdg-detail': detail, '.kdg-stage': stage })[selector]
+
+  panel.showAtlasDetail({ kind: 'domain', index: 0 })
+  assert.match(detail.innerHTML, /关联课程<small>2<\/small>/)
+  assert.match(detail.innerHTML, /class="kdg-drawer-row" data-act="atlas-course" data-index="0"/)
+  assert.match(detail.innerHTML, /课程甲<\/strong><small>第 6 学期 · 1 个领域内知识点<\/small>/)
+  assert.match(detail.innerHTML, /大三下/)
+  assert.match(detail.innerHTML, /课程乙<\/strong><small>1 个领域内知识点<\/small><\/span><\/button>/)
+
+  panel.selectNode(0, 0, null, 0)
+  assert.match(detail.innerHTML, /所属课程<small>1<\/small>/)
+  assert.match(detail.innerHTML, /class="kdg-drawer-row" data-act="atlas-course" data-index="0"/)
+  assert.match(detail.innerHTML, /所属知识领域<small>1<\/small>/)
+  assert.match(detail.innerHTML, /kdg-domain-link[^>]+>.*<svg/)
 })
 
 test('图谱搜索区分同名知识点并直接定位知识点、领域和培养目标', () => {
@@ -350,7 +477,8 @@ test('图谱搜索区分同名知识点并直接定位知识点、领域和培�
     domains:[{name:'工程管理', courses:[0], pointCounts:new Map([[0, 1]]), members:[
       {path:[0,null,null,null]}, {path:[0,0,null,null]}, {path:[0,0,null,0]},
     ], goals:[{index:0,evidence:['跨专业沟通']}]}], paths:new Map(),
-    goals:[{label:'目标1',title:'岗位协同',text:'培养具备跨专业沟通能力的人才',domains:[{index:0,evidence:['跨专业沟通']}]}],
+    goals:[{label:'目标1',title:'岗位协同',text:'培养具备跨专业沟通能力的人才',domains:[{index:0,evidence:['跨专业沟通']}]},
+      {label:'目标2',title:'独立研判',text:'具备独立研判能力',domains:[]}],
     source:'专业培养方案',
   }
   const input = {value:'',setAttribute(){},removeAttribute(){}}
@@ -396,6 +524,10 @@ test('图谱搜索区分同名知识点并直接定位知识点、领域和培�
   panel.onClick({ target: { closest: () => ({ dataset: { act: 'atlas-domain', index: '0' } }) } })
   assert.match(detail.innerHTML, /<h3[^>]*>工程管理<\/h3>/)
   assert.deepEqual(targets,[[1,0,0,0],['图层',true],['领域',0],['目标',0],['领域',0]])
+  search('独立研判')
+  panel.selectSearchResult(0)
+  assert.match(detail.innerHTML, /暂无关联知识领域/)
+  assert.deepEqual(targets.at(-1), ['目标',1])
   panel.onKeyDown({key:'Escape', preventDefault(){}})
   assert.equal(detail.hidden, true)
 })
@@ -418,15 +550,18 @@ test('nested and direct leaves are editable and cross-course links address the e
   let focused,reset=0
   panel.scene={focus(...p){focused=p},reset(){reset++;panel.clearSelection()}}
   panel.selectNode(0,0,0)
-  assert.doesNotMatch(detail.innerHTML,/课程甲|单元甲|1 个知识点/)
+  assert.match(detail.innerHTML,/<dt>所属课程<\/dt><dd>课程甲<\/dd>/)
+  assert.doesNotMatch(detail.innerHTML,/单元甲|1 个知识点/)
   assert.match(detail.innerHTML,/data-act="point" data-index="0"><span>知识甲<\/span>/)
   assert.match(detail.innerHTML,/data-act="atlas-domain" data-index="1"><span>模型定位<\/span>/)
   panel.selectNode(...sourcePath)
   assert.deepEqual(focused,sourcePath)
-  assert.doesNotMatch(detail.innerHTML,/课程甲|单元甲|主题甲/)
-  assert.match(detail.innerHTML,/课程乙 › 单元乙/)
+  assert.match(detail.innerHTML,/<dt>所属课程<\/dt><dd>课程甲<\/dd>/)
+  assert.doesNotMatch(detail.innerHTML,/单元甲|主题甲/)
+  assert.match(detail.innerHTML,/跨课程关联 · 1/)
+  assert.match(detail.innerHTML,/data-act="relation" data-index="0"[^>]*>.*<strong>知识乙/)
+  assert.doesNotMatch(detail.innerHTML,/课程乙|单元乙|前序观测用于校核/)
   assert.match(detail.innerHTML,/提供依据 · 关联至/)
-  assert.match(detail.innerHTML,/前序观测用于校核/)
   assert.match(detail.innerHTML,/--land:#839b71.*data-act="atlas-domain" data-index="1"><span>模型定位<\/span>/)
   assert.match(detail.innerHTML,/--land:#559dba.*data-act="atlas-domain" data-index="0"><span>现场测量<\/span>/)
   assert.doesNotMatch(detail.innerHTML,/施工管理/)
@@ -437,8 +572,10 @@ test('nested and direct leaves are editable and cross-course links address the e
   panel.contains=()=>true
   panel.onClick({target:{closest:()=>({dataset:{act:'relation',index:'0'}})}})
   assert.deepEqual(focused,targetPath)
+  assert.match(detail.innerHTML,/<dt>所属课程<\/dt><dd>课程乙<\/dd>/)
   assert.match(detail.innerHTML,/修订后的知识甲/)
   assert.match(detail.innerHTML,/提供依据 · 关联自/)
+  assert.doesNotMatch(detail.innerHTML,/课程甲|单元甲|主题甲|前序观测用于校核/)
   assert.match(detail.innerHTML,/--land:#9b82b4.*data-act="atlas-domain" data-index="2"><span>施工管理<\/span>/)
   assert.doesNotMatch(detail.innerHTML,/现场测量|模型定位/)
   panel.onKeyDown({key:'Escape',preventDefault(){}})
@@ -484,9 +621,7 @@ test('确认删除知识节点时移除其分支，保留同级节点的关联�
     panel.save()
     panel.selectNode(...path)
     const heading = detail.innerHTML.split('<div class="kdg-detail-body">')[0]
-    assert.match(heading, kind === '知识点' ? /data-act="edit-node"[^>]*aria-label="编辑知识点"/
-      : /data-act="edit"[^>]*aria-label="修改名称"/)
-    assert.match(heading, /data-act="delete-node"[^>]*aria-label="删除节点"/)
+    assert.deepEqual([...heading.matchAll(/data-act="([^"]+)"/g)].map(match => match[1]), ['close-detail'])
     click('delete-node')
     assert.equal(confirmation.title, '删除' + kind)
     assert.ok(confirmation.body.includes(name))
@@ -566,8 +701,8 @@ test('修订培养目标的确认删除在刷新后同步详情、搜索和领�
   panel.save()
   panel.loadContext()
   panel.selectAtlasResult({kind:'goal', index:0})
-  assert.match(detail.innerHTML, /编辑培养目标/)
-  assert.match(detail.innerHTML, /删除培养目标/)
+  const heading = detail.innerHTML.split('<div class="kdg-detail-body">')[0]
+  assert.deepEqual([...heading.matchAll(/data-act="([^"]+)"/g)].map(match => match[1]), ['close-detail'])
   const { key } = panel.atlas.goals[0]
   let editorTarget
   panel.openNodeEditor = (kind, entry) => { editorTarget = { kind, entry } }
@@ -630,7 +765,7 @@ test('知识领域图谱在跨课程按钮旁提供跨领域筛选', async () =>
   assert.doesNotMatch(header, /<select|kdg-goal-summary|智能建造技术服务/)
   assert.match(header, /1 个知识领域<span>·<\/span>1 门课程<span>·<\/span>2 个知识点/)
   assert.doesNotMatch(header, /role="switch"/)
-  assert.match(header, /重新生成/)
+  assert.match(header, /<\/svg>生成 <svg[^\n]*?<\/summary>/)
   const [controls] = panel.innerHTML.match(/<div class="kdg-viewport-controls"[\s\S]*?<\/div>/)
   const buttons = [...controls.matchAll(/<button([^>]+)>(.*?)<\/button>/g)]
   assert.deepEqual(buttons.map(([, attributes]) => attributes.match(/data-act="([^"]+)"/)[1]), [
@@ -646,6 +781,45 @@ test('知识领域图谱在跨课程按钮旁提供跨领域筛选', async () =>
   assert.match(buttons[1][1], /aria-label="仅显示跨课程知识点"/)
   assert.match(buttons[2][1], /aria-label="仅显示跨领域知识点"/)
   assert.equal(sceneOptions.atlas.goals[0].title, '智能建造技术服务')
+})
+
+test('课程群地球可筛选跨课程知识点，知识领域和跨领域知识点开关置灰', () => {
+  const { panel } = fixture()
+  panel.graph = { ...makeGraph('甲专业'), mode: 'course-group', courseOnly: true }
+  Object.getPrototypeOf(panel).renderWorkspace.call(panel)
+
+  assert.match(panel.innerHTML, /<\/svg>生成 <svg[^\n]*?<\/summary>/)
+  const switches = [...panel.innerHTML.matchAll(/<button[^>]*role="switch"[^>]*>/g)].map(match => match[0])
+  const crossCourse = switches.find(button => button.includes('data-act="toggle-cross-course"'))
+  const crossDomain = switches.find(button => button.includes('data-act="toggle-cross-domain"'))
+  const domains = switches.find(button => button.includes('data-act="toggle-domains"'))
+  assert.ok(domains && crossCourse && crossDomain)
+  assert.match(domains, /aria-checked="false" disabled\b/)
+  assert.doesNotMatch(crossCourse, / disabled\b/)
+  assert.match(crossDomain, / disabled\b/)
+})
+
+test('使用课程群图谱后提供四种视图，并按选中样式重新挂载画布', () => {
+  const { panel, env } = fixture()
+  const mounted = []
+  env.KnowledgeStarChart = {}
+  env.KnowledgeDomainScene = { mount(host, options) {
+    mounted.push(options.goalView)
+    return { destroy() {}, setGoalView() {}, setDarkMode() {} }
+  } }
+  panel.useCourseGroup()
+  for (const view of ['ring', 'stream', 'satellite', 'chart']) {
+    panel.setGoalView(view)
+    Object.getPrototypeOf(panel).renderWorkspace.call(panel)
+    const choices = [...panel.innerHTML.matchAll(/data-act="goal-view-([^"]+)"[^>]*aria-pressed="(true|false)"/g)]
+    assert.deepEqual(choices.map(choice => choice[1]), ['ring', 'stream', 'satellite', 'chart'])
+    assert.deepEqual(choices.filter(choice => choice[2] === 'true').map(choice => choice[1]), [view])
+    assert.equal(mounted.at(-1), view)
+  }
+  assert.equal(panel.darkMode, true)
+  panel.preferredTheme = 'light'
+  panel.applyTheme()
+  assert.equal(panel.darkMode, false)
 })
 
 test('跨领域筛选统计不同层级中的跨领域知识点，并与跨课程筛选互斥', () => {
@@ -783,4 +957,17 @@ test('an explicitly linked course appears in its domain without assigning any of
   assert.equal(domain.pointCounts.get(0), 1)
   assert.equal(domain.pointCounts.has(1), false)
   assert.equal(domain.members.some(member => member.path[0] === 1), false)
+})
+
+test('图示说明保留星图专属标记和关联虚线，省略轨道条目及具体领域名称', () => {
+  const {panel}=fixture()
+  panel.graph=makeGraph('甲专业')
+  panel.atlas={domains:[{name:'现场测量',color:'#559dba'},{name:'模型与协同',color:'#9b82b4'}]}
+  const legend=panel.legendMarkup
+  for(const label of ['知识领域','课程','知识点','跨领域知识点','培养目标','课程内知识点关系','跨课程关联'])assert.ok(legend.includes(label),label)
+  for (const [symbol,label] of [['cross-point','跨课程知识点'],['goal-link','目标与领域关联']]) {
+    assert.match(legend,new RegExp('kdg-legend-chart-only[^<]*>.*?kdg-legend-'+symbol+'[^>]*>.*?<span>'+label+'</span>'))
+  }
+  assert.doesNotMatch(legend,/培养目标轨道|现场测量|模型与协同|data-act="atlas-domain"/)
+  assert.match(legend,/kdg-legend-domain/)
 })

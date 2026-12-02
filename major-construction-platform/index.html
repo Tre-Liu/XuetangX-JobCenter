@@ -20,6 +20,8 @@
     <script src="./src/utils/portrait-task-sources.js"></script>
     <script src="./src/data/portrait-major-matches.js"></script>
     <script src="./src/utils/portrait-major-matching.js"></script>
+    <script src="./src/data/portrait-recommended-courses.js"></script>
+    <script src="./src/utils/portrait-recommended-courses.js"></script>
     <script src="./src/data/portrait-distribution-map.js"></script>
     <script src="./src/utils/portrait-job-distribution.js"></script>
     <script src="./industry-major-chain-data.js"></script>
@@ -58,7 +60,10 @@
     <script src="./src/knowledge-domain/workbook.js"></script>
     <script src="./src/knowledge-domain/element.js"></script>
     <script src="./src/ability-dimension/model.js"></script>
+    <script src="./src/ability-dimension/honeycomb.js"></script>
     <script src="./src/ability-dimension/element.js"></script>
+    <script src="./src/quality-goal/model.js"></script>
+    <script src="./src/quality-goal/element.js"></script>
     <script src="./src/talent-plan/views.js"></script>
     <script src="./src/talent-plan/element.js"></script>
     <script src="./src/pdf-preview/element.js"></script>
@@ -332,7 +337,7 @@
         const staticIndustryEducationModelEnabled = !['0', 'off', 'false', 'disabled'].includes(
           (new URLSearchParams(window.location.search).get('cmsIndustryEducationModel') || '').toLowerCase()
         )
-        const resultsPortalNav = ['首页', '培养方案', '岗位中心', '产教模型', '课程体系', '课程群图谱', '专业引擎', 'AI工具箱', '智能体', '资源地图', '教学百宝箱']
+        const resultsPortalNav = ['首页', '培养方案', '岗位中心', '产教模型', '课程体系', '专业引擎', 'AI工具箱', '智能体', '资源地图', '教学百宝箱']
         const resultsEngineTabs = ['知识领域图谱', '能力维度图谱', '素质目标图谱', '共建课程群图谱']
         const staticResultsMajorName = '智能建造工程专业'
         const staticResultsMajorSummary = '智能建造工程专业面向建筑业数字化转型与绿色低碳建造需求，聚焦BIM协同设计、智慧工地管理、装配式建造、智能检测监测与建筑机器人应用等核心方向，培养具备工程识图、数字建模、施工组织、智能装备应用和项目协同管理能力的高素质技术技能人才。'
@@ -445,7 +450,7 @@
         let staticAppliedPortraitSearchText = ''
         let staticPortraitLevelFilter = '全部'
         let staticPortraitGroupFilter = ''
-        let staticPortraitMajorOnly = true
+        let staticPortraitMajorOnly = false
         let staticPortraitScopeKey = ''
         let staticPortraitNodeFilter = ''
         let staticPortraitSort = 'default'
@@ -1005,29 +1010,36 @@
           const detail = getStaticPortraitDetail(job.id)
           return { ...job, groupName: staticJobs.find(item => item.id === job.id)?.groupName || '', node: detail.node || staticIndustries.find(n => n.id === staticJobs.find(j => j.id === job.id)?.industryNodeId)?.name || '', education: detail.education, experience: detail.experience, abilities: detail.abilities }
         })
-        const getStaticPortraitGroupScope = () => {
-          let major, majors = []
+        const getStaticPortraitMajors = () => {
+          let confirmedMajors = []
           try {
             const saved = (IndustryCmsBridge.read() || {})
-            major = saved.officialMajor
-            majors = IndustryMajorSelection.restore(window.INDUSTRY_MAJOR_CHAIN_DATA.majors, saved)
+            confirmedMajors = IndustryMajorSelection.restore(window.INDUSTRY_MAJOR_CHAIN_DATA.majors, saved)
           } catch { /* No confirmed major. */ }
-          const key = JSON.stringify([staticSelectedIndustryChain, majors.map(major => major.key)])
+          return IndustryDomain.portraitMajors(staticUrlParams.get('majorName'), confirmedMajors)
+        }
+        const getStaticPortraitGroupScope = () => {
+          const majors = getStaticPortraitMajors()
+          const key = JSON.stringify([staticSelectedIndustryChain, majors.map(major => [major.sourceLevel, major.code])])
           if (staticPortraitScopeKey && key !== staticPortraitScopeKey) {
-            staticPortraitGroupFilter = ''; staticPortraitNodeFilter = ''; staticPortraitMajorOnly = true; staticPortraitPage = 1
+            staticPortraitGroupFilter = ''; staticPortraitNodeFilter = ''; staticPortraitMajorOnly = false; staticPortraitPage = 1
           }
           staticPortraitScopeKey = key
           const scope = IndustryDomain.portraitGroupScope(staticPortraitBusinessJobs(), {
-            chain: staticSelectedIndustryChain, major, majors, majorOnly: staticPortraitMajorOnly, group: staticPortraitGroupFilter
+            chain: staticSelectedIndustryChain, majors, majorOnly: staticPortraitMajorOnly, group: staticPortraitGroupFilter
           }, IndustryDomain.load(localStorage).membership)
           if (scope.group !== staticPortraitGroupFilter) { staticPortraitGroupFilter = scope.group; staticPortraitPage = 1 }
           return scope
         }
-        const getStaticFilteredPortraitProfiles = () => IndustryDomain.filterJobs(staticJobGroupsEnabled() ? getStaticPortraitGroupScope().jobs : staticPortraitBusinessJobs(), {
-          groupsEnabled: staticJobGroupsEnabled(),
-          node: staticJobGroupsEnabled() ? staticPortraitNodeFilter : '', query: staticAppliedPortraitSearchText, level: staticPortraitLevelFilter, group: staticJobGroupsEnabled() ? staticPortraitGroupFilter : '',
-          sort: staticPortraitSort, education: staticPortraitEducation, experience: staticPortraitExperience, salary: staticPortraitSalary
-        }, IndustryDomain.load(localStorage), staticCourses)
+        const getStaticFilteredPortraitProfiles = () => {
+          const scope = getStaticPortraitGroupScope()
+          const groupsEnabled = staticJobGroupsEnabled()
+          return IndustryDomain.filterJobs(groupsEnabled || staticPortraitMajorOnly ? scope.jobs : staticPortraitBusinessJobs(), {
+            groupsEnabled,
+            node: groupsEnabled ? staticPortraitNodeFilter : '', query: staticAppliedPortraitSearchText, level: staticPortraitLevelFilter, group: groupsEnabled ? scope.group : '',
+            sort: staticPortraitSort, education: staticPortraitEducation, experience: staticPortraitExperience, salary: staticPortraitSalary
+          }, IndustryDomain.load(localStorage), staticCourses)
+        }
         const staticBusinessPanel = context => `<industry-business data-context="${staticEscapeText(JSON.stringify({ ...context, jobGroupsEnabled: staticJobGroupsEnabled() }))}"></industry-business>`
         const staticPortraitFiltersHtml = () => {
           const jobs = staticPortraitBusinessJobs(), groups = IndustryDomain.groups(jobs, IndustryDomain.load(localStorage).membership)
@@ -1532,7 +1544,8 @@
             ${activeStaticResultsTab === '岗位中心' ? renderStaticResultsJobCenter() : ''}
             ${activeStaticResultsTab === '知识领域图谱' ? '<section class="results-knowledge-domain" data-results-panel="知识领域图谱"><knowledge-domain-graph data-presentation="results"></knowledge-domain-graph></section>' : ''}
             ${activeStaticResultsTab === '能力维度图谱' ? '<section class="results-ability-dimension" data-results-panel="能力维度图谱"><ability-dimension-graph data-presentation="results"></ability-dimension-graph></section>' : ''}
-            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
+            ${activeStaticResultsTab === '素质目标图谱' ? '<section class="results-quality-goal" data-results-panel="素质目标图谱"><quality-goal-graph data-presentation="results"></quality-goal-graph></section>' : ''}
+            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
           </main>`
         }
         const resultsMenuHtml = `
@@ -1839,14 +1852,20 @@
                     <div class="engine-brand talent-menu-heading"><span class="engine-brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>专业引擎</strong></div>
                     <nav class="engine-side-nav" aria-label="专业引擎菜单">${navigation}</nav>
                   </aside>
-                  <section class="engine-board ${activeSection === 'major-graph' ? 'is-graph' : ['knowledge-domain-graph', 'ability-dimension-graph'].includes(activeSection) ? 'is-domain' : activeSection === 'knowledge' ? '' : 'is-placeholder'}">
-                    ${activeSection === 'major-graph' ? majorGraphContent : activeSection === 'knowledge-domain-graph' ? '<knowledge-domain-graph></knowledge-domain-graph>' : activeSection === 'ability-dimension-graph' ? '<ability-dimension-graph></ability-dimension-graph>' : activeSection === 'knowledge' ? knowledgeContent : placeholderContent}
+                  <section class="engine-board ${activeSection === 'major-graph' ? 'is-graph' : ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(activeSection) ? 'is-domain' : activeSection === 'knowledge' ? '' : 'is-placeholder'}">
+                    ${activeSection === 'major-graph' ? majorGraphContent : activeSection === 'knowledge-domain-graph' ? '<knowledge-domain-graph></knowledge-domain-graph>' : activeSection === 'ability-dimension-graph' ? '<ability-dimension-graph></ability-dimension-graph>' : activeSection === 'quality-goal-graph' ? '<quality-goal-graph></quality-goal-graph>' : activeSection === 'knowledge' ? knowledgeContent : placeholderContent}
                   </section>
                 </div>
               </section>
             </main>`
         }
         const bindDomainContext = (catalogAvailable = true) => {
+          const quality = app.querySelector('.engine-board quality-goal-graph')
+          if (quality) {
+            quality.requirements = staticQualityRequirements()
+            app.querySelector('.topbar .brand strong').textContent = quality.context.major
+            return
+          }
           const graph = app.querySelector('knowledge-domain-graph, ability-dimension-graph')
           if (!graph) return
           const url = new URL(window.location.href)
@@ -1973,6 +1992,8 @@
           if (graph) graph.context = KnowledgeDomainContext.build(new URL(window.location.href), { selection: 'knowledge-domain' })
           const abilityGraph = app.querySelector('.results-ability-dimension ability-dimension-graph')
           if (abilityGraph) abilityGraph.context = AbilityDimensionModel.context(new URL(window.location.href))
+          const quality = app.querySelector('.results-quality-goal quality-goal-graph')
+          if (quality) quality.requirements = staticQualityRequirements()
           document.body.classList.remove('competency-map-body')
         }
         if (window.location.protocol === 'file:' && fileModeView === 'results-portal') {
@@ -3499,8 +3520,20 @@
         const industryChainBody = () => `
           ${staticSelectedIndustryChain === '人工智能产业链' ? staticAiIndustryChainSectionHtml() : `${staticIndustryChainSectionHtml()}<section class="research-card"><div class="research-card-head"><h3>产业链建设建议</h3><span>服务岗位画像与实训项目设计</span></div><div class="industry-suggestion-row">${industryChainSuggestions.map((item) => `<article><strong>${item.index}</strong><span>${item.title}</span><p>${item.desc}</p></article>`).join('')}</div></section>`}
           ${staticBusinessPanel({ kind: 'trends', chain: staticSelectedIndustryChain })}`
-        const industryRegionBody = () => `
-          ${staticSelectedIndustryChain === '人工智能产业链' ? staticAiIndustryRegionSectionHtml() : `<section class="demand-kpi-grid industry-kpi-grid industry-region-kpi-grid industry-research-figma-board"><article class="industry-figma-kpi-card"><span>覆盖省份</span><strong>31</strong></article><article class="industry-figma-kpi-card"><span>覆盖城市</span><strong>22</strong></article><article class="industry-figma-kpi-card"><span>企业样本</span><strong>28,720</strong></article></section>${staticIndustryRegionMapBody()}<section class="research-card"><div class="research-card-head"><h3>区域合作方向</h3><span>按产业集聚区识别专业建设任务</span></div><div class="industry-region-grid">${industryRegionCards.map((item) => `<article><strong>${item.name}</strong><span>${item.field}</span><p>${item.desc}</p></article>`).join('')}</div></section>`}${staticBusinessPanel({ kind: 'applications', chain: staticSelectedIndustryChain })}`
+        const industryRegionBody = () => staticSelectedIndustryChain === '人工智能产业链'
+          ? staticAiIndustryRegionSectionHtml()
+          : `<section class="demand-kpi-grid industry-kpi-grid industry-region-kpi-grid industry-research-figma-board"><article class="industry-figma-kpi-card"><span>覆盖省份</span><strong>31</strong></article><article class="industry-figma-kpi-card"><span>覆盖城市</span><strong>22</strong></article><article class="industry-figma-kpi-card"><span>企业样本</span><strong>28,720</strong></article></section>
+          ${staticIndustryRegionMapBody()}
+          <section class="industry-region-cooperation">
+            <h3>区域合作方向 <small>（按产业集聚区识别专业建设任务）</small></h3>
+            <div class="industry-region-grid">${industryRegionCards.map((item) => `
+              <article>
+                <h4>${staticEscapeText(item.name)}</h4>
+                <div class="industry-region-tags">${item.field.split(/\s*[/、]\s*/).filter(Boolean).map((tag) => `<span>${staticEscapeText(tag)}</span>`).join('')}</div>
+                <p>${staticEscapeText(item.desc)}</p>
+              </article>`).join('')}
+            </div>
+          </section>`
         const staticPolicyDateParts = (policy) => {
           const match = String(policy.publishDate || '').match(/^\d{4}-(\d{2})-(\d{2})/)
           return {
@@ -4016,7 +4049,7 @@
           const cards = getStaticPortraitPageItems().map(job => {
             return `<button type="button" class="portrait-profile-card" data-static-portrait-job="${job.id}"><div class="profile-card-head"><h4>${staticEscapeText(job.name)}</h4></div><div class="profile-meta"><strong>${job.salary}</strong><span class="profile-demand"><i aria-hidden="true"></i>需求 ${job.demand}</span></div><p>${staticEscapeText(job.chain)}</p><div class="tags profile-card-tags">${IndustryDomain.portraitTags(job, state.membership, staticJobGroupsEnabled()).map(tag => `<span>${staticEscapeText(tag)}</span>`).join('')}</div></button>`
           }).join('')
-          return `${staticJobGroupsEnabled() ? staticBusinessPanel({ kind: 'group-overview', group: staticPortraitGroupFilter, jobs: staticPortraitBusinessJobs(), majorOnly: staticPortraitMajorOnly, scope: getStaticPortraitGroupScope() }) : ''}
+          return `${staticJobGroupsEnabled() || getStaticPortraitMajors().length ? staticBusinessPanel({ kind: 'group-overview', group: staticPortraitGroupFilter, jobs: staticPortraitBusinessJobs(), majorOnly: staticPortraitMajorOnly, scope: getStaticPortraitGroupScope() }) : ''}
           <section class="research-card"><div class="research-card-head portrait-list-head"><h3>岗位列表</h3><div class="portrait-list-tools"><label class="portrait-level-filter"><span>岗位排序</span><select data-portrait-filter="sort" aria-label="岗位排序">${sortOptions}</select></label><label class="portrait-level-filter"><span>岗位等级</span><select data-static-portrait-level-filter aria-label="按岗位等级筛选" onchange="window.__staticPortraitLevelFilter && window.__staticPortraitLevelFilter()">${staticPortraitLevelOptions.map(level => `<option value="${level}" ${level === staticPortraitLevelFilter ? 'selected' : ''}>${level}</option>`).join('')}</select></label><span>共 ${getStaticFilteredPortraitProfiles().length} 个岗位画像，点击卡片查看详情</span></div></div>
           ${staticPortraitFiltersHtml()}${staticPortraitNodeFilter ? `<p class="portrait-domain-meta">当前产业环节：${staticEscapeText(staticPortraitNodeFilter)} <button type="button" class="secondary-action" data-portrait-clear-node>查看全部岗位</button></p>` : ''}${staticPortraitSort === 'match' ? '<p class="portrait-domain-meta">匹配度 = 已确认有课程支撑的能力项 / 岗位全部能力项。尚未校准时显示 0%，不代表实际培养质量。</p>' : ''}${cards ? `<div class="portrait-profile-grid">${cards}</div>${staticPortraitPaginationHtml()}` : '<div class="portrait-empty-result">未找到匹配岗位，请调整筛选条件。</div>'}</section>`
         }
@@ -5242,53 +5275,58 @@
           "具有技术改进、工艺创新、管理优化的创新能力，具备较强的就业竞争力和自主创业潜力",
           "面向房屋建筑业、土木工程建筑业等行业的土木建筑工程技术人员、项目管理工程技术人员、建筑信息模型技术员等职业，能够从事装配式建筑设计与生产、智能建造技术与装备应用、智慧工地与数字化运维等工作的高端技能人才"
         ]
+        function staticQualityRequirements() {
+          return [
+            {
+              code: 'R1',
+              text: '素质要求：理想信念与家国情怀',
+              children: ["坚定拥护中国共产党领导和中国特色社会主义制度，以习近平新时代中国特色社会主义思想为指导，践行社会主义核心价值观，具有坚定的理想信念、深厚的爱国情感和中华民族自豪感；"]
+            },
+            {
+              code: 'R2',
+              text: '素质要求：法规标准与安全质量意识',
+              children: ["掌握与本专业对应职业活动相关的国家法律、行业规定，掌握绿色生产、环境保护、安全防护、质量管理等相关知识与技能，具有质量意识、环保意识、安全意识和创新思维；"]
+            },
+            {
+              code: 'R3',
+              text: '素质要求：职业道德与社会责任',
+              children: ["具有良好的职业道德、职业素养和职业荣誉感,诚实守信、爱岗敬业,遵守职业道德准则行为规范,具备社会责任感和担当精神；"]
+            },
+            {
+              code: 'R4',
+              text: '素质要求：劳动素养与工匠精神',
+              children: ["具有智能建造工程技术人员的劳动素养，弘扬劳模精神、劳动精神、工匠精神，崇尚劳动、尊重劳动、热爱劳动；"]
+            },
+            {
+              code: 'R5',
+              text: '素质要求：团队合作与协同沟通',
+              children: ["具有较强的集体意识和团队合作意识，能够在多专业协作中有效沟通、协同工作；"]
+            },
+            {
+              code: 'R6',
+              text: '素质要求：自主学习与产业适应',
+              children: ["具有自主学习和终身学习的意识，能够主动适应建筑行业技术迭代和产业升级；"]
+            },
+            {
+              code: 'R7',
+              text: '素质要求：科学态度与创新思维',
+              children: ["具有理论联系实际、实事求是的科学态度和严谨的工作作风，具有批判性思维、创新思维、创业意识；"]
+            },
+            {
+              code: 'R8',
+              text: '素质要求：身心健康与人文素养',
+              children: ["具有良好的身心素质和人文素养。并达到国家大学生体质测试合格标准,养成良好的运动习惯,卫生习惯和行为习惯；"]
+            },
+            {
+              code: 'R9',
+              text: '素质要求：美育素养与审美能力',
+              children: ["具有一定的美育素质、文化修养和审美素质，至少形成1项艺术特长或爱好。"]
+            }
+          ]
+        }
         const staticGraduationOverview = "本专业毕业要求依据智能建造工程专业教学标准、国家职业技能标准及行业企业岗位能力要求，围绕素质、知识、能力三类共30项要求展开，强调价值塑造、工程基础、BIM与智能装备应用、智慧工地管理、智能检测监测、绿色安全施工、跨专业协作和终身学习能力的系统达成。"
         const staticGraduationRequirementSourceItems = [
-          {
-            code: 'R1',
-            text: '素质要求：理想信念与家国情怀',
-            children: ["坚定拥护中国共产党领导和中国特色社会主义制度，以习近平新时代中国特色社会主义思想为指导，践行社会主义核心价值观，具有坚定的理想信念、深厚的爱国情感和中华民族自豪感；"]
-          },
-          {
-            code: 'R2',
-            text: '素质要求：法规标准与安全质量意识',
-            children: ["掌握与本专业对应职业活动相关的国家法律、行业规定，掌握绿色生产、环境保护、安全防护、质量管理等相关知识与技能，具有质量意识、环保意识、安全意识和创新思维；"]
-          },
-          {
-            code: 'R3',
-            text: '素质要求：职业道德与社会责任',
-            children: ["具有良好的职业道德、职业素养和职业荣誉感,诚实守信、爱岗敬业,遵守职业道德准则行为规范,具备社会责任感和担当精神；"]
-          },
-          {
-            code: 'R4',
-            text: '素质要求：劳动素养与工匠精神',
-            children: ["具有智能建造工程技术人员的劳动素养，弘扬劳模精神、劳动精神、工匠精神，崇尚劳动、尊重劳动、热爱劳动；"]
-          },
-          {
-            code: 'R5',
-            text: '素质要求：团队合作与协同沟通',
-            children: ["具有较强的集体意识和团队合作意识，能够在多专业协作中有效沟通、协同工作；"]
-          },
-          {
-            code: 'R6',
-            text: '素质要求：自主学习与产业适应',
-            children: ["具有自主学习和终身学习的意识，能够主动适应建筑行业技术迭代和产业升级；"]
-          },
-          {
-            code: 'R7',
-            text: '素质要求：科学态度与创新思维',
-            children: ["具有理论联系实际、实事求是的科学态度和严谨的工作作风，具有批判性思维、创新思维、创业意识；"]
-          },
-          {
-            code: 'R8',
-            text: '素质要求：身心健康与人文素养',
-            children: ["具有良好的身心素质和人文素养。并达到国家大学生体质测试合格标准,养成良好的运动习惯,卫生习惯和行为习惯；"]
-          },
-          {
-            code: 'R9',
-            text: '素质要求：美育素养与审美能力',
-            children: ["具有一定的美育素质、文化修养和审美素质，至少形成1项艺术特长或爱好。"]
-          },
+          ...staticQualityRequirements(),
           {
             code: 'R10',
             text: '知识要求：数学物理与信息技术基础',
@@ -6406,7 +6444,7 @@ ${advice}`
         })
         renderEngine = (section = staticEngineSection) => {
           if (staticReportGenerationPending) invalidateStaticReportGeneration()
-          syncStaticViewUrl(['knowledge-domain-graph', 'ability-dimension-graph'].includes(section) ? section : '')
+          syncStaticViewUrl(['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(section) ? section : '')
           staticEngineSection = section
           app.innerHTML = engineHtml(section)
           bindDomainContext(staticTalentModuleAvailable('courses'))
@@ -7683,7 +7721,7 @@ ${advice}`
             const iconPath = category === 'knowledge' ? 'M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 8h5 M5.5 10.5h5' : category === 'skill' ? 'M3 5h10v8H3z M5.5 5V3h5v2 M3 8h10 M7 7v3h2V7' : 'M8 2l5 2v4c0 2.5-2.5 4.5-5 6-2.5-1.5-5-3.5-5-6V4z M5.5 8l1.5 1.5 3-3'
             return `<article class="ability-${category}"><header><span><i class="portrait-ability-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="${iconPath}" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg></i>${staticEscapeText(label)}</span><em>${items.length}项</em></header>${items.slice(0, 2).map((item) => `<p>${staticEscapeText(item)}</p>`).join('')}</article>`
           }).join('')
-          appendStaticDialog(`<section class="portrait-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="static-portrait-job-title"><header class="dialog-header portrait-dialog-header"><div class="portrait-title-row"><h2 id="static-portrait-job-title">${staticEscapeText(job.name)}</h2><p class="portrait-data-source">数据依据：岗位画像测算</p></div><button type="button" class="dialog-close" aria-label="关闭岗位详情" data-close-static-dialog>×</button></header><div class="portrait-detail-body"><section class="portrait-summary-block"><dl class="portrait-metrics-grid"><div class="portrait-salary-metric"><dt>薪资水平</dt><dd>${staticEscapeText(job.salary)}<small>/月</small></dd></div><div><dt>经验要求</dt><dd>${staticEscapeText(job.experience)}</dd></div><div><dt>学历要求</dt><dd>${staticEscapeText(job.education)}</dd></div><div><dt>岗位等级</dt><dd>${staticEscapeText(job.level || '暂无数据')}</dd></div></dl><p>${staticEscapeText(job.summary)}</p>${staticJobGroupsEnabled() ? `<p class="portrait-group-context">所属岗位群：${staticEscapeText(groupName)}</p>` : ''}</section><section class="portrait-dialog-section"><div class="portrait-section-heading-row"><h3>岗位能力三维分析</h3><button type="button" class="portrait-graph-link" data-open-static-portrait-graph="${staticEscapeText(jobId)}">查看岗位能力图谱 <span aria-hidden="true">›</span></button></div><div class="portrait-ability-grid">${abilityCards}</div></section><section class="portrait-dialog-section"><h3>典型工作任务</h3><div class="portrait-task-grid">${staticPortraitTaskCardsHtml(job)}</div></section><section class="portrait-dialog-section" data-portrait-major-matching>${window.PortraitMajorMatching.render(job.name)}</section><section class="portrait-dialog-section" data-portrait-job-distribution>${window.PortraitJobDistribution.render(job.name)}</section></div></section>`)
+          appendStaticDialog(`<section class="portrait-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="static-portrait-job-title"><header class="dialog-header portrait-dialog-header"><div class="portrait-title-row"><h2 id="static-portrait-job-title">${staticEscapeText(job.name)}</h2><p class="portrait-data-source">数据依据：岗位画像测算</p></div><button type="button" class="dialog-close" aria-label="关闭岗位详情" data-close-static-dialog>×</button></header><div class="portrait-detail-body"><section class="portrait-summary-block"><dl class="portrait-metrics-grid"><div class="portrait-salary-metric"><dt>薪资水平</dt><dd>${staticEscapeText(job.salary)}<small>/月</small></dd></div><div><dt>经验要求</dt><dd>${staticEscapeText(job.experience)}</dd></div><div><dt>学历要求</dt><dd>${staticEscapeText(job.education)}</dd></div><div><dt>岗位等级</dt><dd>${staticEscapeText(job.level || '暂无数据')}</dd></div></dl><p>${staticEscapeText(job.summary)}</p>${staticJobGroupsEnabled() ? `<p class="portrait-group-context">所属岗位群：${staticEscapeText(groupName)}</p>` : ''}</section><section class="portrait-dialog-section"><div class="portrait-section-heading-row"><h3>岗位能力三维分析</h3><button type="button" class="portrait-graph-link" data-open-static-portrait-graph="${staticEscapeText(jobId)}">查看岗位能力图谱 <span aria-hidden="true">›</span></button></div><div class="portrait-ability-grid">${abilityCards}</div></section><section class="portrait-dialog-section"><h3>典型工作任务</h3><div class="portrait-task-grid">${staticPortraitTaskCardsHtml(job)}</div></section><section class="portrait-dialog-section" data-portrait-major-matching>${window.PortraitMajorMatching.render(job.name, 'all', jobId)}</section><section class="portrait-dialog-section" data-portrait-recommended-courses>${window.PortraitRecommendedCourses.render(jobId)}</section><section class="portrait-dialog-section" data-portrait-job-distribution>${window.PortraitJobDistribution.render(job.name)}</section></div></section>`)
         }
         const showStaticCertificateDialog = (certificateId) => {
           const certificate = staticCertificateDetails[certificateId]
@@ -7988,8 +8026,8 @@ ${advice}`
           mountStaticPortraitCompetency(backdrop, jobId)
         }
           const handleStaticBusinessAction = detail => {
-          if (staticJobGroupsEnabled() && detail.action === 'group-scope') {
-            staticPortraitMajorOnly = detail.majorOnly !== false; staticPortraitNodeFilter = ''; staticPortraitPage = 1
+          if (detail.action === 'group-scope') {
+            staticPortraitMajorOnly = detail.majorOnly === true; staticPortraitNodeFilter = ''; staticPortraitPage = 1
             renderResearch('portrait', { preserveScroll: true })
           }
           if (staticJobGroupsEnabled() && detail.action === 'group-filter') {
@@ -8049,7 +8087,7 @@ ${advice}`
         app.addEventListener('click', event => {
           const clearNode = event.target.closest('[data-portrait-clear-node]'), node = event.target.closest('[data-portrait-industry-node]')
           if (clearNode) { staticPortraitNodeFilter = ''; staticPortraitPage = 1; renderResearch('portrait', { preserveScroll: true }) }
-          if (event.target.closest('[data-portrait-clear]')) { staticPortraitGroupFilter = ''; staticPortraitEducation = ''; staticPortraitExperience = ''; staticPortraitSalary = ''; staticPortraitPage = 1; renderResearch('portrait', { preserveScroll: true }) }
+          if (event.target.closest('[data-portrait-clear]')) { staticPortraitMajorOnly = false; staticPortraitGroupFilter = ''; staticPortraitEducation = ''; staticPortraitExperience = ''; staticPortraitSalary = ''; staticPortraitPage = 1; renderResearch('portrait', { preserveScroll: true }) }
           if (node) {
             const group = IndustryDomain.groups(staticPortraitBusinessJobs()).find(g => g.nodes.includes(node.dataset.portraitIndustryNode))
             if (group) { staticPortraitNodeFilter = node.dataset.portraitIndustryNode; staticPortraitGroupFilter = ''; staticPortraitPage = 1; renderResearch('portrait') }
@@ -8124,7 +8162,7 @@ ${advice}`
         if (!staticInitialViewRendered) {
           const shouldRenderDecisionCenter = staticPageView === 'decision-center'
           if (shouldRenderDecisionCenter) renderDecisionCenter()
-          else if (['knowledge-domain-graph', 'ability-dimension-graph'].includes(staticPageView)) renderEngine(staticPageView)
+          else if (['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(staticPageView)) renderEngine(staticPageView)
           else if (staticPageView === 'course-model') renderCourseModel()
           else if (staticPageView === 'talent-compare') renderTalentSubsystem('compare')
           else if (staticPageView === 'ai-talent-plan') renderTalentSubsystem('ai')

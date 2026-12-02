@@ -2689,6 +2689,47 @@
   content: "";
 }
 
+.portrait-detail-dialog [data-portrait-recommended-courses] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.portrait-detail-dialog [data-portrait-recommended-courses] h3 {
+  margin-bottom: 0;
+}
+
+.portrait-course-tags {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portrait-course-tags li {
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: #eef3ff;
+  color: #38598e;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.portrait-course-empty {
+  margin: 0;
+  color: #637494;
+  font-size: 12px;
+  line-height: 20px;
+}
+
 .portrait-detail-dialog .portrait-section-heading-row {
   min-height: 20px;
   margin-bottom: 14px;

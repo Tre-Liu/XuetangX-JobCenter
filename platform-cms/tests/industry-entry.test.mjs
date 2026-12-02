@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { industryDataset, industryMajorSelection } from '../../packages/industry-core/index.mjs';
+import chainJobCounts from '../../packages/industry-core/data/industry-chain-job-counts.json' with { type: 'json' };
 import * as state from '../src/industry/state.mjs';
 import { managementHomeHref } from '../src/home-link.mjs';
 import { createIndustryBrowserBridge } from '../../packages/data-access/industry-browser.mjs';
@@ -13,7 +14,7 @@ async function openEntry(saved, options = {}) {
   const script = await readFile(new URL('../src/industry/main.js', import.meta.url), 'utf8');
   const dom = new JSDOM(html, { url: options.url || 'https://cms.example.com/industry.html?entry=industry', runScripts: 'outside-only' });
   const context = dom.getInternalVMContext();
-  Object.assign(context, { industryDataset, IndustryMajorSelection: industryMajorSelection, createIndustryBrowserBridge, managementHomeHref, ...state });
+  Object.assign(context, { industryDataset, IndustryMajorSelection: industryMajorSelection, chainJobCounts, createIndustryBrowserBridge, managementHomeHref, ...state });
   if (saved) dom.window.localStorage.setItem(state.INDUSTRY_STATE_KEY, JSON.stringify(saved));
   if (options.noStorage) Object.defineProperty(dom.window, 'localStorage', { get() { throw new Error('storage blocked'); } });
   vm.runInContext(script.replace(/^import .*;\n/gm, ''), context);
@@ -21,8 +22,48 @@ async function openEntry(saved, options = {}) {
 }
 const click = (dom, selector) => dom.window.document.querySelector(selector).click();
 const identity = major => ({ level: major.uiLevel, sourceLevel: major.sourceLevel, code: major.code, name: major.name });
+const openSavedConfiguration = dom => {
+  click(dom, '#topInit');
+  click(dom, '#confirmInitMajorPicker');
+};
 
-test('extracted CMS restores multi-major choices and preserves independent chain toggles after refresh', async () => {
+test('initialization keeps major and chain edits inside one dialog until the final save', async () => {
+  const dom = await openEntry(null);
+  try {
+    const { document, localStorage } = dom.window;
+    click(dom, '#topInit');
+    click(dom, '[data-init-major-level="vocational"]');
+    click(dom, '#initMajorList input');
+    click(dom, '#confirmInitMajorPicker');
+    const overlay = document.querySelector('#initMajorPickerOverlay');
+    assert.equal(overlay.hidden, false);
+    assert.ok(overlay.contains(document.querySelector('#chainList')));
+    assert.ok(overlay.contains(document.querySelector('#catalogChainList')));
+    assert.match(document.querySelector('#chainList').textContent, /食品饮料产业链/);
+    assert.equal(localStorage.getItem(state.INDUSTRY_STATE_KEY), null);
+    click(dom, '#chainList button');
+    click(dom, '#backToMajorStep');
+    click(dom, '#confirmInitMajorPicker');
+    assert.equal(document.querySelector('#draftChainCount').textContent, '0 条');
+    click(dom, '#cancelInitMajorPicker');
+    assert.equal(localStorage.getItem(state.INDUSTRY_STATE_KEY), null);
+    assert.equal(document.querySelector('#empty').hidden, false);
+    click(dom, '#topInit');
+    click(dom, '#initMajorList input');
+    click(dom, '#confirmInitMajorPicker');
+    click(dom, '#saveIndustryConfig');
+    assert.equal(overlay.hidden, true);
+    assert.equal(document.querySelector('#topInit').textContent.trim(), '数据初始化');
+    assert.match(document.querySelector('#associatedMajorResults').textContent, /种子生产技术/);
+    const savedRows = [...document.querySelectorAll('#associatedChainList tr')];
+    assert.deepEqual(savedRows.map(row => [...row.cells].map(cell => cell.textContent.trim())), [
+      ['食品饮料产业链', '93', '892'],
+    ]);
+    assert.equal(document.querySelector('#industryPage').contains(document.querySelector('#catalogChainList')), false);
+  } finally { dom.window.close(); }
+});
+
+test('CMS restores the first valid major and its chain choices from multi-major storage', async () => {
   const firstRelation = industryDataset.relations[0];
   const secondRelation = industryDataset.relations.find(r => r.majorKey !== firstRelation.majorKey && r.chainId !== firstRelation.chainId);
   const majors = [firstRelation, secondRelation].map(r => industryDataset.majors.find(m => m.key === r.majorKey));
@@ -30,20 +71,23 @@ test('extracted CMS restores multi-major choices and preserves independent chain
   try {
     const document = dom.window.document;
     assert.equal(document.querySelector('#industryPage').hidden, false);
-    assert.equal(document.querySelector('#associatedMajorCount').textContent, '2');
-    assert.equal(document.querySelector('#associatedChainCount').textContent, '2 条');
+    assert.ok(document.querySelector('#associatedMajorResults').textContent.includes(majors[0].name));
+    assert.ok(!document.querySelector('#associatedMajorResults').textContent.includes(majors[1].name));
+    assert.equal(document.querySelector('#associatedChainCount').textContent, '1 条');
+    openSavedConfiguration(dom);
     click(dom, `.select[data-id="${firstRelation.chainId}"]`);
+    click(dom, '#saveIndustryConfig');
     const saved = JSON.parse(dom.window.localStorage.getItem(state.INDUSTRY_STATE_KEY));
-    assert.equal(saved.officialMajors.length, 2);
+    assert.deepEqual(saved.officialMajors.map(major => major.code), [majors[0].code]);
     assert.equal(saved.selectedChainIds.includes(firstRelation.chainId), false);
-    assert.equal(saved.selectedChainIds.includes(secondRelation.chainId), true);
+    assert.equal(saved.selectedChainIds.includes(secondRelation.chainId), false);
     const refreshed = await openEntry(saved);
-    assert.equal(refreshed.window.document.querySelector('#associatedChainCount').textContent, '1 条');
+    assert.equal(refreshed.window.document.querySelector('#associatedChainCount').textContent, '0 条');
     refreshed.window.close();
   } finally { dom.window.close(); }
 });
 
-test('picker selection persists across searches and cancellation leaves confirmed majors intact', async () => {
+test('selecting another major replaces the draft across education levels and cancellation retains the existing major', async () => {
   const major = industryDataset.majors.find(m => m.uiLevel === 'undergraduate');
   const dom = await openEntry({ officialMajor: identity(major), selectedChainIds: [] });
   try {
@@ -54,11 +98,77 @@ test('picker selection persists across searches and cancellation leaves confirme
     search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     assert.match(document.querySelector('#initMajorSelected').textContent, new RegExp(major.code));
     assert.match(document.querySelector('#initMajorList').textContent, /未找到/);
-    click(dom, '#clearInitMajors');
-    assert.equal(document.querySelector('#confirmInitMajorPicker').disabled, true);
+    click(dom, '[data-init-major-level="vocational"]');
+    click(dom, '#initMajorList input');
+    assert.equal(document.querySelectorAll('#initMajorList input:checked').length, 1);
+    assert.match(document.querySelector('#initMajorSelected').textContent, /610101/);
+    assert.doesNotMatch(document.querySelector('#initMajorSelected').textContent, new RegExp(major.code));
     click(dom, '#cancelInitMajorPicker');
     click(dom, '#topInit');
     assert.match(document.querySelector('#initMajorSelected').textContent, new RegExp(major.code));
+  } finally { dom.window.close(); }
+});
+
+test('full catalog shows both deduplicated counts and saves choices beyond the recommendation list', async () => {
+  const major = industryDataset.majors.find(major => major.key === '普通本科:081001');
+  const dom = await openEntry({ officialMajor: identity(major), selectedChainIds: [] });
+  try {
+    const document = dom.window.document;
+    openSavedConfiguration(dom);
+    assert.match(document.querySelector('#chainList').textContent, /基础设施与城市建设产业链/);
+    assert.equal(document.querySelector('#catalogCount').textContent, '33 条');
+    const search = document.querySelector('#catalogSearch');
+    search.value = '人工智能';
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const rows = document.querySelectorAll('#catalogChainList tr');
+    assert.equal(rows.length, 1);
+    assert.deepEqual([...rows[0].cells].slice(0, 3).map(cell => cell.textContent.trim()), ['人工智能产业链', '28', '184']);
+    rows[0].querySelector('button').click();
+    search.value = '旅游住宿';
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    document.querySelector('#catalogChainList button').click();
+    assert.equal(document.querySelector('#associatedChainCount').textContent, '0 条');
+    click(dom, '#saveIndustryConfig');
+    const saved = JSON.parse(dom.window.localStorage.getItem(state.INDUSTRY_STATE_KEY));
+    assert.ok(saved.selectedChainIds.includes('chain-75155ff272'));
+    const refreshed = await openEntry(saved);
+    try {
+      assert.equal(refreshed.window.document.querySelector('#topInit').textContent.trim(), '数据初始化');
+      assert.match(refreshed.window.document.querySelector('#associatedChainList').textContent, /人工智能产业链/);
+      assert.match(refreshed.window.document.querySelector('#associatedChainList').textContent, /旅游住宿与会展服务产业链/);
+    } finally { refreshed.window.close(); }
+  } finally { dom.window.close(); }
+});
+
+test('a major with recommendations can switch modes and retain its chain and job choices after reload', async () => {
+  const major = industryDataset.majors.find(major => major.key === '普通本科:081001');
+  const chain = 'chain-9e9e843530';
+  const dom = await openEntry({ officialMajor: identity(major), selectedChainIds: [chain] });
+  try {
+    const document = dom.window.document;
+    let completeMatching;
+    dom.window.setTimeout = callback => { completeMatching = callback; return 1; };
+    openSavedConfiguration(dom);
+    click(dom, '#jobNameMatching');
+    assert.equal(document.querySelector('#chainRecommendations').hidden, true);
+    assert.equal(document.querySelector('#jobMatchLoading').hidden, false);
+    completeMatching();
+    assert.match(document.querySelector('#jobMatchList').textContent, /BIM建模工程师/);
+    assert.match(document.querySelector('#jobMatchBasis').textContent, /土木工程/);
+    click(dom, '#jobMatchList input');
+    click(dom, '#chainMatching');
+    click(dom, '#saveIndustryConfig');
+    const saved = JSON.parse(dom.window.localStorage.getItem(state.INDUSTRY_STATE_KEY));
+    assert.equal(saved.matchingMode, 'chain');
+    assert.deepEqual(saved.selectedChainIds, [chain]);
+    const refreshed = await openEntry(saved);
+    try {
+      assert.equal(refreshed.window.document.querySelector('#associatedChainCount').textContent, '1 条');
+      refreshed.window.setTimeout = callback => { callback(); return 1; };
+      openSavedConfiguration(refreshed);
+      click(refreshed, '#jobNameMatching');
+      assert.equal(refreshed.window.document.querySelector('#jobMatchList input').checked, false);
+    } finally { refreshed.window.close(); }
   } finally { dom.window.close(); }
 });
 
@@ -67,7 +177,7 @@ test('file bridge initializes without storage and exposes valid return action', 
   const url = state.createIndustryCmsUrl('file:///tmp/cms/industry.html', { state: { officialMajor: identity(major), selectedChainIds: [] }, returnTo: 'file:///tmp/major/index.html', baseUrl: 'file:///tmp/major/index.html' });
   const dom = await openEntry(null, { url, noStorage: true });
   try {
-    assert.equal(dom.window.document.querySelector('#associatedMajorCount').textContent, '1');
+    assert.ok(dom.window.document.querySelector('#associatedMajorResults').textContent.includes(major.name));
     assert.equal(dom.window.document.querySelector('#returnToPlatform').hidden, false);
     click(dom, '#topInit');
     assert.equal(dom.window.document.querySelector('#confirmInitMajorPicker').disabled, false);
@@ -100,7 +210,9 @@ for (const noStorage of [false, true]) {
     const dom = await openEntry(null, { url, noStorage });
     try {
       assert.equal(dom.window.document.querySelector('#associatedChainCount').textContent, '1 条');
+      openSavedConfiguration(dom);
       click(dom, `.select[data-id="${relation.chainId}"]`);
+      click(dom, '#saveIndustryConfig');
       assert.equal(dom.window.document.querySelector('#associatedChainCount').textContent, '0 条');
       const saved = noStorage ? null : JSON.parse(dom.window.localStorage.getItem(state.INDUSTRY_STATE_KEY));
       const refreshed = await openEntry(saved, { url: dom.window.location.href, noStorage });

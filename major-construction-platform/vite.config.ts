@@ -13,6 +13,7 @@ const staticDataAssets = [
   'static-region-city-geo.js',
   'gb-t-4754-2017.js',
   'portrait-major-matches.js',
+  'portrait-recommended-courses.js',
   'portrait-distribution-map.js',
   'industry-chain-descriptions.js',
 ]
@@ -20,7 +21,7 @@ const staticDataAssets = [
 export default defineConfig({
   plugins: [
     knowledgeDomainDev(),
-    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'knowledge-domain-graph', 'ability-dimension-graph'].includes(tag) } } }),
+    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(tag) } } }),
     {
       name: 'copy-static-data-assets',
       apply: 'build',
@@ -39,6 +40,7 @@ export default defineConfig({
         const matchingUtilsOutput = fileURLToPath(new URL('./dist/client/src/utils/', import.meta.url))
         await mkdir(matchingUtilsOutput, { recursive: true })
         await copyFile(fileURLToPath(new URL('./src/utils/portrait-major-matching.js', import.meta.url)), `${matchingUtilsOutput}portrait-major-matching.js`)
+        await copyFile(fileURLToPath(new URL('./src/utils/portrait-recommended-courses.js', import.meta.url)), `${matchingUtilsOutput}portrait-recommended-courses.js`)
         await copyFile(fileURLToPath(new URL('./src/utils/portrait-job-distribution.js', import.meta.url)), `${matchingUtilsOutput}portrait-job-distribution.js`)
         await copyFile(fileURLToPath(new URL('./src/utils/portrait-competency-map-export.js', import.meta.url)), `${matchingUtilsOutput}portrait-competency-map-export.js`)
         await copyFile(fileURLToPath(new URL('./industry-major-chain-data.js', import.meta.url)), fileURLToPath(new URL('./dist/client/industry-major-chain-data.js', import.meta.url)))
@@ -47,12 +49,13 @@ export default defineConfig({
         await cp(fileURLToPath(new URL('./src/results-home/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/results-home/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/knowledge-domain/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/knowledge-domain/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/ability-dimension/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/ability-dimension/', import.meta.url)), { recursive: true })
+        await cp(fileURLToPath(new URL('./src/quality-goal/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/quality-goal/', import.meta.url)), { recursive: true })
         const talentSource = fileURLToPath(new URL('./src/talent-plan/', import.meta.url))
         const talentOutput = fileURLToPath(new URL('./dist/client/src/talent-plan/', import.meta.url))
         const talentVendorOutput = fileURLToPath(new URL('./dist/client/vendor/talent-plan/', import.meta.url))
         await mkdir(talentOutput, { recursive: true })
         await mkdir(talentVendorOutput, { recursive: true })
-        await Promise.all(['data.js', 'standards.js', 'model.js', 'files.js', 'views.js', 'element.js'].map(filename => copyFile(`${talentSource}${filename}`, `${talentOutput}${filename}`)))
+        await Promise.all(['data.js', 'standards.js', 'model.js', 'purify.js', 'richtext.js', 'files.js', 'views.js', 'element.js'].map(filename => copyFile(`${talentSource}${filename}`, `${talentOutput}${filename}`)))
         await Promise.all(['pdf-reader.js', 'jszip.min.js'].map(filename => copyFile(fileURLToPath(new URL(`./vendor/talent-plan/${filename}`, import.meta.url)), `${talentVendorOutput}${filename}`)))
         await cp(fileURLToPath(new URL('./src/talent-compare/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/talent-compare/', import.meta.url)), { recursive: true })
         const domainSource = fileURLToPath(new URL('./src/industry-domain/', import.meta.url))

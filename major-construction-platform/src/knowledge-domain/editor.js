@@ -333,9 +333,7 @@
         const index = entries.findIndex(item => item.key === selection.key)
         if (index >= 0) panel.selectAtlasResult({ kind: selection.kind, index })
       }
-      const focusTarget = panel.$('.kdg-detail [data-act="edit-node"], .kdg-detail [data-act="edit-atlas"]') ||
-        panel.$('.kdg-detail [data-act="close-detail"]')
-      focusTarget?.focus({ preventScroll: true })
+      panel.$('.kdg-detail [data-act="close-detail"]')?.focus({ preventScroll: true })
     }
 
     dialog.querySelector('[name="kind"]')?.addEventListener('change', event => render(event.target.value))

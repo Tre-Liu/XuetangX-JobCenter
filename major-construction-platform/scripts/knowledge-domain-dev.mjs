@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import { loadEnv } from 'vite'
 import { handleAbilityDimensionRequest } from '../src/server/ability-dimension.js'
 import { handleKnowledgeDomainRequest } from '../src/server/knowledge-domain.js'
+import { handleQualityGoalRequest } from '../src/server/quality-goal.js'
 
 // Use the same handler in the local workspace and in the published worker.
 export function knowledgeDomainDev() {
@@ -36,14 +37,15 @@ export function knowledgeDomainDev() {
   const middleware = server => {
     mount(server, '/api/knowledge-domain', handleKnowledgeDomainRequest)
     mount(server, '/api/ability-dimension', handleAbilityDimensionRequest)
+    mount(server, '/api/quality-goal', handleQualityGoalRequest)
   }
   return {
     name: 'knowledge-domain-api',
     configResolved(config) {
       // No VITE_ prefix: provider credentials are server-only.
-      const local = loadEnv(config.mode, config.envDir, ['OPENAI_API_KEY', 'AI_SUMMARY_', 'KNOWLEDGE_DOMAIN_MODEL', 'ABILITY_DIMENSION_MODEL'])
+      const local = loadEnv(config.mode, config.envDir, ['OPENAI_API_KEY', 'AI_SUMMARY_', 'KNOWLEDGE_DOMAIN_MODEL', 'ABILITY_DIMENSION_MODEL', 'QUALITY_GOAL_MODEL'])
       modelEnv = { ...local }
-      for (const key of ['OPENAI_API_KEY', 'AI_SUMMARY_MODEL', 'AI_SUMMARY_API_URL', 'KNOWLEDGE_DOMAIN_MODEL', 'ABILITY_DIMENSION_MODEL']) {
+      for (const key of ['OPENAI_API_KEY', 'AI_SUMMARY_MODEL', 'AI_SUMMARY_API_URL', 'KNOWLEDGE_DOMAIN_MODEL', 'ABILITY_DIMENSION_MODEL', 'QUALITY_GOAL_MODEL']) {
         if (process.env[key]) modelEnv[key] = process.env[key]
       }
     },

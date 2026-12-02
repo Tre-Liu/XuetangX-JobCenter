@@ -22,14 +22,14 @@
       const catalogue = new Map(data.courses.map(course => [course.id, course]))
       for (const outline of curriculum.courses) {
         const record = catalogue.get(outline.id)
-        if (record) courses.push({...outline, name: record.name, isCore: record.type?.includes('专业核心') === true})
+        if (record) courses.push({...outline, name: record.name, semester: record.semester, isCore: record.type?.includes('专业核心') === true})
       }
       if (courses.length) {
         revision = curriculum.revision
         relationSeeds = curriculum.relationSeeds
       }
     } else if (ownCatalogue && catalogAvailable) {
-      courses.push(...data.courses.map(({id, name, type}) => ({id, name, isCore: type?.includes('专业核心') === true})))
+      courses.push(...data.courses.map(({id, name, type, semester}) => ({id, name, semester, isCore: type?.includes('专业核心') === true})))
       materials.push(...(root.KnowledgeDomainOutlines || []))
     }
     // The talent-plan workbench currently stores drafts locally for the default
@@ -44,7 +44,7 @@
             const ids = new Set(courses.map(c => c.id))
             for (const course of draft.customCourses || []) {
               if (!ids.has(course.id)) {
-                courses.push({id:course.id,name:course.name,isCore:course.type?.includes('专业核心') === true})
+                courses.push({id:course.id,name:course.name,semester:course.semester,isCore:course.type?.includes('专业核心') === true})
                 ids.add(course.id)
               }
             }
@@ -53,7 +53,7 @@
         }
       } catch { /* Storage can be unavailable in a restricted browser. */ }
     }
-    return {major, scope, courses, materials, plan, curriculumRevision: revision, relationSeeds,
+    return {major, scope, ownCatalogue, courses, materials, plan, curriculumRevision: revision, relationSeeds,
       suggestedGoals:revision ? curriculum.suggestedGoals : undefined}
   }
   root.KnowledgeDomainContext = {build}

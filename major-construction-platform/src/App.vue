@@ -50,6 +50,8 @@ import './data/portrait-task-sources.js'
 import './utils/portrait-task-sources.js'
 import './data/portrait-major-matches.js'
 import './utils/portrait-major-matching.js'
+import './data/portrait-recommended-courses.js'
+import './utils/portrait-recommended-courses.js'
 import './data/portrait-distribution-map.js'
 import './utils/portrait-job-distribution.js'
 import { namedRegionFeatures } from './utils/region-geo.js'
@@ -199,6 +201,7 @@ import {
   defaultCompareEditorContents,
   graduationOverview,
   graduationRequirements,
+  graduationRequirementSourceItems,
   industryChainInsights,
   industryChainSuggestions,
   industryCompanyItems,
@@ -292,7 +295,6 @@ const resultsPortalNav = [
   { label: '岗位中心' },
   { label: '产教模型' },
   { label: '课程体系' },
-  { label: '课程群图谱' },
   { label: '专业引擎' },
   { label: 'AI工具箱' },
   { label: '智能体' },
@@ -473,7 +475,7 @@ const initialJobIndustryTab = INDUSTRY_RESEARCH_TABS.some((tab) => tab.key === c
   ? currentTabParam as IndustryResearchTabKey
   : 'chain'
 const activeResultsPortalTab = ref('首页')
-const initialEngineGraph = currentViewParam === 'knowledge-domain-graph' || currentViewParam === 'ability-dimension-graph' ? currentViewParam : null
+const initialEngineGraph = currentViewParam === 'knowledge-domain-graph' || currentViewParam === 'ability-dimension-graph' || currentViewParam === 'quality-goal-graph' ? currentViewParam : null
 const currentModule = ref(isCourseModelView ? '课程模型' : '岗位中心')
 if (initialEngineGraph) currentModule.value = '专业引擎'
 if (isAiTalentPlanView || isTalentComparisonView) currentModule.value = '人才方案管理'
@@ -749,9 +751,9 @@ const abilityContext = computed(() => {
 })
 watch([currentModule, engineActiveSection], ([module, section]) => {
   const url = new URL(window.location.href)
-  if (module === '专业引擎' && ['knowledge-domain-graph', 'ability-dimension-graph'].includes(section)) {
+  if (module === '专业引擎' && ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(section)) {
     url.searchParams.set('view', section)
-  } else if (['knowledge-domain-graph', 'ability-dimension-graph'].includes(url.searchParams.get('view') || '')) {
+  } else if (['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(url.searchParams.get('view') || '')) {
     url.searchParams.delete('view')
   } else return
   window.history.replaceState(null, '', url)
@@ -2253,8 +2255,11 @@ const selectedPortraitJobDetail = computed(() => {
 })
 const selectedCertificateDetail = computed(() => getCertificateDetail(selectedCertificateId.value))
 const portraitMajorMatching = (globalThis as typeof globalThis & {
-  PortraitMajorMatching: { render: (jobName: string, level?: string) => string; handleClick: (event: MouseEvent) => boolean }
+  PortraitMajorMatching: { render: (jobName: string, level?: string, jobId?: string) => string; handleClick: (event: MouseEvent) => boolean }
 }).PortraitMajorMatching
+const portraitRecommendedCourses = (globalThis as typeof globalThis & {
+  PortraitRecommendedCourses: { render: (jobId: string) => string }
+}).PortraitRecommendedCourses
 const portraitJobDistribution = (globalThis as typeof globalThis & {
   PortraitJobDistribution: { render: (jobName: string, mode?: string) => string; handleClick: (event: MouseEvent) => boolean }
 }).PortraitJobDistribution
@@ -3103,7 +3108,7 @@ const portraitLevelOptions = ['全部', '初级', '中级', '高级']
 const portraitLevelFilter = ref('全部')
 const portraitSort = ref('default')
 const portraitGroupFilter = ref('')
-const portraitMajorOnly = ref(true)
+const portraitMajorOnly = ref(false)
 const portraitNodeFilter = ref('')
 const portraitEducation = ref('')
 const portraitExperience = ref('')
@@ -3124,13 +3129,14 @@ const portraitBusinessJobs = computed<BusinessJob[]>(() => PORTRAIT_JOB_PROFILES
     node: detail?.node ?? '', education: detail?.education ?? '', experience: detail?.experience ?? '', summary: detail?.summary ?? '',
     abilities: Object.fromEntries((detail?.abilityGroups ?? []).map(group => [group.label, group.items])) }
 }))
+const portraitScopeMajors = computed(() => IndustryDomain.portraitMajors(cmsProfessionalNameParam, jobNameResearchState.value.officialMajors))
 const portraitGroupScope = computed(() => IndustryDomain.portraitGroupScope(portraitBusinessJobs.value, {
-  chain: selectedIndustryChain.value, major: jobNameResearchState.value.officialMajor, majors: jobNameResearchState.value.officialMajors,
+  chain: selectedIndustryChain.value, majors: portraitScopeMajors.value,
   majorOnly: portraitMajorOnly.value, group: portraitGroupFilter.value
 }, portraitBusinessState.value.membership))
 watch(() => portraitGroupScope.value.group, group => { portraitGroupFilter.value = group; currentPortraitPage.value = 1 })
-watch([selectedIndustryChain, () => jobNameResearchState.value.officialMajors.map(major => major.key).join('|')], () => {
-  portraitGroupFilter.value = ''; portraitNodeFilter.value = ''; portraitMajorOnly.value = true; currentPortraitPage.value = 1
+watch([selectedIndustryChain, () => portraitScopeMajors.value.map(major => `${major.sourceLevel}:${major.code}`).join('|')], () => {
+  portraitGroupFilter.value = ''; portraitNodeFilter.value = ''; portraitMajorOnly.value = false; currentPortraitPage.value = 1
 })
 const portraitBusinessGroups = computed(() => IndustryDomain.groups(portraitBusinessJobs.value, portraitBusinessState.value.membership))
 const portraitEducationOptions = computed(() => [...new Set(portraitBusinessJobs.value.map(j => j.education).filter(Boolean))])
@@ -3147,8 +3153,8 @@ const portraitDetailTags = (id: string) => {
 }
 const portraitJobMatch = (job: BusinessJob) => IndustryDomain.coverage(job, COURSE_NODES, portraitBusinessState.value.relations)
 const handleIndustryBusinessAction = (detail: { action: string; group?: string; jobId?: string; majorOnly?: boolean }) => {
-  if (jobGroupsEnabled.value && detail.action === 'group-scope') {
-    portraitMajorOnly.value = detail.majorOnly !== false; portraitNodeFilter.value = ''; currentPortraitPage.value = 1
+  if (detail.action === 'group-scope') {
+    portraitMajorOnly.value = detail.majorOnly === true; portraitNodeFilter.value = ''; currentPortraitPage.value = 1
   }
   if (jobGroupsEnabled.value && detail.action === 'group-filter') {
     portraitGroupFilter.value = detail.group || ''; portraitNodeFilter.value = ''; currentPortraitPage.value = 1
@@ -3501,7 +3507,7 @@ const demandSkillHeatTone = (value: number) => {
   if (value >= 76) return 'md purple'
   return 'sm green'
 }
-const filteredPortraitJobs = computed(() => IndustryDomain.filterJobs(jobGroupsEnabled.value ? portraitGroupScope.value.jobs : portraitBusinessJobs.value, {
+const filteredPortraitJobs = computed(() => IndustryDomain.filterJobs(jobGroupsEnabled.value || portraitMajorOnly.value ? portraitGroupScope.value.jobs : portraitBusinessJobs.value, {
   groupsEnabled: jobGroupsEnabled.value,
   node: jobGroupsEnabled.value ? portraitNodeFilter.value : '', query: appliedPortraitSearchText.value, level: portraitLevelFilter.value, group: jobGroupsEnabled.value ? portraitGroupScope.value.group : '',
   sort: portraitSort.value, education: portraitEducation.value, experience: portraitExperience.value, salary: portraitSalary.value
@@ -6731,6 +6737,10 @@ onBeforeUnmount(() => {
       <ability-dimension-graph data-presentation="results" :context.prop="abilityContext"></ability-dimension-graph>
     </section>
 
+    <section v-else-if="activeResultsPortalTab === '素质目标图谱'" class="results-quality-goal">
+      <quality-goal-graph data-presentation="results" :requirements.prop="graduationRequirementSourceItems"></quality-goal-graph>
+    </section>
+
     <section
       v-else-if="activeResultsPortalTab === '岗位中心'"
       class="results-job-center"
@@ -8845,7 +8855,7 @@ onBeforeUnmount(() => {
             class="engine-board"
             :class="{
               'is-graph': currentEngineContentMode === 'graph',
-              'is-domain': ['domain', 'ability'].includes(currentEngineContentMode),
+              'is-domain': ['domain', 'ability', 'quality'].includes(currentEngineContentMode),
               'is-placeholder': currentEngineContentMode === 'placeholder'
             }"
           >
@@ -8871,6 +8881,10 @@ onBeforeUnmount(() => {
               v-else-if="currentEngineContentMode === 'ability'"
               :context.prop="abilityContext"
             ></ability-dimension-graph>
+            <quality-goal-graph
+              v-else-if="currentEngineContentMode === 'quality'"
+              :requirements.prop="graduationRequirementSourceItems"
+            ></quality-goal-graph>
 
             <template v-else-if="currentEngineContentMode === 'knowledge'">
               <section class="engine-knowledge-summary" aria-label="知识库统计">
@@ -9689,21 +9703,19 @@ onBeforeUnmount(() => {
                       </div>
                     </section>
                   </div>
-                  <section class="research-card">
-                    <div class="research-card-head">
-                      <h3>区域合作方向</h3>
-                      <span>按产业集聚区识别专业建设任务</span>
-                    </div>
+                  <section class="industry-region-cooperation">
+                    <h3>区域合作方向 <small>（按产业集聚区识别专业建设任务）</small></h3>
                     <div class="industry-region-grid">
                       <article v-for="item in activeIndustryRegionCards" :key="item.name">
-                        <strong>{{ item.name }}</strong>
-                        <span>{{ item.field }}</span>
+                        <h4>{{ item.name }}</h4>
+                        <div class="industry-region-tags">
+                          <span v-for="tag in item.field.split(/\s*[/、]\s*/).filter(Boolean)" :key="tag">{{ tag }}</span>
+                        </div>
                         <p>{{ item.desc }}</p>
                       </article>
                     </div>
                   </section>
                   </template>
-                <IndustryBusinessPanel :context="{ jobGroupsEnabled, kind: 'applications', chain: selectedIndustryChain }" @action="handleIndustryBusinessAction" />
                 </template>
 
                 <template v-else-if="currentJobIndustryTab === 'major'">
@@ -10288,7 +10300,7 @@ onBeforeUnmount(() => {
               </template>
 
               <template v-else-if="currentJobResearchTab === 'portrait'">
-                <IndustryBusinessPanel v-if="jobGroupsEnabled" :context="{ jobGroupsEnabled, kind: 'group-overview', group: portraitGroupFilter, jobs: portraitBusinessJobs, majorOnly: portraitMajorOnly, scope: portraitGroupScope }" @action="handleIndustryBusinessAction" />
+                <IndustryBusinessPanel v-if="jobGroupsEnabled || portraitScopeMajors.length" :context="{ jobGroupsEnabled, kind: 'group-overview', group: portraitGroupFilter, jobs: portraitBusinessJobs, majorOnly: portraitMajorOnly, scope: portraitGroupScope }" @action="handleIndustryBusinessAction" />
 
                 <section class="research-card">
                   <div class="research-card-head portrait-list-head">
@@ -10310,12 +10322,12 @@ onBeforeUnmount(() => {
                     <label>学历<select v-model="portraitEducation" aria-label="按学历筛选"><option value="">全部</option><option v-for="value in portraitEducationOptions" :key="value">{{ value }}</option></select></label>
                     <label>经验<select v-model="portraitExperience" aria-label="按经验筛选"><option value="">全部</option><option v-for="value in portraitExperienceOptions" :key="value">{{ value }}</option></select></label>
                     <label>薪资<select v-model="portraitSalary" aria-label="按薪资筛选"><option value="">全部</option><option value="high">薪资中点 ≥ 15K</option><option value="low">薪资中点 &lt; 15K</option></select></label>
-                    <button v-if="portraitGroupFilter || portraitEducation || portraitExperience || portraitSalary" type="button" class="secondary-action" @click="portraitGroupFilter = ''; portraitEducation = ''; portraitExperience = ''; portraitSalary = ''">清空筛选</button>
+                    <button v-if="portraitMajorOnly || portraitGroupFilter || portraitEducation || portraitExperience || portraitSalary" type="button" class="secondary-action" @click="portraitMajorOnly = false; portraitGroupFilter = ''; portraitEducation = ''; portraitExperience = ''; portraitSalary = ''">清空筛选</button>
                   </div>
                   <p v-if="portraitNodeFilter" class="portrait-domain-meta">当前产业环节：{{ portraitNodeFilter }} <button type="button" class="secondary-action" @click="portraitNodeFilter = ''">查看全部岗位</button></p>
                   <div v-if="portraitSort === 'match'" class="portrait-domain-meta">匹配度 = 已确认有课程支撑的能力项 / 岗位全部能力项。尚未校准时显示 0%，不代表实际培养质量。</div>
                   <div v-if="filteredPortraitJobs.length === 0" class="portrait-empty-result">
-                    未找到匹配岗位，请调整关键词后重新搜索。
+                    未找到匹配岗位，请调整筛选条件。
                   </div>
                   <div v-else class="portrait-profile-grid">
                     <button
@@ -12663,7 +12675,9 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <section class="portrait-dialog-section" data-portrait-major-matching @click="portraitMajorMatching.handleClick($event)" v-html="portraitMajorMatching.render(selectedPortraitJobDetail.name)"></section>
+          <section class="portrait-dialog-section" data-portrait-major-matching @click="portraitMajorMatching.handleClick($event)" v-html="portraitMajorMatching.render(selectedPortraitJobDetail.name, 'all', selectedPortraitJobDetail.id)"></section>
+
+          <section class="portrait-dialog-section" data-portrait-recommended-courses v-html="portraitRecommendedCourses.render(selectedPortraitJobId)"></section>
 
           <section class="portrait-dialog-section" data-portrait-job-distribution @click="portraitJobDistribution.handleClick($event)" v-html="portraitJobDistribution.render(selectedPortraitJobDetail.name)"></section>
         </div>

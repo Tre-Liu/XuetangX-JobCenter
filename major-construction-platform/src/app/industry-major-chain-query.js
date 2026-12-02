@@ -1,5 +1,6 @@
 import '../data/major-job-matching.js'
 import '../data/industry-major-selection.js'
+import { normalizeIndustryState } from '../../../packages/data-access/industry-state.mjs'
 const normalizeCode = (value) => {
   const text = String(value ?? '').trim().toUpperCase()
   const match = text.match(/^(\d+)([A-Z]*)$/)
@@ -41,27 +42,14 @@ export const sanitizeIndustryResearchStoredState = (data, storedState) => {
     return emptySanitizedStoredState()
   }
 
-  const majors = globalThis.IndustryMajorSelection.restore(data.majors, storedState)
-  const majorKeys = new Set(majors.map(major => major.key))
-  if (majors.length && storedState.matchingMode === 'job-name' && !data.relations.some(relation => majorKeys.has(relation.majorKey))) {
-    const disabledJobIds = new Set(Array.isArray(storedState.disabledJobIds) ? storedState.disabledJobIds : [])
-    const matchedJobs = globalThis.IndustryMajorSelection.matchJobs(majors).map(job => ({ ...job, enabled: !disabledJobIds.has(job.id) }))
-    return { initialized: matchedJobs.length > 0, selectedChainIds: [], matchingMode: 'job-name', matchedJobs }
+  const state = normalizeIndustryState(storedState, data)
+  if (state.matchingMode === 'job-name') {
+    const disabledJobIds = new Set(state.disabledJobIds)
+    const matchedJobs = state.matchedJobs.map(job => ({ ...job, enabled: !disabledJobIds.has(job.id) }))
+    return { initialized: state.initialized, selectedChainIds: [], matchingMode: 'job-name', matchedJobs }
   }
-  if (!majors.some(major => major.matchStatus === '已匹配')) return emptySanitizedStoredState()
-
-  const currentChainIds = new Set(data.chains.map((chain) => chain.id))
-  const confirmedChainIds = new Set(data.relations
-    .filter((relation) => majorKeys.has(relation.majorKey) && currentChainIds.has(relation.chainId))
-    .map((relation) => relation.chainId))
-  const selectedChainIds = Array.isArray(storedState.selectedChainIds)
-    ? [...new Set(storedState.selectedChainIds.filter((chainId) =>
-        typeof chainId === 'string' && confirmedChainIds.has(chainId)
-      ))]
-    : []
-
   return {
-    initialized: selectedChainIds.length > 0,
-    selectedChainIds,
+    initialized: state.initialized,
+    selectedChainIds: state.selectedChainIds,
   }
 }

@@ -2,6 +2,8 @@
 ;(function (root) {
   if (root.ResultsPageEditor) return
   const KEY = 'major-results-page-settings-v1'
+  const VIEW_THEME_KEY = 'major-results-page-view-theme'
+  const appearance = '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>'
   let homeDefaults = {}
   const esc = (v = '') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
   const copy = v => JSON.parse(JSON.stringify(v))
@@ -12,7 +14,11 @@
     const s=copy(defaults)
     for(const key of ['title','titleEn','description','descriptionEn','logo','crest','guideName','welcome']) if(typeof raw[key]==='string') s[key]=raw[key]
     s.theme=raw.theme==='light'?'light':'dark';s.layout=raw.layout==='explore'?'explore':'launch';s.dataSource=raw.dataSource==='training'?'training':'construction'
-    if(Array.isArray(raw.nav)) s.nav=raw.nav.filter(n=>n && typeof n.id==='string' && typeof n.label==='string' && n.label.trim()).map(n=>({id:n.id,label:n.label,visible:n.visible!==false}))
+    if (Array.isArray(raw.nav)) {
+      s.nav = raw.nav
+        .filter(n => n && typeof n.id === 'string' && n.id !== '课程群图谱' && typeof n.label === 'string' && n.label.trim())
+        .map(n => ({ id: n.id, label: n.label, visible: n.visible !== false }))
+    }
     const legacyEngine = s.nav.findIndex(item => item.id === '知识领域图谱')
     if (legacyEngine !== -1) {
       if (s.nav.some(item => item.id === '专业引擎')) s.nav.splice(legacyEngine, 1)
@@ -30,6 +36,29 @@
     const edit = new URL(root.location.href).searchParams.get('edit') === '1'
     const controller = {shell,edit,state:read(),apply,open}
     shell.resultsEditor = controller
+    let viewTheme
+    try { viewTheme = root.localStorage.getItem(VIEW_THEME_KEY) } catch {}
+    const themeSwitch = !edit && document.createElement('button')
+    if (themeSwitch) {
+      themeSwitch.type = 'button'
+      themeSwitch.className = 'results-theme-toggle'
+      themeSwitch.innerHTML = appearance
+      themeSwitch.setAttribute('aria-label','深色模式')
+      themeSwitch.addEventListener('click', () => {
+        viewTheme = shell.dataset.theme === 'dark' ? 'light' : 'dark'
+        try { root.localStorage.setItem(VIEW_THEME_KEY,viewTheme) } catch {}
+        applyTheme()
+      })
+      shell.querySelector('.results-user .results-exit')?.before(themeSwitch)
+    }
+    function applyTheme() {
+      const theme = !edit && (viewTheme === 'light' || viewTheme === 'dark') ? viewTheme : controller.state.theme
+      shell.dataset.theme = theme
+      if (themeSwitch) {
+        themeSwitch.setAttribute('aria-pressed',String(theme==='dark'))
+        themeSwitch.title = theme==='dark'?'切换至浅色模式':'切换至深色模式'
+      }
+    }
     const nav = shell.querySelector('.results-portal-nav')
     const engineMenu = shell.querySelector('#results-engine-menu')
     const engineTrigger = nav.querySelector('[aria-controls="results-engine-menu"]')
@@ -132,7 +161,7 @@
     }
     function apply() {
       const s=controller.state, home=shell.querySelector('results-home')
-      shell.dataset.theme=s.theme; shell.dataset.layout=s.layout
+      applyTheme(); shell.dataset.layout=s.layout
       const base=home?.getAttribute('asset-base') || (root.location.protocol==='file:'?'./public/results-assets/':'./results-assets/')
       const logo=shell.querySelector('.results-logo-card img'); if(logo) { logo.src=s.logo || `${base}school-logo.png`; logo.alt='学校标识'; logo.parentElement.classList.add('results-school-logo'); let crest=logo.parentElement.querySelector('.results-school-crest'); if(!crest){crest=document.createElement('img');crest.className='results-school-crest';crest.alt='学校校徽';logo.after(crest)} crest.src=s.crest||`${base}school-crest.jpg` }
       s.nav.forEach((item,i)=>{ let b=[...nav.children].find(x=>x.dataset.navId===item.id); if(!b){ b=document.createElement('button'); b.type='button'; b.className='results-nav-item'; b.dataset.navId=item.id; b.addEventListener('click',()=>{
