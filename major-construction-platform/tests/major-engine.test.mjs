@@ -25,6 +25,7 @@ test('专业引擎为专业全景图谱和知识库返回各自内容模式', ()
   assert.equal(getMajorEngineContentMode('knowledge-domain-graph'), 'domain')
   assert.equal(getMajorEngineContentMode('ability-dimension-graph'), 'ability')
   assert.equal(getMajorEngineContentMode('quality-goal-graph'), 'quality')
+  assert.equal(getMajorEngineContentMode('professional-problem-graph'), 'problem')
   assert.equal(getMajorEngineContentMode('course-group-graph'), 'placeholder')
 })
 
@@ -52,10 +53,10 @@ test('CMS 产教模型开通状态支持布尔值和页面查询参数', () => {
   assert.equal(resolveCmsIndustryEducationModelEnabled(''), true)
 })
 
-test('专业引擎使用线上六栏目信息架构和分组顺序', () => {
+test('专业引擎使用七栏目信息架构和分组顺序', () => {
   assert.deepEqual(
     MAJOR_ENGINE_SECTIONS.map((item) => item.label),
-    ['专业全景图谱', '知识领域图谱', '能力维度图谱', '素质目标图谱', '共建课程群图谱', '专业建设智库'],
+    ['专业全景图谱', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱', '专业建设智库'],
   )
   assert.deepEqual(
     MAJOR_ENGINE_SECTIONS.filter((item) => item.dividerBefore).map((item) => item.key),

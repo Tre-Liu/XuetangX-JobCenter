@@ -154,7 +154,7 @@ test('cross-course mode draws and exposes only the endpoints of valid cross-cour
   h.api.destroy()
 })
 
-test('知识星图连续放大仍可见球体边缘，近景收起目标轨道，复位恢复全图', () => {
+test('知识星图选中知识点后可继续滚轮放大，近景收起目标轨道，复位恢复全图', () => {
   const h=harness(courses.slice(0,3),[],true,{atlas:true,goalView:'chart'})
   const layer=h.stage.children.find(el=>el.className==='kdg-chart-annotations')
   const goal=layer.children.find(el=>el.dataset.goal==='0')
@@ -167,17 +167,36 @@ test('知识星图连续放大仍可见球体边缘，近景收起目标轨道�
   }
   const overview=diameterFraction()
   assert.equal(goal.hidden,false)
-  h.api.zoom(100)
-  const close=diameterFraction()
-  assert.ok(close>overview && close<1,'近景球体直径占可用短边的比例为 '+close)
+  const path=[0,0,null,0]
+  h.api.focus(...path)
+  assert.ok(diameterFraction()<1)
   assert.equal(goal.hidden,true)
   assert.equal(pager.hidden,false)
-  h.api.focus(0,0,null,0)
-  assert.ok(diameterFraction()<1)
-  assert.equal(goal.hidden,true)
+
+  const node=h.visible().find(label=>label.dataset.path===JSON.stringify(path))._knowledgeNode
+  const neighbour=node.parent.children[1]
+  const gap=()=>Math.hypot(node.sx-neighbour.sx,node.sy-neighbour.sy)
+  function wheel(deltaY) {
+    const event=Object.assign(new Event('wheel',{cancelable:true}),{
+      deltaY,deltaMode:0,clientX:h.host.clientWidth/2,clientY:h.host.clientHeight/2,
+    })
+    h.canvas.dispatchEvent(event)
+    assert.equal(event.defaultPrevented,true)
+    h.flush()
+  }
+  wheel(-75)
+  const previousGap=gap()
+  wheel(-220)
+  wheel(-220)
+  assert.ok(gap()>previousGap*2,'连续放大应拉开相邻知识点的距离')
+  assert.ok(neighbour.visible)
+  assert.ok(diameterFraction()>1,'局部近景允许球体边缘超出视口')
+  assert.equal(h.stage.dataset.selection,JSON.stringify(path))
+
   h.host.clientWidth=360
   h.observer.resize()
-  assert.ok(diameterFraction()<1)
+  assert.ok(diameterFraction()>1)
+  assert.ok(node.visible)
   h.host.clientWidth=950
   h.observer.resize()
   h.api.reset()
@@ -292,7 +311,7 @@ test('知识星图聚焦领域时，只分页展示相应培养目标，轨道�
 
 test('成果页首屏随开场展开培养目标轨道，进入探索后保留轨道', () => {
   const h = harness(courses.slice(0,3),[],false,{atlas:true,goalView:'chart',playOpening:true,resultsIntro:true,darkMode:true})
-  const orbit = () => h.strokes.filter(stroke=>['#8190ab80','#66738b50'].includes(stroke.color))
+  const orbit = () => h.strokes.filter(stroke=>['#646d8499','#646d844d'].includes(stroke.color))
   const pager = h.stage.children.find(el=>el.className==='kdg-goal-pager')
   h.flush(1000)
   assert.equal(orbit().length,0)

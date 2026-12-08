@@ -71,9 +71,10 @@ test('page exports include the visible statistics and preserve city suppression'
 test('generated promotion counts agree with whether promotion happened', () => {
   for(const r of D.records.filter(r=>r.status==='在职'))assert.equal(r.promoted,r.promotionCount>0)
 })
-test('Vue, static entry and build assets share the employment module', () => {
+test('static entry and build assets retain shared employment styles and module scripts while sidebar hides 就业分析', () => {
   const app=readFileSync(new URL('../src/App.vue',import.meta.url),'utf8'),html=readFileSync(new URL('../index.html',import.meta.url),'utf8')
-  for(const source of [app,html]){assert.match(source,/就业分析/);assert.match(source,/employment-analysis/);assert.match(source,/employment-page/)}
+  assert.doesNotMatch(app,/v-else-if="item === '就业分析'"/)
+  assert.doesNotMatch(html,/data-job-section="employment"[\s\S]*<strong>就业分析<\/strong>/)
   for (const filename of ['data.js','model.js','views.js','element.js']) assert.ok(html.includes('./src/employment/'+filename))
   assert.match(readFileSync(new URL('../vite.config.ts',import.meta.url),'utf8'),/employment/)
 })

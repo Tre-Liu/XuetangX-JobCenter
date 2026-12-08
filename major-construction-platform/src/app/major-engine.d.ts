@@ -5,6 +5,7 @@ export type MajorEngineSectionKey =
   | 'course-group-graph'
   | 'ability-dimension-graph'
   | 'quality-goal-graph'
+  | 'professional-problem-graph'
 
 export type MajorEngineSection = {
   key: MajorEngineSectionKey
@@ -40,7 +41,7 @@ export const MAJOR_ENGINE_KNOWLEDGE_ROWS: MajorEngineKnowledgeRow[]
 
 export function resolveMajorEngineSection(key: unknown): MajorEngineSectionKey
 export function buildMajorEngineGraphFrameSrc(baseUrl?: string, industryEducationModelEnabled?: boolean): string
-export function getMajorEngineContentMode(key: unknown): 'graph' | 'domain' | 'ability' | 'quality' | 'knowledge' | 'placeholder'
+export function getMajorEngineContentMode(key: unknown): 'graph' | 'domain' | 'ability' | 'quality' | 'problem' | 'knowledge' | 'placeholder'
 export function selectMajorEngineSection(
   current: unknown,
   requested: unknown,

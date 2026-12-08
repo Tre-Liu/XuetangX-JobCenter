@@ -723,7 +723,7 @@ export const decisionCenterMenuGroups: readonly DecisionMenuGroup[] = [
     items: [
       { key: 'ai-course', label: 'AI课程运行' },
       { key: 'insight-diagnosis', label: '应用洞察诊断' },
-      { key: 'runtime-monitor', label: '运行监控' }
+      { key: 'runtime-monitor', label: '个性化学习路径' }
     ]
   }
 ] as const
@@ -1064,22 +1064,9 @@ export const decisionImprovementPage = {
 } as const
 
 const decisionPlaceholderPages: Record<
-  Exclude<DecisionPageKey, 'overview' | 'plan-analysis' | 'course-diagnosis'>,
+  Exclude<DecisionPageKey, 'overview' | 'plan-analysis' | 'course-diagnosis' | 'outcome-analysis' | 'runtime-monitor'>,
   DecisionPlaceholderPage
 > = {
-  'outcome-analysis': {
-    title: '专业达成度分析',
-    summary: '聚焦阶段达成率、核心课程达成度与薄弱指标点，形成阶段性质量画像。',
-    metrics: [
-      { label: '阶段达成率', value: '84%', note: '较上轮提升 3%' },
-      { label: '核心课程达成度', value: '76%', note: '数据库与离散数学偏弱' },
-      { label: '薄弱指标点', value: '3 项', note: '集中在工程实践能力' }
-    ],
-    analysisTitle: '阶段达成分析',
-    analysisPoints: ['核心课程总体可控，但工程实践类达成度波动较大。', '薄弱指标点主要分布在项目设计与跨团队协作能力。'],
-    insightTitle: 'AI改进建议',
-    insightText: '优先对达成度连续低于 80% 的课程增加过程性评价，并将项目实践纳入课程目标考核。'
-  },
   'student-analysis': {
     title: '学生培养分析',
     summary: '基于学生画像、学业风险与能力成长曲线，识别关键培养断点。',
@@ -1131,19 +1118,6 @@ const decisionPlaceholderPages: Record<
     analysisPoints: ['工具使用高度集中在少数课程和少数教师。', '异常波动多与阶段性考核和集中作业发布相关。'],
     insightTitle: 'AI改进建议',
     insightText: '围绕高频场景沉淀标准化模板，并针对低活跃课程组织一次定向培训。'
-  },
-  'runtime-monitor': {
-    title: '运行监控',
-    summary: '从运行健康度、趋势波动与关键节点预警三个维度监测系统运行情况。',
-    metrics: [
-      { label: '运行健康度', value: '92%', note: '整体稳定' },
-      { label: '近7日趋势', value: '平稳', note: '高峰期无异常抖动' },
-      { label: '关键节点预警', value: '1 条', note: '资源同步延迟待处理' }
-    ],
-    analysisTitle: '运行态势分析',
-    analysisPoints: ['系统整体运行健康，但资源同步链路仍有偶发延迟。', '关键节点预警主要出现在批量分析后的资源写回阶段。'],
-    insightTitle: 'AI改进建议',
-    insightText: '对分析结果写回链路增加重试与告警策略，并在高峰时段预留更多缓冲资源。'
   }
 }
 

@@ -26,8 +26,8 @@
     '智能建造基础知识与技能','技术研发改造与应用','智能建造技术服务','复杂工程问题解决与装备操作',
     '复合岗位胜任与协同','技术创新与就业创业','智能建造高端技能人才',
   ]
-  const colors = ['#559dba','#b98858','#839b71','#9b82b4','#579b91','#8c91bc','#ad877f']
-  const starColors = ['#6cb4ff','#929eff','#f2c66d','#efa879','#70d8da','#ad95ff','#79bee0','#e0b3ef']
+  const colors = ['#355DCB','#9556BA','#5537AE','#1696A9','#236841','#687F2E','#986B12','#BA592F']
+  const starColors = ['#5B8DFF','#45CAE4','#876CFF','#C084FC','#9BE2C0','#B6DC84','#FFD676','#FF9E6D']
   const tau = Math.PI * 2, golden = Math.PI * (3 - Math.sqrt(5))
   function readGoals(plan, lineOnly = false) {
     if (!plan?.text?.trim()) return []

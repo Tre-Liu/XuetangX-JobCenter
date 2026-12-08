@@ -16,12 +16,16 @@
     download: '<path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+    zoomIn: '<path d="M12 5v14M5 12h14"/>',
+    zoomOut: '<path d="M5 12h14"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M12 4v3m0 10v3M4 12h3m10 0h3"/>',
+    dot: '<circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/>',
     domains: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
     domainNode: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3"/>',
     courseNode: '<circle cx="12" cy="12" r="8" opacity=".6"/><circle cx="12" cy="12" r="4.8" fill="currentColor" stroke="none"/>',
     pointNode: '<circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>',
     connections: '<circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="m7.2 10.9 9.6-4.8m-9.6 7 9.6 4.8"/>',
-    sharedDomains: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>',
+    sharedDomains: '<circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/><path d="M12 4a8 8 0 0 1 6.9 4M19.5 14.7A8 8 0 0 1 12 20M5.1 16A8 8 0 0 1 8.5 4.8" stroke-width="2"/>',
     moon: '<path d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/>',
     right: '<path d="m9 5 7 7-7 7"/>', left: '<path d="m15 5-7 7 7 7"/>',
     edit: '<path d="m4 20 1-5L16 4l4 4L9 19l-5 1Zm10-14 4 4"/>',
@@ -44,6 +48,13 @@
     }
     return { counts, total }
   }
+  const assetBase = (() => {
+    try { return new URL('./assets/ai-create/', root.document?.currentScript?.src).href } catch { return './src/knowledge-domain/assets/ai-create/' }
+  })()
+  const aiAsset = name => assetBase + name
+  const aiSteps = ['读取专业课程与附件', '识别专业领域', '抽取课程知识点', '建立跨课程关联']
+  const fileSize = bytes => !Number.isFinite(bytes) ? '' : bytes < 1024 ? bytes + 'B' :
+    bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1).replace(/\.0$/, '') + 'k' : (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + 'M'
   const pageSize = 24
   const themeKey = 'knowledge-domain:theme'
   const courseGroupRecord = '{"courseGroup":true}'
@@ -131,14 +142,14 @@
     const items = [...indices].flatMap(index => {
       const domain = domains[index]
       if (!domain || domain.deleted) return []
-      return `<li${domainColor(domain.color)}><button type="button" class="kdg-domain-link" data-act="atlas-domain" data-index="${index}">${chart ? icon('domainNode') : ''}<span>${escape(domain.name)}</span>${chart ? '' : icon('right')}</button></li>`
+      return `<li${domainColor(domain.color)}><button type="button" class="kdg-domain-link" data-act="atlas-domain" data-index="${index}">${chart ? icon('dot') : ''}<span>${escape(domain.name)}</span>${chart ? '' : icon('right')}</button></li>`
     })
     return items.length ? `<dl class="kdg-detail-domain"><dt>${label}${chart ? sectionCount(items.length) : ''}</dt><dd><ul>${items.join('')}</ul></dd></dl>` : ''
   }
   const drawerGlyphs = { 'atlas-course':'courseNode', 'atlas-domain':'domainNode', 'atlas-goal':'globe', relation:'pointNode' }
   function drawerRow(action, {index, name, note, side, color}) {
     return `<button type="button" class="kdg-drawer-row" data-act="${action}" data-index="${index}"${domainColor(color)}>
-      ${icon(drawerGlyphs[action])}<span class="kdg-drawer-row-text"><strong>${escape(name)}</strong>${note ? `<small>${escape(note)}</small>` : ''}</span>${side ? `<span class="kdg-drawer-row-side">${escape(side)}</span>` : ''}</button>`
+      <span class="kdg-drawer-dot" aria-hidden="true"></span><span class="kdg-drawer-row-text"><strong>${escape(name)}</strong>${note ? `<small>${escape(note)}</small>` : ''}</span>${side ? `<span class="kdg-drawer-row-side">${escape(side)}</span>` : ''}</button>`
   }
   function drawerSection(label, count, content) {
     return `<section class="kdg-drawer-section"><h5>${label}${sectionCount(count)}</h5>${content}</section>`
@@ -153,13 +164,11 @@
     ).join('')
     return `<div class="kdg-relations"><h5>${label}</h5>${links || `<p class="kdg-summary">${empty}</p>`}</div>`
   }
-  function detailHeading(name, type, subtitle = '', focusable = false, glyph = 'pointNode', color) {
+  function detailHeading(name, type, subtitle = '', focusable = false, glyph = 'pointNode', color, extra = '') {
     if (!type) return `<div class="kdg-panel-heading"><h3${focusable ? ' tabindex="-1"' : ''}>${escape(name)}</h3><div class="kdg-detail-actions">
       ${control('close-detail','关闭详情','close')}</div></div>`
-    return `<div class="kdg-panel-heading"><div class="kdg-detail-title">
-      <small class="kdg-detail-type"${domainColor(color)}>${icon(glyph)}${escape(type)}</small>
-      <h3 tabindex="-1">${escape(name)}</h3>${subtitle ? `<span>${escape(subtitle)}</span>` : ''}</div>
-      <div class="kdg-detail-actions">${control('close-detail','关闭详情','close')}</div></div>`
+    return `<div class="kdg-panel-heading"><div class="kdg-detail-top"><small class="kdg-detail-type"${domainColor(color)}>${icon(glyph)}${escape(type)}</small><div class="kdg-detail-actions">${control('close-detail','关闭详情','close')}</div></div>
+      <div class="kdg-detail-title"><h3 tabindex="-1">${escape(name)}</h3>${subtitle ? `<span>${escape(subtitle)}</span>` : ''}</div>${extra}</div>`
   }
   function drawerCounts(entries) {
     return `<dl class="kdg-drawer-counts">${entries.map(([value,label]) =>
@@ -170,11 +179,15 @@
     `<span class="kdg-hierarchy-step" data-active="${key === active}">${label}</span>`
   ).join('<span class="kdg-hierarchy-arrow" aria-hidden="true">›</span>')}</nav>`
   const semesterNames = ['大一上','大一下','大二上','大二下','大三上','大三下','大四上','大四下']
-  function drawerCourse(course, index, catalogue, color, count) {
-    const semester = course.semester || catalogue.find(record => record.id === course.id)?.semester
+  function courseTermNumber(course, catalogue) {
+    const semester = course?.semester || catalogue?.find(record => record.id === course?.id)?.semester
     const term = typeof semester === 'string' ? semester.trim() : ''
-    const number = term.match(/^第\s*([1-8])\s*学期$/)?.[1]
-    return {index, name:course.name, color, side:semesterNames[Number(number) - 1],
+    const match = term.match(/^第\s*([1-8])\s*学期$/)
+    return { term, number: match ? Number(match[1]) : 0 }
+  }
+  function drawerCourse(course, index, catalogue, color, count) {
+    const { term, number } = courseTermNumber(course, catalogue)
+    return {index, name:course.name, color, side:semesterNames[number - 1],
       note:[number ? `第 ${number} 学期` : term, count].filter(Boolean).join(' · ')}
   }
   const normalizeContext = value => ({
@@ -197,7 +210,7 @@
       this.graph = null
       this.fileNames = []
       this.domainsVisible = true
-      this.goalView = 'ring'
+      this.goalView = 'chart'
       this.pointFilter = ''
       this.darkMode = false
       this.preferredTheme = null
@@ -264,8 +277,14 @@
         }
       } else {
         this.systemTheme = root.matchMedia?.('(prefers-color-scheme: dark)')
-        try { this.preferredTheme = root.localStorage.getItem(themeKey) } catch {}
-        this.systemTheme?.addEventListener?.('change', this.applyTheme)
+        if (root.MajorGraphPresentation) this.stopTheme = root.MajorGraphPresentation.listen(value => {
+          this.preferredTheme = value
+          this.applyTheme()
+        })
+        else {
+          try { this.preferredTheme = root.localStorage.getItem(themeKey) } catch {}
+          this.systemTheme?.addEventListener?.('change', this.applyTheme)
+        }
       }
       this.ready = true
       this.loadContext()
@@ -279,16 +298,18 @@
       this.removeEventListener('change', this.onChange)
       root.removeEventListener('keydown', this.onKeyDown)
       this.systemTheme?.removeEventListener?.('change', this.applyTheme)
+      this.stopTheme?.()
       this.themeObserver?.disconnect()
       this.themeObserver = null
       this.themeHost = null
     }
     applyTheme() {
       const explicit = this.preferredTheme === 'dark' || this.preferredTheme === 'light'
+      const systemDark = Boolean(this.systemTheme?.matches)
       this.darkMode = this.readOnly
         ? this.themeHost?.dataset.theme !== 'light'
-        : Boolean(this.graph) && (explicit ? this.preferredTheme === 'dark' :
-          this.goalView === 'chart' || Boolean(this.systemTheme?.matches))
+        : Boolean(this.graph) && (explicit ? this.preferredTheme === 'dark'
+          : systemDark || (!root.MajorGraphPresentation && this.goalView === 'chart'))
       this.dataset.theme = this.darkMode ? 'dark' : 'light'
       this.$('[data-act="toggle-theme"]')?.setAttribute('aria-checked', String(this.darkMode))
       this.scene?.setDarkMode(this.darkMode)
@@ -461,11 +482,14 @@
         if (goalView === 'chart' && !root.KnowledgeStarChart) await root.loadKnowledgeStarChart()
         if (this.sceneToken !== token || !this.isConnected) return
         const coreIds = new Set(this.input.courses.filter(course => course.isCore).map(course => course.id))
+        const neutral = !this.selected && !this.atlasSelection
+        const presentation = root.MajorGraphPresentation
+        const playOpening = chart && neutral && (presentation?.first(this,this.input.scope,'chart') ?? true)
         this.scene = root.KnowledgeDomainScene.mount(host, {
           courses: this.graph.courses.map(course => ({ ...course, isCore: coreIds.has(course.id) })),
           relations: this.relations || [], atlas: this.atlas, domainsVisible:this.domainsVisible, darkMode:this.darkMode,
           pointFilter: this.pointFilter, introStars: this.readOnly ? this.$('.kdg-intro-stars') : null,
-          playOpening: chart && !this.selected && !this.atlasSelection,
+          playOpening,
           goalView,
           onSelect: (...path) => this.selectNode(...path),
           onAtlasSelect: (kind, index) => this.showAtlasDetail({kind, index}),
@@ -474,6 +498,7 @@
         })
         if (this.selected) this.scene.focus(...pathOf(this.selected))
         if (this.atlasSelection) this.selectAtlasResult(this.atlasSelection)
+        if (!chart && neutral) presentation?.enter(this,host,this.input.scope,'globe')
         status.hidden = true
         if (enter) enter.disabled = false
         if (screenshot) screenshot.disabled = false
@@ -533,7 +558,7 @@
       const goalTotal = !courseOnly && this.atlas ? this.atlas.goals.filter(goal => !goal.suggested).length : 0
       const editorHeader = this.readOnly ? '' : `<header class="kdg-tools">
         <svg class="kdg-star-mark" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="6.4" fill="none" stroke="currentColor" stroke-width="1.3"/><ellipse cx="14" cy="14" rx="12.6" ry="4.4" transform="rotate(-24 14 14)" fill="none" stroke="#859cff"/><circle cx="25" cy="9.2" r="1.9" fill="#859cff"/></svg>
-        <div class="kdg-graph-heading"><h2>${escape(this.graph.major)}${this.historyShown ? ' · 历史版本' : ''}</h2><div class="kdg-graph-metrics">${goalTotal ? `<span class="kdg-goal-summary">${goalTotal} 个培养目标<span>·</span></span>` : ''}<p class="kdg-graph-counts" role="status">${this.viewCounts}</p></div></div>
+        <div class="kdg-graph-heading"><h2>${escape(this.graph.major)}${this.historyShown ? ' · 历史版本' : ''}</h2><p class="kdg-graph-counts" role="status">${this.viewCounts}</p></div>
         <div class="kdg-header-actions">${this.historyShown ? '' : `<div class="kdg-export">
           <button type="button" class="kdg-primary" data-act="toggle-export" aria-controls="${this.uid}-export" aria-expanded="false" aria-busy="false">${icon('download')}<span>导出</span>${icon('down')}</button>
           <div id="${this.uid}-export" class="kdg-export-options" role="group" aria-label="导出选项" hidden>
@@ -567,17 +592,8 @@
             </div>
             ${this.readOnly ? `<dl class="kdg-graph-counts kdg-side-counts" aria-label="图谱统计" aria-live="polite">${this.viewCounts}</dl>${this.legendMarkup}` : ''}
           </div>
-          ${this.readOnly ? '' : `<aside class="kdg-chart-legend" aria-label="图谱层级关系说明" data-collapsed="false">
-            <button type="button" class="kdg-chart-legend-toggle" data-act="toggle-chart-legend" aria-expanded="true">
-              <span class="kdg-chart-legend-title">四层知识星图</span>${icon('down')}
-            </button>
-            <div class="kdg-chart-legend-body">
-              <div class="kdg-tier-row"><span class="kdg-tier-glyph kdg-tier-goal" aria-hidden="true"></span><div><strong>培养目标</strong><small>外环节点 · 虚线支撑领域</small></div></div>
-              <div class="kdg-tier-row"><span class="kdg-tier-glyph kdg-tier-domain" aria-hidden="true"></span><div><strong>知识领域</strong><small>球面星域 · 聚合关联课程</small></div></div>
-              <div class="kdg-tier-row"><span class="kdg-tier-glyph kdg-tier-course" aria-hidden="true"></span><div><strong>课程</strong><small>星团主星 · 辐射知识体系</small></div></div>
-              <div class="kdg-tier-row"><span class="kdg-tier-glyph kdg-tier-point" aria-hidden="true"></span><div><strong>知识点</strong><small>星点 · 跨课程线 / 跨领域菱标</small></div></div>
-            </div>
-          </aside>`}
+          ${this.readOnly ? '' : '<nav class="kdg-chart-crumbs" aria-label="当前位置" hidden></nav>'}
+          <div class="kdg-layer-tip" role="status" hidden></div>
           <div class="kdg-goal-view" role="group" aria-label="图谱呈现方式">
             <button type="button" data-act="goal-view-ring" aria-pressed="${this.goalView === 'ring'}">土星环</button>
             <button type="button" data-act="goal-view-stream" title="选择实体可查看与其直接相连的关系动效" aria-pressed="${this.goalView === 'stream'}">星流</button>
@@ -586,11 +602,7 @@
           </div>
           <aside class="kdg-detail" aria-label="图谱详情" hidden></aside>
           <div class="kdg-viewport-controls" role="group" aria-label="图谱视图控制">
-            ${viewSwitch('toggle-domains', '知识领域', 'domains', !courseOnly && this.domainsVisible, courseOnly ? '知识领域视图需先创建知识领域图谱' : '知识领域', courseOnly)}
-            ${viewSwitch('toggle-cross-course', pointFilters['cross-course'], 'connections', this.pointFilter === 'cross-course', '仅显示跨课程知识点', false, this.pointSummaries['cross-course'].total)}
-            ${viewSwitch('toggle-cross-domain', pointFilters['cross-domain'], 'sharedDomains', this.pointFilter === 'cross-domain', courseOnly ? '跨领域知识点筛选需先创建知识领域图谱' : '仅显示跨领域知识点', courseOnly, this.pointSummaries['cross-domain'].total)}
-            ${this.readOnly ? '' : viewSwitch('toggle-theme', '深色模式', 'moon', this.darkMode)}
-            <button type="button" class="kdg-view-button" data-act="reset" title="返回全图（Esc）" aria-label="返回全图">${icon('fit')}<span>返回全图</span></button>
+            ${this.viewportControlsMarkup(courseOnly)}
           </div>
         </div>
       </section>`
@@ -614,6 +626,23 @@
         const option = event.target.closest('[role="option"]')
         if (option) this.selectSearchResult(Number(option.dataset.index))
       })
+      options?.addEventListener?.('pointerover', event => {
+        if (this.goalView !== 'chart') return
+        const option = event.target.closest?.('[role="option"]')
+        const item = option ? this.searchResults[Number(option.dataset.index)] : null
+        this.scene?.setPreview?.(item ? (item.path ? { kind: 'node', path: item.path } : { kind: item.kind, index: item.index }) : null)
+      })
+      options?.addEventListener?.('pointerleave', () => this.scene?.setPreview?.(null))
+      const inputEl = this.$('.kdg-graph-search-input')
+      inputEl?.addEventListener?.('click', () => {
+        if (this.goalView === 'chart' && !searchText(inputEl.value)) this.renderSearchSuggestions()
+      })
+      const controls = this.$('.kdg-viewport-controls')
+      controls?.addEventListener?.('pointerover', event => this.onControlHover(event))
+      controls?.addEventListener?.('pointerleave', () => this.clearControlHover())
+      const detail = this.$('.kdg-detail')
+      detail?.addEventListener?.('pointerover', event => this.onDetailHover(event))
+      detail?.addEventListener?.('pointerleave', () => this.scene?.setPreview?.(null))
       void this.mountScene()
     }
     setExportOpen(open, returnFocus = false) {
@@ -711,11 +740,35 @@
         trigger.setAttribute('aria-busy', 'false')
       }
     }
+    viewportControlsMarkup(courseOnly) {
+      if (this.goalView === 'chart') {
+        const iconControl = (action, label, glyph, attrs = '') =>
+          `<button type="button" class="kdg-view-button kdg-view-icon" data-act="${action}" title="${label}" aria-label="${label}"${attrs}>${icon(glyph)}</button>`
+        return `${viewSwitch('toggle-domains', '领域', 'globe', !courseOnly && this.domainsVisible, courseOnly ? '知识领域视图需先创建知识领域图谱' : '知识领域', courseOnly)}
+          ${viewSwitch('toggle-cross-course', '跨课程', 'connections', this.pointFilter === 'cross-course', '仅显示跨课程知识点', false, this.pointSummaries['cross-course'].total)}
+          ${viewSwitch('toggle-cross-domain', '跨领域', 'sharedDomains', this.pointFilter === 'cross-domain', courseOnly ? '跨领域知识点筛选需先创建知识领域图谱' : '仅显示跨领域知识点', courseOnly, this.pointSummaries['cross-domain'].total)}
+          <span class="kdg-control-divider" aria-hidden="true"></span>
+          ${iconControl('zoom-in', '放大', 'zoomIn')}
+          ${iconControl('zoom-out', '缩小', 'zoomOut')}
+          ${iconControl('reset', '返回全图（Esc）', 'target')}
+          ${this.readOnly ? '' : `<span class="kdg-control-divider" aria-hidden="true"></span>${iconControl('toggle-theme', '深色模式', 'moon', ` role="switch" aria-checked="${this.darkMode}"`)}`}`
+      }
+      return `${viewSwitch('toggle-domains', '知识领域', 'domains', !courseOnly && this.domainsVisible, courseOnly ? '知识领域视图需先创建知识领域图谱' : '知识领域', courseOnly)}
+        ${viewSwitch('toggle-cross-course', pointFilters['cross-course'], 'connections', this.pointFilter === 'cross-course', '仅显示跨课程知识点', false, this.pointSummaries['cross-course'].total)}
+        ${viewSwitch('toggle-cross-domain', pointFilters['cross-domain'], 'sharedDomains', this.pointFilter === 'cross-domain', courseOnly ? '跨领域知识点筛选需先创建知识领域图谱' : '仅显示跨领域知识点', courseOnly, this.pointSummaries['cross-domain'].total)}
+        ${this.readOnly ? '' : viewSwitch('toggle-theme', '深色模式', 'moon', this.darkMode)}
+        <button type="button" class="kdg-view-button" data-act="reset" title="返回全图（Esc）" aria-label="返回全图">${icon('fit')}<span>返回全图</span></button>`
+    }
     setGoalView(view) {
       if (this.goalView === view) return
       const switchRenderer = view === 'chart' || this.goalView === 'chart'
       this.goalView = view
       if (switchRenderer) {
+        const controls = this.$('.kdg-viewport-controls')
+        if (controls && this.graph) {
+          const courseOnly = this.graph.mode === 'course-group' && this.graph.courseOnly
+          controls.innerHTML = this.viewportControlsMarkup(courseOnly)
+        }
         if (this.selected || this.atlasSelection) { this.detailPage = 0; this.renderDetail() }
         void this.mountScene()
       }
@@ -869,6 +922,164 @@
         trail:[goal.code,goal.label].filter(Boolean).join(' · '), text:goal.text}))
       return items.map(item => ({...item, key:searchText(item.name), description:searchText([item.trail, item.text].join(' '))}))
     }
+    renderSearchSuggestions() {
+      const input = this.$('.kdg-graph-search-input')
+      const list = this.$('.kdg-search-options')
+      const popup = this.$('.kdg-search-popup')
+      if (!input || !list || !popup) return
+      this.searchIndex ||= this.buildSearchIndex()
+      const groups = [
+        ['培养目标', this.searchIndex.filter(item => item.kind === 'goal').slice(0, 3)],
+        ['知识领域', this.searchIndex.filter(item => item.kind === 'domain').slice(0, 5)],
+        ['跨领域知识点', this.searchIndex.filter(item => item.kind === 'point' && this.atlas?.memberships?.has(item.path.join('/'))).slice(0, 4)]
+      ].filter(([, entries]) => entries.length > 0)
+      if (!groups.length) return
+      this.searchResults = []
+      const labels = {course:'课程', point:'知识点', domain:'知识领域', goal:'培养目标'}
+      let html = ''
+      for (const [heading, entries] of groups) {
+        html += `<div class="kdg-search-group" role="presentation">${heading}</div>`
+        for (const item of entries) {
+          const index = this.searchResults.push(item) - 1
+          const tip = item.trail ? `${item.name}（${item.trail}）` : item.name
+          html += `<div id="${this.uid}-search-${index}" role="option" aria-selected="false" class="kdg-search-option" data-index="${index}" title="${escape(tip)}">
+            <strong>${escape(item.name)}</strong><span>${labels[item.kind]}</span>${item.trail ? `<small>${escape(item.trail)}</small>` : ''}
+          </div>`
+        }
+      }
+      list.innerHTML = html
+      list.hidden = false
+      this.$('.kdg-search-empty').hidden = true
+      popup.hidden = false
+      input.setAttribute('aria-expanded', 'true')
+      input.removeAttribute('aria-activedescendant')
+      this.activeSearchIndex = -1
+      list.scrollTop = 0
+    }
+    onControlHover(event) {
+      if (this.goalView !== 'chart') return
+      const button = event.target.closest?.('button[data-act]')
+      const tip = this.$('.kdg-layer-tip')
+      const action = button && !button.disabled ? button.dataset.act : ''
+      const map = {
+        'toggle-domains': ['domains', '知识领域星域', () => {
+          const n = this.atlas?.domains?.filter(d => !d.deleted).length || 0
+          return `球面准星 ⊕ 与星云底色标示 ${n} 个知识领域；点击领域可查看支撑目标与领域间连接`
+        }],
+        'toggle-cross-course': ['cross-course', '跨课程关联知识点', () =>
+          `外圈实环标示 ${this.pointSummaries?.['cross-course']?.total || 0} 个跨课程知识点，连线表达课程间先修与协同（共 ${this.relations?.length || 0} 条）`],
+        'toggle-cross-domain': ['cross-domain', '跨领域桥接知识点', () =>
+          `多色分段圆环标示 ${this.pointSummaries?.['cross-domain']?.total || 0} 个横跨多知识领域的枢纽知识点`]
+      }
+      const entry = map[action]
+      if (!entry) { this.clearControlHover(); return }
+      this.scene?.setPeek?.(entry[0])
+      if (tip) {
+        tip.innerHTML = `<strong>${entry[1]}</strong><span>${entry[2]()}</span>`
+        tip.hidden = false
+      }
+    }
+    clearControlHover() {
+      this.scene?.setPeek?.('')
+      const tip = this.$('.kdg-layer-tip')
+      if (tip) tip.hidden = true
+    }
+    onDetailHover(event) {
+      if (this.goalView !== 'chart') return
+      const button = event.target.closest?.('button[data-act]')
+      if (!button || button.disabled) { this.scene?.setPreview?.(null); return }
+      const index = Number(button.dataset.index)
+      const s = this.selected
+      let target = null
+      switch (button.dataset.act) {
+        case 'atlas-domain': target = { kind: 'domain', index }; break
+        case 'atlas-goal': target = { kind: 'goal', index }; break
+        case 'atlas-course': target = { kind: 'node', path: [index, null, null, null] }; break
+        case 'chart-unit': if (s) target = { kind: 'node', path: [s.course, index, null, null] }; break
+        case 'section': if (s) target = { kind: 'node', path: [s.course, s.topic, index, null] }; break
+        case 'point': if (s) target = { kind: 'node', path: [s.course, s.topic, s.section, index] }; break
+        case 'relation': if (this.nearby?.[index]) target = { kind: 'node', path: this.nearby[index].target }; break
+      }
+      this.scene?.setPreview?.(target)
+    }
+    renderCrumbs() {
+      const crumbs = this.$('.kdg-chart-crumbs')
+      if (!crumbs) return
+      if (this.goalView !== 'chart' || (!this.selected && !this.atlasSelection)) {
+        crumbs.hidden = true
+        crumbs.innerHTML = ''
+        return
+      }
+      const parts = ['<button type="button" data-act="crumb-reset">全图</button>']
+      if (this.atlasSelection) {
+        const { kind, index } = this.atlasSelection
+        if (kind === 'goal') {
+          const goal = this.atlas?.goals?.[index]
+          const code = goal?.code || 'GO-' + String(index + 1).padStart(2, '0')
+          parts.push('<span>培养目标</span>', `<b>${escape(code + ' ' + (goal?.title || ''))}</b>`)
+        } else {
+          const domain = this.atlas?.domains?.[index]
+          parts.push('<span>知识领域</span>', `<b${domainColor(domain?.color)}>${escape(domain?.name || '')}</b>`)
+        }
+      } else if (this.selected) {
+        const path = pathOf(this.selected)
+        const node = nodeAt(this.graph, path)
+        if (!node) { crumbs.hidden = true; return }
+        const { course, unit, section, point } = node
+        const di = this.atlas?.courseDomain?.[this.selected.course]
+        const domain = di !== undefined ? this.atlas?.domains?.[di] : null
+        if (domain && !domain.deleted) {
+          parts.push(`<button type="button" data-act="atlas-domain" data-index="${di}"${domainColor(domain.color)}>${escape(domain.name)}</button>`)
+        }
+        if (!unit) parts.push(`<b>${escape(course.name)}</b>`)
+        else {
+          parts.push(`<button type="button" data-act="atlas-course" data-index="${this.selected.course}">${escape(course.name)}</button>`)
+          if (!section && !point) parts.push(`<b>${escape(unit.name)}</b>`)
+          else {
+            parts.push(`<button type="button" data-act="crumb-unit">${escape(unit.name)}</button>`)
+            if (section && !point) parts.push(`<b>${escape(section.name)}</b>`)
+            else {
+              if (section) parts.push(`<button type="button" data-act="crumb-section">${escape(section.name)}</button>`)
+              if (point) parts.push(`<b>${escape(point)}</b>`)
+            }
+          }
+        }
+      }
+      crumbs.innerHTML = parts.join('<i aria-hidden="true">/</i>')
+      crumbs.hidden = false
+    }
+    domainBridges(domainIndex) {
+      const domains = this.atlas?.domains
+      if (!Array.isArray(domains) || domains.length < 2) return ''
+      const counts = new Map()
+      const bump = (other, weight = 1) => {
+        if (other === undefined || other === domainIndex || !domains[other] || domains[other].deleted) return
+        counts.set(other, (counts.get(other) || 0) + weight)
+      }
+      for (const indices of this.atlas.memberships?.values?.() || []) {
+        const list = [...indices]
+        if (!list.includes(domainIndex)) continue
+        for (const other of list) bump(other, 1)
+      }
+      for (const edge of this.relations || []) {
+        const da = this.atlas.courseDomain?.[edge.from[0]]
+        const db = this.atlas.courseDomain?.[edge.to[0]]
+        if (da === domainIndex) bump(db, 1)
+        else if (db === domainIndex) bump(da, 1)
+      }
+      if (!counts.size) return ''
+      const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1])
+      const max = sorted[0][1] || 1
+      const rows = sorted.map(([other, count]) => {
+        const target = domains[other]
+        const pct = Math.max(12, Math.round(count / max * 100))
+        return `<button type="button" class="kdg-bridge-row" data-act="atlas-domain" data-index="${other}"${domainColor(target.color)} style="${target.color ? `--land:${target.color};` : ''}--pct:${pct}%">
+          <span class="kdg-bridge-head"><span class="kdg-bridge-name"><i></i>${escape(target.name)}</span><small>${count} 处连接</small></span>
+          <span class="kdg-bridge-track" aria-hidden="true"><b></b></span>
+        </button>`
+      }).join('')
+      return drawerSection('与其他领域的连接', sorted.length, `<div class="kdg-bridge-list">${rows}</div>`)
+    }
     renderSearch() {
       const input = this.$('.kdg-graph-search-input')
       const query = searchText(input.value)
@@ -885,7 +1096,7 @@
       const labels = {course:'课程', point:'知识点', domain:'知识领域', goal:'培养目标'}
       const list = this.$('.kdg-search-options')
       list.innerHTML = this.searchResults.map(({kind, name, trail}, index) =>
-        `<div id="${this.uid}-search-${index}" role="option" aria-selected="false" class="kdg-search-option" data-index="${index}">
+        `<div id="${this.uid}-search-${index}" role="option" aria-selected="false" class="kdg-search-option" data-index="${index}" title="${escape(trail ? `${name}（${trail}）` : name)}">
           <strong>${escape(name)}</strong><span>${labels[kind]}</span>${trail ? `<small>${escape(trail)}</small>` : ''}
         </div>`).join('')
       list.hidden = !this.searchResults.length
@@ -957,10 +1168,17 @@
       if (this.dialog || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       const input = this.$('.kdg-graph-search-input')
       if (input && event.target === input && this.onSearchKey(event, input)) return
+      if (this.goalView === 'chart' && !this.resultsIntro && input && (event.metaKey || event.ctrlKey) && !event.altKey &&
+          event.key.toLowerCase() === 'k' && !this.dialog) {
+        event.preventDefault()
+        input.focus({preventScroll:true})
+        if (!searchText(input.value)) this.renderSearchSuggestions()
+        return
+      }
       if (this.goalView === 'chart' && !this.resultsIntro && input && !event.metaKey && !event.ctrlKey && !event.altKey &&
           !event.target?.closest?.('input,textarea,select,[contenteditable="true"],dialog') &&
           (this.contains(event.target) || (event.target === this.ownerDocument.body && this.getClientRects().length))) {
-        if (event.key === '/') { event.preventDefault(); input.focus({preventScroll:true}); return }
+        if (event.key === '/') { event.preventDefault(); input.focus({preventScroll:true}); if (!searchText(input.value)) this.renderSearchSuggestions(); return }
         if (event.key.toLowerCase() === 'f') { event.preventDefault(); this.resetView(); return }
       }
       if (event.key !== 'Escape') return
@@ -1023,7 +1241,7 @@
     }
     renderAtlasDetail(panel, {kind, index}) {
       const chart=this.goalView==='chart'
-      let name, body, color, subtitle=''
+      let name, body, color, subtitle='', headerExtra=''
       if (kind === 'goal') {
         const goal = this.atlas.goals[index]
         name = goal.title
@@ -1031,12 +1249,14 @@
         const domains = goal.domains.map(({index}) => ({ index, name: this.atlas.domains[index].name,
           color:this.atlas.domains[index].color,
           note:chart ? this.atlas.domains[index].courses.length+' 门课程' : '' }))
-        const stats=chart ? drawerCounts([[domains.length,'个关联知识领域'],
-          [new Set(fields.flatMap(d=>d.courses)).size,'门关联课程'],
-          [new Set(fields.flatMap(d=>d.members.filter(m=>m.path[3]!==null).map(m=>m.key))).size,'个关联知识点']]) : ''
-        if (chart) subtitle=goal.code || 'GO-'+String(index+1).padStart(2,'0')
-        body = `${chart ? '' : '<p class="kdg-summary">培养目标</p>'}
-          <p class="kdg-goal-text">${escape(goal.text)}</p>${stats}
+        const stats=chart ? drawerCounts([[domains.length,'知识领域'],
+          [new Set(fields.flatMap(d=>d.courses)).size,'关联课程'],
+          [new Set(fields.flatMap(d=>d.members.filter(m=>m.path[3]!==null).map(m=>m.key))).size,'知识点']]) : ''
+        if (chart) {
+          subtitle=goal.code || 'GO-'+String(index+1).padStart(2,'0')
+          headerExtra=`<p class="kdg-goal-text">${escape(goal.text)}</p>${stats}`
+        }
+        body = `${chart ? '' : `<p class="kdg-summary">培养目标</p><p class="kdg-goal-text">${escape(goal.text)}</p>`}
           ${goal.edited ? '<p class="kdg-origin">已在图谱内修订</p>' : ''}
           ${goal.source ? `<p class="kdg-origin">目标来源 · ${escape(goal.source)}</p>` : ''}
           ${goal.suggested ? '<p class="kdg-origin">课程底稿建议，待教研确认</p>' : ''}
@@ -1058,17 +1278,20 @@
         const pointCount = [...domain.pointCounts.values()].reduce((total, count) => total + count, 0)
         const courseLinks = (chart ? drawerLinks : atlasLinks)('关联课程', 'atlas-course', courses, '暂无关联课程')
         const goalLinks = (chart ? drawerLinks : atlasLinks)('关联培养目标', 'atlas-goal', goals, '暂无关联培养目标')
-        body = `${chart ? '' : '<p class="kdg-summary">知识领域</p>'}
-          ${domain.description ? `<p class="kdg-goal-text">${escape(domain.description)}</p>` : ''}
+        const bridges = chart ? this.domainBridges(index) : ''
+        if (chart) {
+          headerExtra = `${domain.description ? `<p class="kdg-goal-text">${escape(domain.description)}</p>` : ''}
+            ${drawerCounts([[courses.length,'门课程'],[pointCount,'知识点'],[goals.length,'培养目标']])}`
+        }
+        body = `${chart ? '' : `<p class="kdg-summary">知识领域</p>${domain.description ? `<p class="kdg-goal-text">${escape(domain.description)}</p>` : ''}`}
           ${domain.added ? `<p class="kdg-origin">${domain.imported ? '模板导入' : '人工添加'}</p>` : ''}
-          ${chart ? drawerCounts([[courses.length,'门课程'],[pointCount,'个知识点'],[goals.length,'个培养目标']]) :
-            `<p class="kdg-node-total">${courses.length} 门课程 · ${pointCount} 个知识点</p>`}
-          ${goalLinks + courseLinks}`
+          ${chart ? '' : `<p class="kdg-node-total">${courses.length} 门课程 · ${pointCount} 个知识点</p>`}
+          ${goalLinks + courseLinks + bridges}`
       }
       panel.hidden = false
       panel.innerHTML = `${detailHeading(name,chart && (kind==='goal'?'培养目标':'知识领域'),subtitle,true,
-        kind==='goal' ? 'globe' : 'domainNode',color)}
-        <div class="kdg-detail-body">${chart ? hierarchyChain(kind) : ''}${body}</div>`
+        kind==='goal' ? 'globe' : 'domainNode',color,headerExtra)}
+        <div class="kdg-detail-body">${body}</div>`
     }
     stopDetailMotion() {
       this.detailAnimations?.forEach(animation => animation.cancel())
@@ -1132,7 +1355,9 @@
     renderDetailContent() {
       const panel = this.$('.kdg-detail')
       const selection = this.selected
+      this.scene?.setPreview?.(null)
       this.$('.kdg-stage').classList.toggle('kdg-has-detail', Boolean(selection || this.atlasSelection))
+      this.renderCrumbs()
       if (this.atlasSelection) { this.renderAtlasDetail(panel, this.atlasSelection); return }
       if (!selection) { panel.hidden = true; return }
       const path = pathOf(selection)
@@ -1161,14 +1386,17 @@
       const chart=this.goalView==='chart'
       const domains = this.atlas?.domains || []
       const courseColor = index => domains[this.atlas?.courseDomain?.[index]]?.color
+      const selfSem = chart && point ? courseTermNumber(course, this.input.courses).number : 0
       const branches = pagePart(children, this.detailPage).map(child =>
         `<button type="button" data-act="${child.action}" data-index="${child.index}"><span>${escape(child.name)}</span>${icon('right')}</button>`).join('')
       const links = pagePart(this.nearby, this.detailPage).map((edge, offset) => {
         const index = this.detailPage * pageSize + offset
         const direction = edge.outgoing ? '关联至' : '关联自'
+        const otherSem = chart ? courseTermNumber(edge.node.course, this.input.courses).number : 0
+        const seqTag = selfSem && otherSem && selfSem !== otherSem ? (otherSem < selfSem ? '先修 · ' : '后续 · ') : ''
         const label = edge.label + (edge.manual ? ' · 人工关联' : '')
         return chart ? drawerRow('relation', {index, name:edge.node.point, color:courseColor(edge.target[0]),
-          note:`${edge.node.course.name} · ${label}`, side:direction}) :
+          note:`${edge.node.course.name} · ${label}`, side:seqTag + direction}) :
           `<button type="button" class="kdg-relation" data-act="relation" data-index="${index}"><span class="kdg-relation-type">${escape(edge.label)} · ${direction}${edge.manual ? ' · 人工关联' : ''}</span><strong>${escape(edge.node.point)} ${icon('right')}</strong></button>`
       }).join('')
       const pathKey = path.join('/')
@@ -1179,13 +1407,22 @@
       const courseLink = unit ? (chart ? drawerLinks('所属课程', 'atlas-course',
         [drawerCourse(course, selection.course, this.input.courses, color, knowledgeCounts(course.topics).points + ' 个知识点')]) :
         `<dl class="kdg-detail-domain"><dt>所属课程</dt><dd>${escape(course.name)}</dd></dl>`) : ''
+      const pointRole = chart && point && (domainIndices.length > 1 || this.nearby.length > 0) ? (() => {
+        const isShared = domainIndices.length > 1
+        const isHub = this.nearby.length >= 2 || (isShared && this.nearby.length > 0)
+        const roleTitle = isHub && isShared ? '跨领域枢纽知识点' : isShared ? '跨领域桥接知识点' : isHub ? '跨课程枢纽知识点' : '跨课程关联知识点'
+        const linkedCourses = new Set(this.nearby.map(e => e.target[0])).size
+        const roleDesc = [isShared ? `横跨 ${domainIndices.length} 个知识领域` : '', linkedCourses ? `连接 ${linkedCourses} 门其他课程（${this.nearby.length} 条关联）` : ''].filter(Boolean).join(' · ')
+        return `<div class="kdg-point-role" data-shared="${isShared}">${icon(isShared ? 'sharedDomains' : 'connections')}<div><strong>${roleTitle}</strong><small>${roleDesc}</small></div></div>`
+      })() : ''
+      const headerStats = chart ? drawerCounts(point
+        ? [[1, '所属课程'], [domainIndices.length, '知识领域'], [this.nearby.length, '关联知识点']]
+        : [[domainIndices.length, '知识领域'], [children.length, '下级节点'], [knowledgeCounts(unit ? [section || unit] : course.topics).points, '知识点']]) : ''
       panel.hidden = false
-      panel.innerHTML = `${detailHeading(name,chart && (unit ? nodeKind({point,section}) : '课程'),subtitle,false,unit ? 'pointNode' : 'courseNode',color)}
+      panel.innerHTML = `${detailHeading(name,chart && (unit ? nodeKind({point,section}) : '课程'),subtitle,false,unit ? 'sharedDomains' : 'courseNode',color,headerStats)}
         <div class="kdg-detail-body">
-        ${chart ? hierarchyChain(unit ? 'point' : 'course') : ''}
-        ${chart ? drawerCounts([[domainIndices.length,'个所属领域'],[children.length,'个下级节点'],
-          point ? [this.nearby.length,'条跨课程关联'] : [knowledgeCounts(unit ? [section || unit] : course.topics).points,'个知识点']]) :
-          courseSummary ? `<p class="kdg-node-total">${courseSummary}</p>` : ''}
+        ${pointRole}
+        ${chart ? '' : courseSummary ? `<p class="kdg-node-total">${courseSummary}</p>` : ''}
         ${courseLink}
         ${domainList(unit ? '所属知识领域' : '所在知识领域', domains, domainIndices, chart)}
         ${isUnassigned ? '<p class="kdg-summary">没有相关领域</p>' : ''}
@@ -1196,7 +1433,7 @@
         ${origin?.evidence ? `<blockquote class="kdg-evidence">${escape(origin.evidence)}</blockquote>` : ''}
         ${nameEdited ? '<p class="kdg-origin">名称已人工修订</p>' : ''}
         ${branches ? `<div class="kdg-children">${chart ? '<h5>下级节点</h5>' : ''}${branches}</div>` : ''}
-        ${links ? (chart ? drawerSection('跨课程关联知识点', this.nearby.length, links) :
+        ${links ? (chart ? drawerSection('关联知识点', this.nearby.length, links) :
           `<div class="kdg-relations"><h5>跨课程关联 · ${this.nearby.length}</h5>${links}</div>`) : ''}
         </div>${pager(children.length + this.nearby.length, this.detailPage, 'detail-page')}`
     }
@@ -1390,36 +1627,87 @@
       }
     }
     createDialog() {
-      const footer = `<div class="kdg-status" role="status" hidden></div>${this.graph ? '<span>新结果将替换当前图谱及手工修改。</span>' : ''}<button type="button" class="kdg-secondary" data-act="cancel">取消</button><button type="button" class="kdg-primary" data-act="generate">开始生成</button>`
-      this.addDialog('AI智能创建', `<div class="kdg-field"><div class="kdg-field-head"><strong>附件</strong><small>（选填）</small></div>
-          <div class="kdg-upload-row"><button type="button" data-act="upload" class="kdg-secondary">${icon('upload')}添加附件</button><small>支持 DOCX、PDF</small></div>
+      const footer = `<div class="kdg-status" role="status" hidden></div>${this.graph ? '<span>新结果将替换当前图谱</span>' : ''}<button type="button" class="kdg-secondary" data-act="cancel">取消</button><button type="button" class="kdg-primary" data-act="generate">开始生成</button>`
+      const dialog = this.addDialog('AI智能创建', `<div class="kdg-field"><div class="kdg-field-head"><strong>参考资料</strong><small>（选填）</small></div>
+          <button type="button" class="kdg-ai-drop" data-act="upload" aria-describedby="${this.uid}-drop-hint"><img src="${aiAsset('plus.svg')}" width="16" height="16" alt="">
+            <span><strong>课件/教学大纲等</strong><small id="${this.uid}-drop-hint">点击或拖拽上传 DOCX、PDF，单个文件小于 30 MB</small></span></button>
           <input type="file" class="kdg-file-input" multiple accept=".docx,.pdf" hidden><div class="kdg-files" aria-live="polite"></div></div>
         <label class="kdg-field"><span class="kdg-field-head"><strong>补充要求</strong><small>（选填）</small></span>
-          <textarea class="kdg-requirements" rows="3" placeholder="可填写课程范围、知识重点或单元划分要求"></textarea></label>`, footer,
-        '生成知识领域与培养目标的对应关系。可添加课程大纲或培养方案作为生成依据。')
-      this.draft = { files: [], error: '', progress: '' }
+          <textarea class="kdg-requirements" rows="3" placeholder="输入课程范围、知识重点或单元划分要求..."></textarea></label>`, footer,
+        '根据知识库生成图谱，可补充要求提升生成效果')
+      dialog.classList.add('kdg-ai-dialog')
+      const close = dialog.querySelector('.kdg-dialog-head [data-act="cancel"]')
+      close.innerHTML = `<img src="${aiAsset('close.svg')}" width="18" height="18" alt="">`
+      dialog.insertAdjacentHTML('beforeend', `<section class="kdg-ai-progress" aria-label="图谱生成进度" hidden>
+        <div class="kdg-ai-glow" aria-hidden="true">
+          <div class="kdg-ai-glow-right"><div><span><img src="${aiAsset('glow-right.svg')}" alt=""></span></div></div>
+          <div class="kdg-ai-glow-left"><div><span><img src="${aiAsset('glow-left.svg')}" alt=""></span></div></div>
+          <div class="kdg-ai-pixels" style="--kdg-ai-mask:url('${aiAsset('pixels-mask.svg')}')"><span><img src="${aiAsset('pixels.svg')}" alt=""></span></div>
+          <div class="kdg-ai-glow-base"><span><img src="${aiAsset('glow-base.svg')}" alt=""></span></div>
+        </div>
+        <div class="kdg-ai-progress-main"><img class="kdg-ai-orb" alt="" width="100" height="100">
+          <ol class="kdg-ai-steps">${aiSteps.map(step => `<li>${step}</li>`).join('')}</ol>
+          <p class="kdg-ai-progress-detail" role="status"></p></div></section>`)
+      this.draft = { files: [], error: '', progress: '', stage: 0 }
       this.$('.kdg-requirements').value = this.graph?.requirements || ''
+      const drop = dialog.querySelector('.kdg-ai-drop')
+      const dragging = on => { if (!this.job) drop.toggleAttribute('data-dragging', on) }
+      drop.addEventListener('dragenter', event => { event.preventDefault(); dragging(true) })
+      drop.addEventListener('dragover', event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = this.job ? 'none' : 'copy' })
+      drop.addEventListener('dragleave', event => { if (!drop.contains(event.relatedTarget)) dragging(false) })
+      drop.addEventListener('drop', event => {
+        event.preventDefault()
+        drop.removeAttribute('data-dragging')
+        if (event.dataTransfer?.files?.length) void this.readFiles(event.dataTransfer.files)
+      })
       this.updateDraft()
     }
     updateDraft() {
       if (!this.draft || !this.dialog) return
-      const { files, error, progress } = this.draft
-      this.$('.kdg-files').innerHTML = files.map((f, index) => `<div class="kdg-file" data-state="${f.state}">${icon('file')}<div><strong>${escape(f.name)}</strong><small>${escape(f.message)}</small></div>
-        <button type="button" class="kdg-icon-button" data-act="remove-file" data-index="${index}" aria-label="移除${escape(f.name)}" ${this.job ? 'disabled' : ''}>${icon('close')}</button></div>`).join('')
-      const status = this.$('.kdg-status')
-      status.textContent = error || progress
-      status.hidden = !status.textContent
+      const { files, error, progress, stage } = this.draft
+      const busy = Boolean(this.job)
+      this.$('.kdg-files').innerHTML = files.map((f, index) => {
+        const [, base, ext] = String(f.name).match(/^(.*?)(\.[^.]+)?$/)
+        const percent = f.state === 'reading' && Number.isFinite(f.percent) ? Math.round(f.percent) : null
+        const meta = f.state === 'reading'
+          ? `<span class="kdg-ai-bar" ${percent === null ? 'data-indeterminate' : `style="--kdg-ai-percent:${percent}%"`} role="progressbar" aria-label="${escape(f.name)}读取进度" ${percent === null ? '' : `aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"`}><i></i></span><small>${percent === null ? escape(f.message) : percent + '%'}</small>`
+          : f.state === 'ready'
+            ? `<small>${escape(fileSize(f.size))}</small><small class="kdg-ai-done">上传完成</small>`
+            : `<small class="kdg-error">${escape(f.message)}</small>`
+        return `<div class="kdg-file" data-state="${f.state}"><img src="${aiAsset('file.svg')}" width="32" height="32" alt="">
+          <div><strong title="${escape(f.name)}"><span>${escape(base)}</span>${escape(ext || '')}</strong><p>${meta}</p></div>
+          <button type="button" class="kdg-ai-text-button" data-act="remove-file" data-index="${index}" aria-label="删除${escape(f.name)}" ${busy ? 'disabled' : ''}>删除</button></div>`
+      }).join('')
+      const status = this.$('.kdg-dialog-foot .kdg-status')
+      status.textContent = error
+      status.hidden = !error
       status.classList.toggle('kdg-error', Boolean(error))
-      this.$('[data-act="upload"]').disabled = Boolean(this.job)
-      this.$('.kdg-requirements').disabled = Boolean(this.job)
+      this.$('[data-act="upload"]').disabled = busy
+      this.$('.kdg-requirements').disabled = busy
       const generate = this.$('[data-act="generate"]')
-      generate.disabled = Boolean(this.job) || !this.input.major || files.some(f => f.state !== 'ready')
-      generate.textContent = this.job ? '正在生成…' : '开始生成'
+      generate.disabled = busy || !this.input.major || files.some(f => f.state !== 'ready')
+      // Generation replaces the form with the step view; closing the dialog aborts the request.
+      this.dialog.toggleAttribute('data-generating', busy)
+      const view = this.$('.kdg-ai-progress')
+      if (!view) return
+      view.hidden = !busy
+      this.dialog.querySelector('.kdg-dialog-scroll').hidden = busy
+      this.dialog.querySelector('.kdg-dialog-foot').hidden = busy
+      if (!busy) return
+      const orb = view.querySelector('.kdg-ai-orb')
+      if (!orb.getAttribute('src')) orb.src = aiAsset('orb.gif')
+      view.querySelector('.kdg-ai-steps').style.setProperty('--kdg-ai-stage', stage)
+      view.querySelectorAll('.kdg-ai-steps li').forEach((item, index) => {
+        item.dataset.offset = String(Math.max(-1, Math.min(4, index - stage)))
+        if (index === stage) item.setAttribute('aria-current', 'step')
+        else item.removeAttribute('aria-current')
+      })
+      view.querySelector('.kdg-ai-progress-detail').textContent = progress
     }
     async readFiles(files) {
       const draft = this.draft
       if (!draft || this.job) return
-      const additions = Array.from(files, file => ({ file, entry: { name: file.name, state: 'reading', message: '正在读取…', text: '' } }))
+      const additions = Array.from(files, file => ({ file, entry: { name: file.name, size: file.size, state: 'reading', message: '正在读取…', percent: null, text: '' } }))
       draft.files.push(...additions.map(item => item.entry))
       draft.error = ''
       this.updateDraft()
@@ -1430,7 +1718,11 @@
           if (!/\.(docx|pdf)$/i.test(file.name)) throw new Error('仅支持 DOCX、PDF，请移除此附件。')
           if (!root.TalentPlanFiles?.read) throw new Error('附件读取组件未就绪，请重新打开页面。')
           const document = await root.TalentPlanFiles.read(file, message => {
-            if (active()) { entry.message = message; this.updateDraft() }
+            if (!active()) return
+            const page = String(message).match(/(\d+)\s*\/\s*(\d+)/)
+            entry.message = message
+            entry.percent = page && Number(page[2]) > 0 ? Number(page[1]) / Number(page[2]) * 100 : null
+            this.updateDraft()
           })
           if (!active()) continue
           if (!present(document?.text)) throw new Error('附件正文为空，请选择包含文字的文件。')
@@ -1449,8 +1741,10 @@
       const files = draft.files.map(({ name, text }) => ({ name, text }))
       const attachments = [...this.input.materials, ...files]
       draft.error = ''
+      draft.stage = 0
       draft.progress = '正在整理生成依据…'
       this.updateDraft()
+      this.$('.kdg-dialog-head [data-act="cancel"]')?.focus({ preventScroll: true })
       try {
         const { major, courses, relationSeeds, curriculumRevision } = this.input
         const graph = await root.KnowledgeDomainModel.generate({
@@ -1458,6 +1752,8 @@
         }, { signal: job.signal, onProgress: ({ message, completed, total }) => {
           if (this.job !== job) return
           draft.progress = message || (total > 0 ? `正在生成课程图谱 ${completed} / ${total}` : '正在生成课程图谱…')
+          const stage = /^已生成/.test(message || '') || (total > 0 && completed >= total) ? 3 : completed > 0 ? 2 : 1
+          draft.stage = Math.max(draft.stage, stage)
           this.updateDraft()
         } })
         if (this.job !== job || !this.isConnected) return
@@ -1475,7 +1771,9 @@
         this.job = null
         draft.error = error.message || '生成未完成，请重试。'
         draft.progress = ''
+        draft.stage = 0
         this.updateDraft()
+        this.$('[data-act="generate"]')?.focus({ preventScroll: true })
       }
     }
     showSources() {
@@ -1676,6 +1974,8 @@
         case 'detail-page-next': this.detailPage++; this.renderDetail(); break
         case 'section': this.selectNode(selection.course, selection.topic, index); break
         case 'chart-unit': this.selectNode(selection.course, index); break
+        case 'crumb-unit': if (selection) this.selectNode(selection.course, selection.topic); break
+        case 'crumb-section': if (selection) this.selectNode(selection.course, selection.topic, selection.section); break
         case 'point': this.selectNode(selection.course, selection.topic, selection.section, index); break
         case 'relation': {
           const edge = this.nearby[index]
@@ -1697,11 +1997,27 @@
           this.resetView()
           this.$('.kdg-graph-search-input').focus({preventScroll: true})
           break
-        case 'toggle-theme':
-          this.preferredTheme = this.darkMode ? 'light' : 'dark'
-          this.applyTheme()
-          try { root.localStorage.setItem(themeKey, this.preferredTheme) } catch {}
+        case 'toggle-theme': {
+          if (root.MajorGraphPresentation) {
+            root.MajorGraphPresentation.set(this.darkMode ? 'light' : 'dark',this,target)
+            break
+          }
+          const commitTheme = () => {
+            this.preferredTheme = this.darkMode ? 'light' : 'dark'
+            this.applyTheme()
+            try { root.localStorage.setItem(themeKey, this.preferredTheme) } catch {}
+          }
+          const doc = this.ownerDocument
+          if (this.goalView === 'chart' && doc?.startViewTransition && !root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            const r = target.getBoundingClientRect?.()
+            if (r) {
+              doc.documentElement.style.setProperty('--vt-x', Math.round(r.left + r.width / 2) + 'px')
+              doc.documentElement.style.setProperty('--vt-y', Math.round(r.top + r.height / 2) + 'px')
+            }
+            doc.startViewTransition(commitTheme)
+          } else commitTheme()
           break
+        }
         case 'toggle-cross-course':
         case 'toggle-cross-domain': {
           const filter = target.dataset.act.slice('toggle-'.length)
@@ -1718,12 +2034,18 @@
         case 'toggle-chart-legend': {
           const legend = this.$('.kdg-chart-legend')
           if (!legend) break
-          const collapsed = legend.dataset.collapsed !== 'true'
-          legend.dataset.collapsed = String(collapsed)
-          target.setAttribute('aria-expanded', String(!collapsed))
+          const compact = (this.$('.kdg-stage')?.clientWidth || 1000) <= 900
+          const isOpen = compact ? legend.dataset.userOpen === 'true' : legend.dataset.collapsed !== 'true'
+          const nextOpen = !isOpen
+          legend.dataset.collapsed = String(!nextOpen)
+          legend.dataset.userOpen = String(nextOpen)
+          target.setAttribute('aria-expanded', String(nextOpen))
           this.scene?.refresh?.()
           break
         }
+        case 'zoom-in': this.scene?.zoom?.(1.25); break
+        case 'zoom-out': this.scene?.zoom?.(0.8); break
+        case 'crumb-reset':
         case 'reset': this.resetView(); break
         case 'edit': this.editName(); break
         case 'edit-node': if (selection) this.openNodeEditor('point', pathOf(selection)); break

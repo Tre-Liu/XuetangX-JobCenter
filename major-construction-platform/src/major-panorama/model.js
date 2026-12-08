@@ -1,0 +1,101 @@
+;(function (root) {
+  // Curriculum alignment proposed from the named courses and the 2026 plan.
+  const coursesInView = [
+    ['B261306',[3,6],'建立 BIM 模型并验证共享坐标、构件属性和交付要求'],
+    ['B261307',[3,6],'采集和复核现场测量数据，评估测量误差'],
+    ['B261305',[3],'根据构件受力和构造条件识读并复核结构图'],
+    ['B261310',[3,7],'识别建筑结构构造和施工技术要点，复核关键节点'],
+    ['B261311',[2,7],'编制智能建造施工方案，校核作业组织和风险控制'],
+    ['B261313',[6,8],'配置工程监测方案，判读异常数据并提出复核措施'],
+    ['B261320',[4,7],'完成预制构件深化建模，复核碰撞、连接节点和生产图'],
+    ['B261322',[6,7],'标定现场作业设备并验证施工机器人的作业轨迹'],
+    ['B261324',[4,8],'部署智慧工地感知设备，验证网络接入与数据传输'],
+    ['B261317',[5,8],'编排施工任务并利用智慧管理平台追踪风险与交付成果'],
+    ['B261312',[1,2],'依据规范组织质量检查、安全巡检及整改闭环'],
+    ['B261315',[6,7],'开展多专业图模协同，完成模型检查和问题交付'],
+    ['B261327',[4,7],'编制装配式构件生产工序并复核进场质量'],
+    ['B261333',[4,8],'结合设备台账与运行数据分析建筑运维状态'],
+  ]
+  const goalLabels = ['理想信念与家国情怀','人文科学与数字思维','职业道德与工匠精神','国际视野与终身学习',
+    '掌握智能建造基础','技术研发与工艺改造','提供智能建造技术服务','解决复杂工程问题',
+    '复合岗位与跨专业协作','技术创新与就业创业','面向建筑工程一线岗位']
+  const goalsByRequirement = [
+    [1,3],[3,8],[2,5],[5,7],[4,9],[6,8,10],[5,6,7,11],[7,8,9,11],
+  ]
+
+  function build(input) {
+    const {catalogue, outlines, chains = [], segments = [], jobs = [], industryLinks = [], jobLinks = [], industryEnabled = true} = input || {}
+    if (!catalogue?.existing) return {nodes:[],edges:[]}
+    const {existing} = catalogue
+    const nodes = new Map()
+    const edges = new Map()
+    const add = (id, layer, label, detail) => nodes.set(id,{id,layer,label,detail})
+    const connect = (from,to) => {
+      if (nodes.has(from) && nodes.has(to)) edges.set(JSON.stringify([from,to]),{from,to})
+    }
+    const groupByJob = new Map()
+    if (industryEnabled) {
+      for (const {id,name} of chains) add(id,0,name,'来源：专业产业链库')
+      for (const {id,name} of segments) add(id,1,name,'来源：专业产业环节库')
+      for (const {chainId,industryNodeId} of industryLinks) connect(chainId,industryNodeId)
+      const members = new Map()
+      for (const {id,name,groupName,industryNodeId} of jobs) {
+        const group = groupName?.trim() || name
+        const groupId = 'group:'+group
+        groupByJob.set(id,groupId)
+        if (!members.has(groupId)) members.set(groupId,{group,names:[]})
+        members.get(groupId).names.push(name)
+        if (industryNodeId) {
+          add(groupId,2,group,'')
+          connect(industryNodeId,groupId)
+        }
+      }
+      for (const [groupId,{group,names}] of members) {
+        add(groupId,2,group,'专业岗位库（岗位画像）：'+names.join('、'))
+      }
+      for (const {jobId,industryNodeId} of jobLinks) connect(industryNodeId,groupByJob.get(jobId))
+    }
+
+    const goalEntries = [...existing.goals.matchAll(/^目标(\d+)\s*[：:]\s*(.+)$/gm)]
+    for (const [,id,description] of goalEntries) {
+      add('goal:'+id,3,goalLabels[Number(id)-1] || '培养目标 '+id,description)
+    }
+    const requirements = [...existing.requirements.matchAll(/^R(\d+)\s+([^\n]+)\n([\s\S]*?)(?=^R\d+\s|$\s*$)/gm)]
+    const catalogueById = new Map(catalogue.courses.map(course=>[course.id,course]))
+    const outlineById = new Map((outlines || []).map(outline=>[outline.id,outline]))
+    for (const [,id,name,description] of requirements) {
+      add('requirement:'+id,4,'R'+id+' '+name,description.trim())
+      for (const goal of goalsByRequirement[Number(id)-1] || []) connect('goal:'+goal,'requirement:'+id)
+    }
+
+    for (const [id,requirements,objective] of coursesInView) {
+      const course = catalogueById.get(id)
+      if (!course) continue
+      const courseId = 'course:'+id
+      const objectiveId = 'course-goal:'+id
+      add(courseId,5,course.name,[course.type,course.semester,'来源：教务课程库'].filter(Boolean).join(' · '))
+      add(objectiveId,6,objective,'课程目标编制建议，待审核')
+      connect(courseId,objectiveId)
+      for (const requirement of requirements) {
+        connect('requirement:'+requirement,courseId)
+        for (const jobId of course.jobIds || []) {
+          for (const goal of goalsByRequirement[requirement-1]) connect(groupByJob.get(jobId),'goal:'+goal)
+        }
+      }
+      const outline = outlineById.get(id)
+      if (!outline) continue
+      for (const [unitIndex,unit] of outline.topics.entries()) {
+        for (const [sectionIndex,section] of unit.sections.entries()) {
+          for (const [pointIndex,point] of section.points.entries()) {
+            const pointId = 'point:'+id+':'+[unitIndex,sectionIndex,pointIndex].join('.')
+            add(pointId,7,point,[course.name,unit.name,section.name,outline.source].join(' · '))
+            connect(objectiveId,pointId)
+          }
+        }
+      }
+    }
+    return {nodes:[...nodes.values()],edges:[...edges.values()]}
+  }
+
+  root.MajorPanoramaModel = {build}
+})(globalThis)

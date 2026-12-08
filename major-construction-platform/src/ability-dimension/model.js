@@ -177,22 +177,44 @@
       return {path,course:row[levels.length],description:row[levels.length+1]}
     }))
   }
-  // The skill names in column three must exist in the active job archive. The
-  // surrounding decomposition and assessment criteria are instructional proposals.
+  // Each row links an existing job skill to an instructional task and a reviewable outcome.
+  // Course assignments are proposals checked against the programme catalogue before use.
   const construction = [
-    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','按楼层核对构件定位与标高','模型构件的位置、标高与设计图纸一致'],
-    ['数字建模与设计协同','建筑信息建模','参数化建模配置','设置构件尺寸与类型参数','调整参数后模型几何与明细表同步更新'],
-    ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','定位管线与结构构件的碰撞点','问题清单包含构件编号、位置和处置意见'],
-    ['数字建模与设计协同','跨专业图模协同','施工图协同审查','对照专业图纸核查预留洞口'],
-    ['智能施工组织与实施','施工计划编制','施工进度计划编排','识别关键工序与前后置关系','计划中的关键工序与资源安排一致'],
-    ['智能施工组织与实施','装配式施工准备','装配式构件拆分','按运输和吊装条件校核拆分方案'],
-    ['施工现场感知与监测','现场设备接入','传感器安装与联调','核对采集设备地址与点位映射','现场读数可追溯至对应测点'],
-    ['施工现场感知与监测','现场设备接入','现场物联设备接入'],
-    ['施工现场感知与监测','工程测量与数据处理','点云数据处理','剔除噪声并统一坐标基准'],
-    ['施工现场感知与监测','工程测量与数据处理','智能测量数据采集'],
-    ['工程质量与安全管控','质量安全检查','质量安全巡检记录','记录隐患位置、责任人和整改期限','巡检记录可追溯至现场证据与复核结果'],
-    ['工程质量与安全管控','监测结果研判','检测监测数据判读','比对监测曲线与控制阈值'],
+    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','按楼层核对构件定位与标高','模型构件的位置、标高与设计图纸一致','建筑信息模型基础'],
+    ['数字建模与设计协同','参数化构件设计','参数化建模配置','设置构件尺寸与类型参数','调整参数后模型几何与明细表同步更新','建筑信息模型基础'],
+    ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','定位管线与结构构件的碰撞点','问题清单包含构件编号、位置和处置意见','建筑信息模型应用'],
+    ['数字建模与设计协同','跨专业图模协同','施工图协同审查','对照专业图纸核查预留洞口','问题单可定位到楼层、轴线及对应图号','建筑信息模型应用'],
+    ['数字建模与设计协同','模型深化表达','BIM深化设计表达','标注复杂连接节点','节点详图能说明安装顺序与检修空间','钢结构BIM深化设计'],
+    ['装配式建造与生产','构件拆分设计','装配式构件拆分','按运输和吊装条件校核拆分方案','拆分清单与构件详图编号一致','装配式混凝土构件深化设计'],
+    ['装配式建造与生产','标准构件管理','构件族库维护','核对预埋件型号与族参数','构件库包含版本、尺寸和适用范围','装配式深化设计协同与应用'],
+    ['装配式建造与生产','构件生产追溯','构件生产数据整理','将构件编码关联至生产批次','可按构件编码检索生产和验收记录','装配式建筑构件生产与管理'],
+    ['智能施工组织与实施','施工计划编制','施工进度计划编排','识别关键工序与前后置关系','计划中的关键工序与资源安排一致','建筑施工组织'],
+    ['智能施工组织与实施','施工方案编制','施工工艺方案编制','根据场地和结构条件比选作业方法','方案说明适用条件、工序顺序和检查要求','智能建造施工技术'],
+    ['智能施工组织与实施','现场组织协调','施工组织与现场协调','核对交叉作业的时间与场地安排','作业交接表载明责任班组和交付时间','工程项目智慧管理'],
+    ['智能施工组织与实施','工程计量复核','工程量提取与复核','对照计量规则复核模型工程量','数量差异可追溯至构件与计算规则','建筑工程计量与计价'],
+    ['现场感知与智能测量','现场设备接入','传感器安装与联调','核对采集设备地址与点位映射','现场读数可追溯至对应测点','5G与物联网在智慧工地应用'],
+    ['现场感知与智能测量','现场设备接入','现场物联设备接入','检查网关与设备的数据上传状态','接入清单记录设备标识和最后通信时间','5G与物联网在智慧工地应用'],
+    ['现场感知与智能测量','工程测量与定位','智能测量数据采集','核验测站与后视点坐标','测量记录可追溯到测站与基准点','智能测量技术'],
+    ['现场感知与智能测量','实景数据重建','点云数据处理','剔除噪声并统一坐标基准','输出点云与控制点坐标系一致','智能测量技术'],
+    ['现场感知与智能测量','无人机测绘','无人机航线规划','按测区范围布设航线与像控点','航线覆盖测区并标明地面控制点','无人机智能建造应用'],
+    ['现场感知与智能测量','无人机测绘','影像建模成果校核','比对模型检查点与实测坐标','成果报告列出检查点偏差与异常区段','无人机智能建造应用'],
+    ['工程质量与安全管控','质量安全巡检','质量安全巡检记录','记录隐患位置、责任人和整改期限','巡检记录可追溯至现场证据与复核结果','建筑工程质量与安全管理'],
+    ['工程质量与安全管控','结构监测研判','检测监测数据判读','比对监测曲线与控制阈值','研判记录标明异常时间及复核依据','建筑结构智能检测与健康监测'],
+    ['工程质量与安全管控','质量资料管理','工程资料归档','关联验收记录与工程部位','档案包含签认、日期和版本信息','建筑工程质量与安全管理'],
+    ['智能装备与工地运维','机器人作业配置','建筑机器人路径配置','根据工作面划定作业与避障范围','试运行记录标明作业覆盖范围和停机点','建筑机器人操作与维护'],
+    ['智能装备与工地运维','装备现场联调','智能装备现场调试','逐项检查限位、通信和停机反馈','调试记录包含异常处置与复验结果','智能机械与机器人'],
+    ['智能装备与工地运维','智慧工地部署','智慧工地平台配置','建立项目分区与设备台账','平台分区、设备清单和现场布置对应','智慧工地平台部署与管理'],
+    ['智能装备与工地运维','工地运行监控','智慧工地平台操作','比对工地看板与采集端状态','异常记录注明设备、时间与处置状态','智慧工地平台部署与管理'],
   ]
+  const coreDescriptions = [
+    '依据建筑、结构及机电设计资料建立和校核模型，并通过图模比对和专业协调解决交付问题。',
+    '将设计要求转化为可生产、可运输、可安装的构件信息，并跟踪构件的版本与生产批次。',
+    '结合施工条件和资源约束编制计划、组织工序衔接并核实工程量。',
+    '建立现场采集与测量基准，将设备读数、点云及航测影像转换为可核验的工程记录。',
+    '开展现场巡检、监测判读和验收资料核查，形成可追溯的质量安全记录。',
+    '在现场约束下配置、联调智能装备和工地平台，持续跟踪设备与作业状态。',
+  ]
+  const coreNotes = new Map([...new Set(construction.map(row => row[0]))].map((name,i) => [name,coreDescriptions[i]]))
   function context(url, options) {
     const {major, scope, courses, plan} = root.KnowledgeDomainContext.build(url, options)
     const data = root.TalentPlanData
@@ -206,7 +228,32 @@
   function localTree(ctx) {
     const skills = new Set(ctx.skills)
     const rows = construction.filter(row => skills.has(row[2]))
-    return rows.length ? fromSheet([levels, ...rows]) : []
+    if (!rows.length) return []
+    const tree = fromSheet([levels,...rows.map(row => row.slice(0,5))])
+    const courses = new Set(ctx.courses)
+    const records = []
+    for (const [core,point,skill,task,criterion,course] of rows) {
+      records.push({path:[core],description:coreNotes.get(core)},
+        {path:[core,point],course:courses.has(course) ? course : '',description:'结合'+point+'的工作要求，完成'+rows.filter(row => row[0] === core && row[1] === point).map(row => row[2]).join('、')+'。'},
+        {path:[core,point,skill],description:'训练任务：'+task+'。成果要求：'+criterion+'。'})
+    }
+    return applyMetadata(tree,records)
+  }
+  function initialTree(ctx) {
+    if (!ctx.scope || ctx.major.replace(/专业$/, '') !== '智能建造工程') return []
+    const tree = localTree(ctx)
+    const extensions = [
+      ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','对比标高差异明细','按变更图号记录复核结论'],
+      ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','复查碰撞处置结果','关联修订模型与闭合记录'],
+      ['现场感知与智能测量','工程测量与定位','智能测量数据采集','对照控制点复测','登记复测条件与偏差'],
+      ['工程质量与安全管控','质量安全巡检','质量安全巡检记录','复核隐患整改证据','填写销项依据和复查结论'],
+    ]
+    for (const [core,point,skill,review,evidence] of extensions) {
+      const criterion = tree.find(row => row.name === core)?.children.find(row => row.name === point)
+        ?.children.find(row => row.name === skill)?.children[0]?.children[0]
+      if (criterion) criterion.children.push({name:review,children:[node(evidence)]})
+    }
+    return tree
   }
   async function readMaterials(files) {
     const selected = Array.from(files || [])
@@ -274,5 +321,5 @@
       return generated(JSON.parse(output),data.maxDepth)
     } finally {session.destroy()}
   }
-  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, readMaterials, generated, instructions, format, browserAvailable, browserTree}
+  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, initialTree, readMaterials, generated, instructions, format, browserAvailable, browserTree}
 })(globalThis)

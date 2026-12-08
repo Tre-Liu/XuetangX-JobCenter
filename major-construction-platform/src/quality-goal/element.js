@@ -3,21 +3,22 @@
   if (!root.customElements || customElements.get('quality-goal-graph')) return
 
   const model = root.QualityGoalModel
-  const practices = {
-    R1: '在老旧小区改造调研中，听取居民对出行和无障碍设施的意见，并在方案汇报中说明如何回应这些需求。',
-    R2: '在施工巡查记录中标明隐患的位置、依据和整改要求，复查后补齐处理记录。',
-    R3: '检测结果与预期不符时，保留原始读数，如实记录异常并向项目负责人说明情况。',
-    R4: '在构件验收中逐项核对尺寸与允许偏差，记录实测值，跟踪偏差整改直至复验。',
-    R5: '在多专业模型会审中，与结构和设备组确认碰撞位置、修改分工和反馈时间。',
-    R6: '遇到新的测量工具时，查阅技术资料并完成对比试测，记录误差和适用条件。',
-    R7: '发现监测数据异常时，先复核设备和采样条件，再用复测结果检验自己的判断。',
-    R8: '编排现场轮班计划时兼顾休息和劳动强度，在班前交流中主动了解同伴的身体状态。',
-    R9: '在建筑立面评议中，从尺度、材料和色彩说明审美判断，并用草图表达修改意见。',
-  }
   const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch])
   const button = (action, label, attributes = '') => '<button type="button" data-qg="'+action+'" '+attributes+'>'+label+'</button>'
   const tool = (action, label, glyph) => button(action,glyph,'title="'+label+'" aria-label="'+label+'"')
   const sizes = [['lite','精简'],['standard','标准'],['detailed','详细']]
+
+  const pathParts = path => path === null ? [] : String(path).split('.').map(Number)
+  const nodeAt = (goal,path) => pathParts(path).reduce((node,index,depth)=>(depth ? node.children : node.points)[index],goal)
+  const nextPath = (parent,index) => parent===null ? String(index) : parent+'.'+index
+  const address = (i,path) => 'data-goal="'+i+'"'+(path===null ? '' : ' data-point="'+path+'"')
+  const parentPath = path => pathParts(path).slice(0,-1).join('.') || null
+  const focusNode = (i,path) => '.qg-map [data-qg="'+(path===null?'goal':'point')+'"][data-goal="'+i+'"]'+(path===null?'':'[data-point="'+path+'"]')
+  const modes = (label,body) => '<div class="qg-modes" role="group" aria-label="'+label+'">'+body+'</div>'
+  const themeKey = 'quality-goal:theme'
+  function themePreference() {
+    try { return localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light' } catch { return 'light' }
+  }
 
   class QualityGoalGraph extends HTMLElement {
     constructor() {
@@ -25,6 +26,11 @@
       this.rows = []
       this.onClick = this.onClick.bind(this)
       this.onChange = this.onChange.bind(this)
+      this.onKey = event => {
+        if (event.key!=='Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+        if (!this.contains(document.activeElement) && document.activeElement!==document.body) return
+        if (this.offsetWidth && this.dismiss(true)) event.preventDefault()
+      }
       this.onStorage = event => {
         if (this.readOnly && (event.key === null || event.key === this.storageKey || event.key?.startsWith(this.legacyPrefix))) this.load()
       }
@@ -43,13 +49,34 @@
       this.addEventListener('click', this.onClick)
       this.addEventListener('change', this.onChange)
       root.addEventListener('storage', this.onStorage)
+      root.addEventListener('keydown', this.onKey)
+      if (!this.readOnly) {
+        if (root.MajorGraphPresentation) this.stopTheme = root.MajorGraphPresentation.listen((value,systemDark) => {
+          const dark = value === 'dark' || value === 'auto' && systemDark
+          this.dataset.theme = dark ? 'dark' : 'light'
+          const button = this.querySelector('[data-qg=theme]')
+          if (button) {
+            button.textContent = dark ? '☀' : '◐'
+            button.title = dark ? '切换浅色主题' : '切换深色主题'
+            button.setAttribute('aria-label',button.title)
+          }
+        })
+        else this.dataset.theme = themePreference()
+      }
       this.load()
+      this.resizer = new ResizeObserver(()=>{
+        if (this.autoFit && this.querySelector('.qg-map')) this.scale(this.fitAll?'fit':'layout')
+      })
+      this.resizer.observe(this)
     }
     disconnectedCallback() {
+      this.resizer?.disconnect()
       this.closeDialog()
       this.removeEventListener('click', this.onClick)
       this.removeEventListener('change', this.onChange)
       root.removeEventListener('storage', this.onStorage)
+      root.removeEventListener('keydown', this.onKey)
+      this.stopTheme?.()
     }
     load() {
       this.closeDialog()
@@ -60,7 +87,13 @@
       this.goals = this.original
       this.basis = null
       this.history = []
-      this.zoom = null
+      this.zoom = 1
+      this.autoFit = true
+      this.fitAll = false
+      this.layout = 'pillars'
+      this.displayKey = null
+      this.depth = model.maxDepth
+      this.branch = null
       this.edit = false
       this.selection = null
       this.notice = ''
@@ -76,7 +109,8 @@
       this.render()
     }
     sourceGoals() {
-      if (!this.context.ownCatalogue) return []
+      const hasInlinePoints = this.rows.some(row => Array.isArray(row?.points) && row.points.length)
+      if (!this.context.ownCatalogue && !hasInlinePoints) return []
       const used = new Set()
       return this.rows.flatMap(row => {
         const title = row.text?.match(/^素质要求[：:]\s*(.+)$/)?.[1]
@@ -87,13 +121,11 @@
         try { edit = JSON.parse(localStorage.getItem(this.legacyPrefix+row.code) || 'null') } catch {}
         const renamed = typeof edit?.title === 'string' && edit.title.trim()
         const hasPractice = typeof edit?.practice === 'string'
-        const practice = hasPractice ? edit.practice : practices[row.code]
         const preferredName = renamed || title
         const name = used.has(preferredName) ? preferredName+'（'+row.code+'）' : preferredName
         used.add(name)
-        const points = []
-        if (quote) points.push({name:'培养要求',description:quote,source})
-        if (practice) points.push({name:'实践表现建议',description:practice,source:hasPractice?'教师修订':'教学实践建议'})
+        const points = Array.isArray(row.points) && row.points.length ? row.points : root.QualityGoalPractices(row.code)
+        if (hasPractice && edit.practice) points.push({name:'实践表现建议',description:edit.practice,source:'教师修订'})
         return [{name,description:quote,source:renamed?'目标名称经教师修订 · '+source:source,points}]
       })
     }
@@ -112,82 +144,142 @@
     }
     render(focus) {
       const previous = this.querySelector('.qg-scroll')
-      const position = previous ? [previous.scrollLeft,previous.scrollTop] : [0,0]
-      const count = this.goals.reduce((sum,goal)=>sum+goal.points.length,0)
+      const displayKey = [this.layout,this.depth,this.branch?.goal,this.branch?.point].join(':')
+      const position = previous && this.displayKey===displayKey ? [previous.scrollLeft,previous.scrollTop] : [0,0]
+      this.displayKey = displayKey
+      const {count,depth} = model.stats(this.goals)
       const editControls = this.readOnly ? '' : '<div class="qg-author">'+
-        (this.goals.length ? '<div class="qg-modes" role="group" aria-label="图谱模式">'+
-          button('view','查看','aria-pressed="'+!this.edit+'"')+button('edit','编辑','aria-pressed="'+this.edit+'"')+'</div>' : '')+
-        button('import','模板导入')+button('ai','AI 创建','class="qg-primary"')+'</div>'
+        (this.goals.length || this.edit ? modes('图谱模式',
+          button('view','查看','aria-pressed="'+!this.edit+'"')+button('edit','编辑','aria-pressed="'+this.edit+'"')) : '')+
+        button('import','模板导入')+button('ai','AI 创建','class="qg-primary"')+
+        tool('theme',this.dataset.theme==='dark'?'切换浅色主题':'切换深色主题',this.dataset.theme==='dark'?'☀':'◐')+'</div>'
+      const levelControls = this.layout==='levels' && depth ? '<div class="qg-levels" role="group" aria-label="显示层级"><span>显示到</span>'+
+        Array.from({length:depth},(_,i)=>button('level',i+1,'data-depth="'+(i+1)+'" aria-label="显示到第 '+(i+1)+' 级" aria-pressed="'+(Math.min(this.depth,depth)===i+1)+'"')).join('')+'<span>级</span></div>' : ''
+      const views = this.goals.length ? '<div class="qg-viewbar">'+modes('图谱视图',
+        button('pillars','四梁八柱','aria-pressed="'+(this.layout==='pillars')+'"')+
+        button('levels','全部层级','aria-pressed="'+(this.layout==='levels')+'"'))+levelControls+
+        (this.branch ? button('back','返回总览') : '')+'</div>' : ''
+      const editing = this.edit ? '<div class="qg-editbar"><span>编辑中</span>'+button('add-goal','添加素质目标')+
+        button('undo','撤销',this.history.length?'':'disabled')+button('view','完成编辑','class="qg-primary"')+
+        '<small role="status"></small></div>' : ''
       this.innerHTML = '<header class="qg-head"><div class="qg-heading"><h2>素质目标图谱</h2><p>'+this.goals.length+
-        ' 个素质目标 · '+count+' 个素质点</p></div>'+editControls+'</header>'+
-        (this.edit ? '<div class="qg-editbar"><span>编辑中</span>'+button('add-goal','添加素质目标')+
-          button('undo','撤销',this.history.length?'':'disabled')+button('view','完成编辑','class="qg-primary"')+'<small role="status"></small></div>' : '')+
-        (this.goals.length ? '<div class="qg-work"><section class="qg-scroll" tabindex="0" aria-label="素质目标图谱画布"><div class="qg-paper">'+this.pillars()+
-        '</div></section><div class="qg-legend"><span>素质目标</span><span>素质点</span></div><div class="qg-zoom" role="group" aria-label="图谱缩放">'+
-        tool('minus','缩小图谱','−')+'<output></output>'+tool('plus','放大图谱','＋')+tool('fit','适应画布','⛶')+'</div>'+
-        this.detail()+'</div>' : '<div class="qg-empty"><p>'+escape(this.notice || '暂无素质目标图谱')+'</p>'+
-          (this.readOnly ? '' : button('add-goal','手动创建'))+'</div>')
+        ' 个素质目标 · '+count+' 个素质点</p></div>'+editControls+'</header>'+views+editing+
+        (this.notice?'<p class="qg-notice" role="status">'+escape(this.notice)+'</p>':'')+
+        (this.goals.length ? '<div class="qg-work"><section class="qg-scroll" tabindex="0" aria-label="素质目标图谱画布"><div class="qg-paper">'+
+          (this.branch?this.branchMap():this.pillars())+'</div></section><div class="qg-zoom" role="group" aria-label="图谱缩放">'+
+          tool('minus','缩小图谱','−')+'<output></output>'+tool('plus','放大图谱','＋')+tool('fit','适应画布','⛶')+'</div>'+this.detail()+'</div>'
+          : '<div class="qg-empty"><p>暂无素质目标图谱</p>'+(this.readOnly?'':button('add-goal','手动创建'))+'</div>')
       if (this.goals.length) {
-        if (this.zoom===null && this.querySelector('.qg-scroll').clientWidth>=1020) this.scale('fit')
-        else {
-          this.zoom ??= 1
-          this.applyZoom()
-        }
+        if (this.autoFit) this.scale(this.fitAll?'fit':'layout')
+        else this.applyZoom()
         this.bindPan()
         this.querySelector('.qg-scroll').scrollTo(...position)
+        root.MajorGraphPresentation?.enter(this,this.querySelector('.qg-map'),this.context.scope,this.layout)
       }
       if (focus) this.querySelector(focus)?.focus({preventScroll:true})
     }
+    pointButton(point,i,path,extra = '',count = 0) {
+      const selected = this.selection?.goal===i && this.selection.point===path
+      const badge = count ? '<small class="qg-count" aria-label="'+count+' 个下级素质点">+'+count+'</small>' : ''
+      return button('point','<span>'+escape(point.name)+'</span>'+badge,'class="qg-plaque '+extra+'" '+address(i,path)+
+        ' title="'+escape(point.name)+'" aria-pressed="'+selected+'"')
+    }
     pillars() {
-      return '<div class="qg-map"><div class="qg-roof"><small>素质培养总目标</small><strong>立德树人</strong><span>'+
-        escape(this.context.major)+'</span></div><div class="qg-beam" aria-hidden="true"></div><div class="qg-pillars">'+
-        this.goals.map((goal,i)=>{
-          const group = 'data-goal="'+i+'"'
-          const pressed = point => ' aria-pressed="'+Boolean(this.selection?.goal===i && this.selection.point===point)+'"'
-          return '<section class="qg-pillar" aria-label="'+escape(goal.name)+'">'+
-            button('goal',escape(goal.name),'class="qg-cap" '+group+pressed(null)+' title="'+escape(goal.name)+'"')+
-            '<div class="qg-shaft">'+goal.points.map((point,j)=>button('point',escape(point.name),'class="qg-plaque" '+
-              group+' data-point="'+j+'"'+pressed(j)+' title="'+escape(point.name)+'"')).join('')+
-            (this.edit ? button('add-point','＋ 添加素质点','class="qg-add-point" '+group) : '')+
-            '</div><div class="qg-base" aria-hidden="true"></div></section>'
-        }).join('')+'</div><div class="qg-foundation">以社会主义核心价值观为引领</div></div>'
+      const all = this.layout==='levels' && this.depth>1
+      const plaque = (point,i,path,depth) => {
+        const children = point.children || []
+        const visible = all && depth<this.depth && children.length
+        const count = !visible && children.length ? model.stats([{points:children}]).count : 0
+        return '<li>'+this.pointButton(point,i,path,depth===1?'':'qg-nested',count)+
+          (visible ? '<ul>'+children.map((child,index)=>plaque(child,i,nextPath(path,index),depth+1)).join('')+'</ul>' : '')+'</li>'
+      }
+      return '<div class="qg-map qg-architecture'+(all?' qg-expanded':'')+'"><div class="qg-finial" aria-hidden="true">★</div>'+
+        button('hub','<strong>立德树人</strong><span>'+escape(this.getAttribute('major-name') || this.context.major)+' · 素质目标体系</span>','class="qg-roof" aria-label="查看素质培养总目标"')+
+        '<div class="qg-beam" aria-hidden="true"></div><div class="qg-pillars">'+this.goals.map((goal,i)=>
+          '<section class="qg-pillar" aria-label="'+escape(goal.name)+'">'+button('goal',escape(goal.name),'class="qg-cap" '+address(i,null)+
+          ' title="'+escape(goal.name)+'" aria-pressed="'+Boolean(this.selection?.goal===i && this.selection.point===null)+'"')+
+          '<div class="qg-shaft"><ul class="qg-cards">'+goal.points.map((point,j)=>plaque(point,i,String(j),1)).join('')+'</ul>'+
+          (this.edit?button('add-point','＋ 添加素质点','class="qg-add-point" '+address(i,null)):'')+
+          '</div><div class="qg-base" aria-hidden="true"></div></section>').join('')+
+        '</div><div class="qg-foundation">以社会主义核心价值观为引领</div></div>'
+    }
+    branchMap() {
+      const {goal:i,point:path} = this.branch
+      const goal = this.goals[i], rootNode = nodeAt(goal,path)
+      const branch = (point,key) => '<li>'+this.pointButton(point,i,key,'qg-branch-node')+
+        (point.children?.length ? '<ul>'+point.children.map((child,index)=>branch(child,nextPath(key,index))).join('')+'</ul>' : '')+'</li>'
+      return '<div class="qg-map qg-branch"><header><p>'+escape(goal.name)+'</p><h3>'+escape(rootNode.name)+'</h3>'+
+        '<p>'+escape(rootNode.description)+'</p></header><ul class="qg-tree">'+branch(rootNode,path)+'</ul></div>'
     }
     detail() {
       if (!this.selection) return ''
-      const {goal:i,point:j} = this.selection
-      const goal = this.goals[i]
-      const item = j===null ? goal : goal.points[j]
+      const {goal:i,point:path} = this.selection
+      const hub = i===null, goal = this.goals[i]
+      const item = hub ? {name:'立德树人',description:'以社会主义核心价值观为引领',points:this.goals} : nodeAt(goal,path)
+      const parts = pathParts(path), children = item.points || item.children || []
+      const label = hub?'素质培养总目标':parts.length?'第 '+parts.length+' 级素质点':'素质目标'
+      const crumbs = parts.length ? '<nav class="qg-crumbs" aria-label="上级路径">'+button('inspect',escape(goal.name),address(i,null))+
+        parts.slice(0,-1).map((_,idx)=>{
+          const key = parts.slice(0,idx+1).join('.')
+          return '<span>›</span>'+button('inspect',escape(nodeAt(goal,key).name),address(i,key))
+        }).join('')+'</nav>' : ''
+      let reveal = ''
+      if (parts.length && children.length) {
+        if (this.layout==='levels' && this.depth<=parts.length) {
+          reveal=button('reveal-level','展开至第 '+(parts.length+1)+' 级',address(i,path))
+        } else if (this.layout==='pillars' && !this.branch) {
+          reveal=button('reveal-branch','展开分支',address(i,path))
+        }
+      }
       return '<aside class="qg-detail" aria-label="素质目标详情"><div class="qg-detail-bar"><strong>'+
-        (j===null?'素质目标':'素质点')+'</strong>'+tool('close','关闭目标详情','×')+'</div><div class="qg-detail-body">'+
-        '<h3>'+escape(item.name)+'</h3>'+
-        (j===null ? '' : button('goal',escape(goal.name),'data-goal="'+i+'" class="qg-parent"'))+
-        '<p>'+escape(item.description || '暂无描述')+'</p>'+
-        (item.source ? '<p class="qg-source">来源 · '+escape(item.source)+'</p>' : '')+
-        (j===null && goal.points.length ? '<div class="qg-detail-points"><h4>包含素质点</h4>'+goal.points.map((point,index)=>
-          button('point',escape(point.name),'data-goal="'+i+'" data-point="'+index+'"')).join('')+'</div>' : '')+
-        '</div></aside>'
+        label+'</strong>'+tool('close','关闭目标详情','×')+'</div><div class="qg-detail-body">'+crumbs+
+        '<h3>'+escape(item.name)+'</h3><p>'+escape(item.description || '暂无描述')+'</p>'+
+        (item.source?'<p class="qg-source">来源 · '+escape(item.source)+'</p>':'')+
+        (children.length ? '<div class="qg-detail-points"><h4>'+(hub?'素质目标':'直属素质点')+' · '+children.length+'</h4>'+
+          children.map((child,index)=>button('inspect',escape(child.name),hub?address(index,null):address(i,nextPath(path,index)))).join('')+'</div>' : '')+
+        '</div>'+((reveal || (!this.readOnly && !hub))?'<footer>'+reveal+
+           (!this.readOnly && !hub?button('edit-node','编辑'+(path===null?'目标':'素质点'),address(i,path)):'')+'</footer>':'')+'</aside>'
     }
     applyZoom() {
       this.querySelector('.qg-map').style.zoom = this.zoom
       this.querySelector('.qg-zoom output').textContent = Math.round(this.zoom*100)+'%'
-      this.querySelector('[data-qg=minus]').disabled = this.zoom <= .45
-      this.querySelector('[data-qg=plus]').disabled = this.zoom >= 1.6
+      this.querySelector('[data-qg=minus]').disabled = this.zoom <= .1
+      this.querySelector('[data-qg=plus]').disabled = this.zoom >= 2.5
     }
-    scale(action) {
-      const area = this.querySelector('.qg-scroll')
-      const map = this.querySelector('.qg-map')
-      if (action === 'fit') {
-        this.zoom = Math.max(.45,Math.min(1,(area.clientWidth-36)/map.offsetWidth,(area.clientHeight-36)/map.offsetHeight))
+    scale(action,anchor) {
+      const area = this.querySelector('.qg-scroll'), map = this.querySelector('.qg-map')
+      const prior = this.zoom, left = area.scrollLeft, top = area.scrollTop
+      const fitting = action==='fit' || action==='layout'
+      if (fitting) {
+        const width = (area.clientWidth-52)/map.offsetWidth, height = (area.clientHeight-64)/map.offsetHeight
+        this.fitAll = action==='fit'
+        const detailed = this.layout==='levels' && this.depth>1
+        this.zoom = this.fitAll ? Math.max(.1,Math.min(1,width,height)) :
+          Math.max(.68,Math.min(1,width,detailed ? 1 : height))
+        this.autoFit = true
       } else {
-        this.zoom = Math.max(.45,Math.min(1.6,Math.round(this.zoom*100+(action==='plus'?10:-10))/100))
+        this.zoom = Math.max(.1,Math.min(2.5,prior*(action==='plus'?1.2:1/1.2)))
+        this.autoFit = false
       }
       this.applyZoom()
-      if (action === 'fit') area.scrollTo(0,0)
+      if (fitting) area.scrollTo(0,0)
+      else {
+        const [x,y] = anchor || [area.clientWidth/2,area.clientHeight/2]
+        area.scrollTo((left+x)*this.zoom/prior-x,(top+y)*this.zoom/prior-y)
+      }
     }
     bindPan() {
       const area = this.querySelector('.qg-scroll')
       let drag
+      area.addEventListener('wheel',event=>{
+        if (this.layout==='levels' && this.depth>1 && !event.ctrlKey && !event.metaKey) return
+        if (this.hasAttribute('embed-scroll') && !event.ctrlKey && !event.metaKey) return
+        event.preventDefault()
+        const rect = area.getBoundingClientRect()
+        this.scale(event.deltaY<0?'plus':'minus',[(event.clientX-rect.left)*area.clientWidth/rect.width,(event.clientY-rect.top)*area.clientHeight/rect.height])
+      },{passive:false})
       area.onpointerdown = event => {
+        this.wasDrag=false
         if (event.button !== 0 || event.pointerType !== 'mouse' || event.target.closest('button')) return
         drag = {x:event.clientX,y:event.clientY,left:area.scrollLeft,top:area.scrollTop,scale:area.getBoundingClientRect().width/area.offsetWidth}
         area.setPointerCapture(event.pointerId)
@@ -195,16 +287,56 @@
         event.preventDefault()
       }
       area.onpointermove = event => {
-        if (drag) area.scrollTo(drag.left+(drag.x-event.clientX)/drag.scale,drag.top+(drag.y-event.clientY)/drag.scale)
+        if (!drag) return
+        if (Math.hypot(event.clientX-drag.x,event.clientY-drag.y)>4) this.wasDrag=true
+        if (this.wasDrag) area.scrollTo(drag.left+(drag.x-event.clientX)/drag.scale,drag.top+(drag.y-event.clientY)/drag.scale)
       }
       area.onlostpointercapture = () => { drag = null; area.classList.remove('qg-panning') }
-      area.onkeydown = event => {
-        if (event.key === 'Escape') this.querySelector('[data-qg=close]')?.click()
+    }
+    inspectNode(goalIndex, pointPath = null) {
+      if (!this.goals.length) return false
+      if (goalIndex === null) {
+        this.branch = null
+        this.selection = {goal:null,point:null}
+        this.render('.qg-detail [data-qg=close]')
+        return true
       }
-      const detail = this.querySelector('.qg-detail')
-      if (detail) detail.onkeydown = event => {
-        if (event.key === 'Escape') detail.querySelector('[data-qg=close]').click()
+      const i = Number(goalIndex)
+      if (!Number.isInteger(i) || !this.goals[i]) return false
+      const path = pointPath === null || pointPath === undefined || pointPath === '' ? null : String(pointPath)
+      if (path !== null && !nodeAt(this.goals[i], path)) return false
+      if (path === null) {
+        this.branch = null
+      } else if (this.layout === 'levels') {
+        this.depth = Math.max(this.depth, pathParts(path).length)
+      } else {
+        const top = path.split('.')[0]
+        const topNode = nodeAt(this.goals[i], top)
+        this.branch = pathParts(path).length > 1 || topNode?.children?.length ? {goal:i,point:top} : null
       }
+      this.autoFit = true
+      this.fitAll = false
+      this.selection = {goal:i,point:path}
+      this.render('.qg-detail [data-qg=close]')
+      return true
+    }
+    dismiss(exitEdit = false) {
+      if (this.selection) {
+        const {goal,point} = this.selection
+        this.selection=null
+        this.render(goal===null?'.qg-roof':focusNode(goal,point))
+        if (!this.contains(document.activeElement)) this.querySelector('.qg-scroll')?.focus({preventScroll:true})
+      } else if (this.branch) {
+        const {goal,point}=this.branch
+        this.branch=null
+        this.autoFit=true
+        this.fitAll=false
+        this.render(focusNode(goal,point))
+      } else if (this.edit && exitEdit) {
+        this.edit=false
+        this.render('.qg-author [data-qg=view]')
+      } else return false
+      return true
     }
     dialog(title, body, controls) {
       this.closeDialog()
@@ -230,48 +362,61 @@
       const status = this.querySelector('.qg-dialog [role="alert"], .qg-editbar [role="status"]')
       if (status) status.textContent = text
     }
-    openEditor(i = null, j = null, add = false) {
-      const point = j !== null
-      const goal = this.goals[i]
-      const item = add ? null : point ? goal.points[j] : goal
-      const label = point ? '素质点' : '素质目标'
+    openEditor(i = null,path = null,add = false) {
+      const goal = this.goals[i], point = path!==null
+      const item = add?null:nodeAt(goal,path)
+      const level = pathParts(path).length
+      const label = point?'第 '+level+' 级素质点':'素质目标'
+      const upstream = point?nodeAt(goal,parentPath(path)):null
       const dialog = this.dialog((add?'添加':'编辑')+label,
-        (point ? '<p>所属素质目标 · '+escape(goal.name)+'</p>' : '')+
+        (upstream?'<p>上级 · '+escape(upstream.name)+'</p>':'')+
         '<label>名称<input name="name" maxlength="120" required value="'+escape(item?.name)+'"></label>'+
-        '<label>描述<textarea name="description" maxlength="3000" rows="5">'+escape(item?.description)+'</textarea></label>'+
-        '<label>来源<input name="source" maxlength="300" value="'+escape(item?.source)+'" placeholder="例如，人才培养方案对应指标"></label>',
-        (add?'':button('delete','删除','class="qg-danger"'))+button('cancel','取消')+button('save','保存','class="qg-primary"'))
-      this.draft = {i,j,add}
+        '<label>描述<textarea name="description" maxlength="3000" rows="4">'+escape(item?.description)+'</textarea></label>'+
+        '<label>来源<input name="source" maxlength="300" value="'+escape(item?.source??'教师编制')+'"></label>',
+        (add?'':button('delete','删除','class="qg-danger"'))+
+        (!add && level<model.maxDepth ? button('save-add','保存并添加下级') : '')+
+        button('cancel','取消')+button('save','保存','class="qg-primary"'))
+      this.draft = {i,path,add}
       dialog.querySelector('[name=name]').focus()
       dialog.querySelector('[name=name]').onkeydown = event => {
         if (event.key === 'Enter') dialog.querySelector('[data-qg=save]').click()
       }
     }
-    saveEdit(remove = false) {
-      const {i,j,add} = this.draft
-      const goals = structuredClone(this.goals)
-      const items = j===null ? goals : goals[i].points
-      const index = j ?? i
+    saveEdit(remove = false,addChild = false) {
+      const {i,path,add} = this.draft, goals = structuredClone(this.goals)
+      const parent = path===null?null:nodeAt(goals[i],parentPath(path))
+      const items = !parent?goals:parent.points || (parent.children ||= [])
+      const index = path===null ? i : pathParts(path).at(-1)
+      const prior = items[index]
       if (remove) items.splice(index,1)
       else {
         const read = name => this.querySelector('.qg-dialog [name="'+name+'"]').value.trim()
-        const item = {name:read('name'),description:read('description'),source:read('source')}
-        const prior = items[index]
-        if (prior && item.source === prior.source && item.source.includes('人才培养方案') &&
-            (item.name !== prior.name || item.description !== prior.description) && !item.source.startsWith('教师修订')) {
-          item.source = '教师修订 · 原依据 '+item.source
-        }
-        if (j===null) item.points = add ? [] : prior.points
+        const item = {...prior,name:read('name'),description:read('description'),source:read('source')}
+        if (prior && item.source===prior.source && item.source && !item.source.startsWith('教师') &&
+            (item.name!==prior.name || item.description!==prior.description)) item.source='教师修订 · 原依据 '+item.source
+        if (path===null && add) item.points=[]
         if (add) items.push(item)
-        else items[index] = item
+        else items[index]=item
       }
-      this.persist(goals)
+      if (remove || add || JSON.stringify(goals)!==JSON.stringify(this.goals)) this.persist(goals)
       const goalIndex = i ?? goals.length-1
+      if (remove) this.branch=null
+      else if (path!==null && pathParts(path).length>1) {
+        this.depth=Math.max(this.depth,pathParts(path).length)
+        if (this.layout==='pillars') this.branch={goal:i,point:path.split('.')[0]}
+      }
       this.closeDialog()
       this.edit = true
       this.selection = null
-      this.render(remove ? '.qg-editbar [data-qg=add-goal]' : j===null ?
-        '.qg-cap[data-goal="'+goalIndex+'"]' : '.qg-plaque[data-goal="'+i+'"][data-point="'+j+'"]')
+      this.render(remove?'.qg-editbar [data-qg=undo]':focusNode(goalIndex,path))
+      if (addChild) this.addPoint(goalIndex,path)
+    }
+    addPoint(i,parent) {
+      if (pathParts(parent).length>=model.maxDepth) return
+      const node = nodeAt(this.goals[i],parent)
+      const children = node.points || node.children || []
+      if (children.length>=30) throw new Error('每个节点最多支持 30 个直属素质点。')
+      this.openEditor(i,nextPath(parent,children.length),true)
     }
     openAuthor(kind) {
       const ai = kind === 'ai', local = location.protocol === 'file:'
@@ -287,7 +432,7 @@
           '<label>编制规模<select name="scale">'+sizes.map(([value,label])=>'<option value="'+value+'" '+(value==='standard'?'selected':'')+'>'+label+'</option>').join('')+
           '</select></label><label>编制重点<textarea name="focus" maxlength="3000" rows="3"></textarea></label>')
       } else {
-        body = '<p>请在“素质目标”和“素质点”工作表分别填写目标及其下属内容。</p><div class="qg-tools">'+
+        body = '<p>在“素质目标”和“素质点”表中填写名称、描述和来源。填写“上级素质点”可导入最多六级的层次结构。</p><div class="qg-tools">'+
           button('template','下载 Excel 模板')+(this.goals.length?button('export','导出当前图谱'):'')+
           '</div><label>选择素质图谱文件<input type="file" name="workbook" accept=".xlsx,.xls"></label>'
       }
@@ -309,10 +454,11 @@
     preview(goals) {
       this.draft.goals = goals
       this.querySelectorAll('[name=sources], [name=materials], [name=scale], [name=focus]').forEach(field=>field.disabled=true)
-      const count = goals.reduce((sum,goal)=>sum+goal.points.length,0)
-      this.querySelector('.qg-preview').innerHTML = '<b>'+goals.length+' 个素质目标 · '+count+' 个素质点</b>'+
-        goals.map(goal=>'<details><summary>'+escape(goal.name)+'</summary><p>'+escape(goal.description)+'</p><ul>'+
-          goal.points.map(point=>'<li>'+escape(point.name)+(point.description?' · '+escape(point.description):'')+'</li>').join('')+'</ul></details>').join('')
+      const {count,depth} = model.stats(goals)
+      const points = items => '<ul>'+items.map(point=>'<li><b>'+escape(point.name)+'</b>'+
+        (point.description?' · '+escape(point.description):'')+(point.children?points(point.children):'')+'</li>').join('')+'</ul>'
+      this.querySelector('.qg-preview').innerHTML = '<b>'+goals.length+' 个素质目标 · '+count+' 个素质点 · '+depth+' 级</b>'+
+        goals.map(goal=>'<details><summary>'+escape(goal.name)+'</summary><p>'+escape(goal.description)+'</p>'+points(goal.points)+'</details>').join('')
       this.querySelector('.qg-dialog footer div').innerHTML = button('cancel','取消')+
         (this.goals.length ? button('replace','替换当前图谱','class="qg-danger"')+
           button('merge',this.draft.kind==='ai'?'仅添加新目标和素质点':'合并到当前图谱','class="qg-primary"') :
@@ -373,43 +519,90 @@
     }
     onClick(event) {
       const target = event.target.closest('button[data-qg]')
-      if (!target || !this.contains(target)) return
-      const action = target.dataset.qg
-      const i = Number(target.dataset.goal), j = action==='point'?Number(target.dataset.point):null
-      if (action==='goal' || action==='point') {
-        if (this.edit) return this.openEditor(i,j)
-        this.selection = {goal:i,point:j}
+      if (!target) {
+        if (event.target.closest('.qg-scroll') && !this.wasDrag) this.dismiss()
+        return
+      }
+      if (!this.contains(target)) return
+      const action = target.dataset.qg, i = Number(target.dataset.goal)
+      const path = target.dataset.point ?? null
+      if (action==='pillars' || action==='levels' || action==='level' || action==='back') {
+        const previousBranch = this.branch
+        if (action==='level') this.depth=Number(target.dataset.depth)
+        if (action==='pillars' || action==='levels') this.layout=action
+        this.branch=null
+        this.selection=null
+        this.autoFit=true
+        this.fitAll=false
+        this.render(action==='back' && previousBranch?focusNode(previousBranch.goal,previousBranch.point):'.qg-viewbar [aria-pressed=true]')
+        return
+      }
+      if (action==='reveal-level') {
+        this.depth=pathParts(path).length+1
         this.render('.qg-detail [data-qg=close]')
         return
       }
-      if (action==='close') {
-        const {goal,point} = this.selection
-        this.selection = null
-        this.render(point===null?'.qg-cap[data-goal="'+goal+'"]':'.qg-plaque[data-goal="'+goal+'"][data-point="'+point+'"]')
+      if (['goal','point','inspect','hub','reveal-branch'].includes(action)) {
+        if (this.edit && action!=='hub') return this.openEditor(i,path)
+        if (action==='reveal-branch' || (action==='point' && !this.branch && this.layout==='pillars' && nodeAt(this.goals[i],path).children?.length)) {
+          this.branch={goal:i,point:path.split('.')[0]}
+          this.selection=null
+          this.autoFit=true
+          this.fitAll=false
+          this.render(focusNode(i,path))
+          return
+        }
+        const goal=action==='hub'?null:i
+        if (this.selection?.goal===goal && this.selection.point===path) return this.dismiss()
+        if (action==='inspect') {
+          if (this.layout==='levels') this.depth=Math.max(this.depth,pathParts(path).length)
+          else if (path===null) this.branch=null
+          else {
+            const top=path.split('.')[0]
+            this.branch=nodeAt(this.goals[i],top).children?.length?{goal:i,point:top}:null
+          }
+        }
+        this.selection={goal,point:path}
+        this.render('.qg-detail [data-qg=close]')
         return
       }
+      if (action==='close') return this.dismiss()
       if (['plus','minus','fit'].includes(action)) return this.scale(action)
       if (this.readOnly) return
       try {
         switch (action) {
+          case 'theme':
+            if (root.MajorGraphPresentation) return root.MajorGraphPresentation.set(
+              this.dataset.theme==='dark'?'light':'dark',this,target)
+            this.dataset.theme=this.dataset.theme==='dark'?'light':'dark'
+            try { localStorage.setItem(themeKey,this.dataset.theme) } catch {}
+            return this.render('[data-qg=theme]')
+          case 'edit-node':
+            this.edit=true
+            this.selection=null
+            this.render()
+            return this.openEditor(i,path)
           case 'edit': case 'view':
-            this.edit = action==='edit'; this.selection = null; this.render('.qg-modes [aria-pressed=true]')
-            return
+            this.edit=action==='edit'
+            this.selection=null
+            return this.render('.qg-author .qg-modes [aria-pressed=true]')
           case 'add-goal': return this.openEditor(null,null,true)
-          case 'add-point': return this.openEditor(i,this.goals[i].points.length,true)
+          case 'add-point': return this.addPoint(i,path)
           case 'save': return this.saveEdit()
+          case 'save-add': return this.saveEdit(false,true)
           case 'delete': {
-            const draft = this.draft
-            const label = draft.j===null?'素质目标及其下属素质点':'素质点'
-            this.dialog('删除'+label,'<p>确认删除当前'+label+'？</p>',button('cancel','取消')+button('confirm-delete','确认删除','class="qg-danger"'))
-            this.draft = draft
+            const draft=this.draft, item=nodeAt(this.goals[draft.i],draft.path)
+            const count=model.stats([{points:item.points || item.children || []}]).count
+            this.dialog('删除'+(draft.path===null?'素质目标':'素质点'),'<p>确认删除“'+escape(item.name)+'”'+(count?'及其下属的 '+count+' 个素质点':'')+'？</p>',
+              button('cancel','取消')+button('confirm-delete','确认删除','class="qg-danger"'))
+            this.draft=draft
             return
           }
           case 'confirm-delete': return this.saveEdit(true)
           case 'undo': {
             const previous = this.history.at(-1)
             if (!previous) return
-            this.persist(previous.goals,previous.basis,false); this.history.pop(); this.selection = null
+            this.persist(previous.goals,previous.basis,false); this.history.pop(); this.selection = null; this.branch = null
             return this.render(this.history.length?'.qg-editbar [data-qg=undo]':'.qg-editbar [data-qg=add-goal]')
           }
           case 'cancel': return this.closeDialog()
@@ -437,6 +630,8 @@
               {...basis,updatedAt:new Date().toISOString(),...(merge && this.basis?{previous:this.basis.source}:{})})
             this.closeDialog()
             this.selection = null
+            this.branch = null
+            this.autoFit = true
             this.render()
           }
         }

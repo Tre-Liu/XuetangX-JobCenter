@@ -1,5 +1,6 @@
 import { handleAbilityDimensionRequest } from './ability-dimension.js'
 import { handleKnowledgeDomainRequest } from './knowledge-domain.js'
+import { handleProfessionalProblemRequest } from './professional-problem.js'
 import { handleQualityGoalRequest } from './quality-goal.js'
 import {
   RESEARCH_SUMMARY_JSON_SCHEMA,
@@ -94,6 +95,7 @@ export const createResearchSummaryWorker = ({ fetchImpl = globalThis.fetch } = {
     async fetch(request, env) {
       const url = new URL(request.url)
       if (url.pathname === '/api/ability-dimension') return handleAbilityDimensionRequest(request, env, fetchImpl)
+      if (url.pathname === '/api/professional-problem') return handleProfessionalProblemRequest(request, env, fetchImpl)
       if (url.pathname === '/api/quality-goal') return handleQualityGoalRequest(request, env, fetchImpl)
       if (url.pathname === '/api/knowledge-domain') return handleKnowledgeDomainRequest(request, env, fetchImpl)
       if (url.pathname !== API_PATH) return fetchAsset(request, env)

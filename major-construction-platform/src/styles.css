@@ -2,7 +2,11 @@
 @import './styles/10-shell.css';
 @import './knowledge-domain/workspace.css';
 @import './ability-dimension/workspace.css';
+@import "./app/graph-presentation.css";
+@import './major-panorama/workspace.css';
+@import './major-panorama/relations.css';
 @import './quality-goal/workspace.css';
+@import './professional-problem/workspace.css';
 @import './styles/20-talent.css';
 @import './styles/25-student-career-plan.css';
 @import './styles/30-job-research.css';
@@ -13,6 +17,11 @@
 @import './styles/70-course-engine.css';
 @import './styles/80-report.css';
 @import './styles/90-decision.css';
+@import './decision-center/attainment.css';
+@import './decision-center/reports.css';
+@import './decision-center/analysis-visual.css';
+@import './decision-center/runtime-visual.css';
+@import './decision-center/overview-visual.css';
 @import './styles/95-cms-admin.css';
 @import './styles/cms-major-association.css';
 @import './industry-domain/business.css';
@@ -23,6 +32,8 @@
 @import './results-home/home.css';
 @import './results-home/industry-model.css';
 @import './results-home/dialog-theme.css';
+@import './results-home/future-center.css';
+@import './results-home/future-center-spatial.css';
 
 .job-matching-panel { margin: 18px 0; padding: 20px; border: 1px solid #dce7f5; border-radius: 6px; background: #f8fbff; text-align: left; }
 .job-matching-panel p { color: #728095; font-size: 14px; line-height: 1.7; margin: 10px 0; }

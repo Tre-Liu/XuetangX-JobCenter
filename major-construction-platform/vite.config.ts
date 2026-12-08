@@ -21,7 +21,7 @@ const staticDataAssets = [
 export default defineConfig({
   plugins: [
     knowledgeDomainDev(),
-    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(tag) } } }),
+    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'decision-attainment', 'decision-reports', 'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph', 'major-panorama', 'future-learning-center'].includes(tag) } } }),
     {
       name: 'copy-static-data-assets',
       apply: 'build',
@@ -30,6 +30,7 @@ export default defineConfig({
         const bridgeOutput = fileURLToPath(new URL('./dist/client/src/app/', import.meta.url))
         await mkdir(bridgeOutput, { recursive: true })
         await copyFile(fileURLToPath(new URL('./src/app/industry-cms-bridge.js', import.meta.url)), `${bridgeOutput}industry-cms-bridge.js`)
+        await copyFile(fileURLToPath(new URL('./src/app/graph-presentation.js', import.meta.url)), `${bridgeOutput}graph-presentation.js`)
         await copyFile(fileURLToPath(new URL('./industry-research-admin.html', import.meta.url)), fileURLToPath(new URL('./dist/client/industry-research-admin.html', import.meta.url)))
         const sourceDirectory = fileURLToPath(new URL('./src/data/', import.meta.url))
         const outputDirectory = fileURLToPath(new URL('./dist/client/src/data/', import.meta.url))
@@ -45,11 +46,18 @@ export default defineConfig({
         await copyFile(fileURLToPath(new URL('./src/utils/portrait-competency-map-export.js', import.meta.url)), `${matchingUtilsOutput}portrait-competency-map-export.js`)
         await copyFile(fileURLToPath(new URL('./industry-major-chain-data.js', import.meta.url)), fileURLToPath(new URL('./dist/client/industry-major-chain-data.js', import.meta.url)))
         await cp(fileURLToPath(new URL('./src/employment/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/employment/', import.meta.url)), { recursive: true })
+        const decisionCenterOutput = fileURLToPath(new URL('./dist/client/src/decision-center/', import.meta.url))
+        await mkdir(decisionCenterOutput, { recursive: true })
+        await Promise.all(['attainment.js', 'report-model.js', 'report-views.js', 'report-overview.js', 'report-runtime.js', 'reports.js'].map(filename =>
+          copyFile(fileURLToPath(new URL('./src/decision-center/' + filename, import.meta.url)), decisionCenterOutput + filename)
+        ))
         await cp(fileURLToPath(new URL('./src/graduate-analysis/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/graduate-analysis/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/results-home/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/results-home/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/knowledge-domain/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/knowledge-domain/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/ability-dimension/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/ability-dimension/', import.meta.url)), { recursive: true })
         await cp(fileURLToPath(new URL('./src/quality-goal/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/quality-goal/', import.meta.url)), { recursive: true })
+        await cp(fileURLToPath(new URL('./src/professional-problem/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/professional-problem/', import.meta.url)), { recursive: true })
+        await cp(fileURLToPath(new URL('./src/major-panorama/', import.meta.url)), fileURLToPath(new URL('./dist/client/src/major-panorama/', import.meta.url)), { recursive: true })
         const talentSource = fileURLToPath(new URL('./src/talent-plan/', import.meta.url))
         const talentOutput = fileURLToPath(new URL('./dist/client/src/talent-plan/', import.meta.url))
         const talentVendorOutput = fileURLToPath(new URL('./dist/client/vendor/talent-plan/', import.meta.url))

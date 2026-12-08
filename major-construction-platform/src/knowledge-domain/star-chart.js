@@ -5,9 +5,14 @@
   const turn = Math.PI * 2
   const levels = [9.8, 4.6, 3.1, 2.1]
   const arcSegments = 48
+  const DARK_REGION_COLORS = ['#5B8DFF','#45CAE4','#876CFF','#C084FC','#9BE2C0','#B6DC84','#FFD676','#FF9E6D']
+  const LIGHT_REGION_COLORS = ['#355DCB','#9556BA','#5537AE','#1696A9','#236841','#687F2E','#986B12','#BA592F']
+  const regionTint = (index, dark) => (dark ? DARK_REGION_COLORS : LIGHT_REGION_COLORS)[index % 8]
   const limit = (n, min, max) => Math.max(min, Math.min(max, n))
   const overlaps = (p, q) => p.x < q.x+q.w+3 && p.x+p.w+3 > q.x && p.y < q.y+q.h+2 && p.y+p.h+2 > q.y
   function fadeBetween(time, start, end) {
+    if (time <= start) return 0
+    if (time >= end) return 1
     const t = limit((time-start)/(end-start),0,1)
     return t*t*(3-2*t)
   }
@@ -83,24 +88,25 @@
       ...annotation('goal', goal.title, i, () => actions.onGoal(i)), goal
     }))
     for (const {button,region} of domains) {
-      const head = doc.createElement('span')
-      head.className = 'kdg-chart-domain-head'
-      const dot = doc.createElement('i')
-      dot.className = 'kdg-chart-domain-dot'
-      dot.style.background = region.domain.color
       const title = doc.createElement('strong'), count = doc.createElement('small')
       title.textContent = region.domain.name
       const pointTotal = [...region.domain.pointCounts.values()].reduce((sum, n) => sum + n, 0)
-      const goalTotal = region.domain.goals.length
-      count.textContent = region.domain.courses.length + ' 门课程 · ' + pointTotal + ' 知识点' + (goalTotal ? ' · ' + goalTotal + ' 目标' : '')
-      head.append(dot, title)
-      button.replaceChildren(head, count)
+      count.textContent = region.domain.courses.length + ' 门课程 · ' + pointTotal + ' 知识点'
+      button.replaceChildren(title, count)
     }
     const planGoals = goals.filter(entry => !entry.goal.suggested)
     const goalsByDomain = domains.map(({region})=>region.domain.goals.map(({index})=>goals[index]))
-    let previewGoal = null, markerPreview = null
+    let previewGoal = null, markerPreview = null, peekLayer = null, externalPreview = null
     function preview(index) {
       if (previewGoal !== index) { previewGoal = index; actions.request() }
+    }
+    function setPeek(kind) {
+      const next = kind || null
+      if (peekLayer !== next) { peekLayer = next; actions.request() }
+    }
+    function setPreview(target) {
+      externalPreview = target || null
+      actions.request()
     }
     for (const entry of goals) {
       const code = doc.createElement('i')
@@ -108,7 +114,7 @@
       entry.code = code.textContent
       const name = doc.createElement('strong'), count = doc.createElement('small')
       name.textContent = entry.name
-      count.textContent = entry.goal.suggested ? '课程建议' : entry.goal.domains.length ? entry.goal.domains.length + ' 领域' : '通识目标'
+      count.textContent = entry.goal.suggested ? '课程建议' : entry.goal.domains.length + ' 领域'
       entry.button.dataset.unlinked = String(!entry.goal.suggested && entry.goal.domains.length === 0)
       entry.button.replaceChildren(code, name, count)
       entry.button.addEventListener('pointerenter', () => preview(entry.index))
@@ -116,6 +122,13 @@
       entry.button.addEventListener('focus', () => preview(entry.index))
       entry.button.addEventListener('blur', () => preview(null))
     }
+    const callout = doc.createElement('div')
+    callout.className = 'kdg-chart-callout'
+    callout.hidden = true
+    const calloutType = doc.createElement('small'), calloutName = doc.createElement('strong'), calloutMeta = doc.createElement('span')
+    calloutMeta.className = 'kdg-chart-tip-meta'
+    callout.append(calloutType, calloutName, calloutMeta)
+    layer.appendChild(callout)
     const pager = doc.createElement('div')
     pager.className = 'kdg-goal-pager'
     pager.hidden = true
@@ -164,6 +177,8 @@
     dots.className = 'kdg-goal-dots'
     let page = 0, pageCount = 1, pageTimer = 0, previousGoal = null
     let groupSignature = '', listSignature = '', paintedPage, sweepStart = -Infinity
+    // 培养目标轮播：固定停靠位、换组扫光、卫星依次点亮并泛起水波纹
+    let shownGoals = [], leavingGoals = [], leavingAt = -Infinity
     function stopPageTimer() {
       clearTimeout(pageTimer); pageTimer = 0
     }
@@ -212,10 +227,10 @@
         if (along*b.cp+p.y*b.sp<0) return null
         return {x:size*(1+(p.x*b.cx-p.z*b.sx)/R*.96), y:size*(1-(p.y*b.cp-along*b.sp)/R*.96)}
       }
-      if (domainsVisible && !filter) for (const {region} of domains) {
+      if (domainsVisible && !filter) for (const {region, index} of domains) {
         const p = position(region.center)
         if (!p || region.domain.deleted) continue
-        const hue=region.domain.color, halo=c.createRadialGradient(p.x,p.y,0,p.x,p.y,34)
+        const hue=regionTint(index,dark), halo=c.createRadialGradient(p.x,p.y,0,p.x,p.y,34)
         halo.addColorStop(0,hue+'48'); halo.addColorStop(1,hue+'00')
         c.globalAlpha=fieldLight
         c.fillStyle=halo; c.fillRect(p.x-34,p.y-34,68,68)
@@ -310,12 +325,17 @@
       backdrop.width=canvas.width; backdrop.height=canvas.height
       palette=undefined
     }
+    let skyBase='#05070e'
     function sky(dark,view,a,focal) {
       if (palette!==dark || skyYaw!==view.yaw || skyPitch!==view.pitch) {
         const c=backdrop.getContext('2d')
         c.setTransform(pixelRatio,0,0,pixelRatio,0,0)
         const wash=c.createRadialGradient(width*.5,height*.5,0,width*.5,height*.5,Math.max(width,height)*.68)
-        wash.addColorStop(0,dark?'#0b0e1b':'#f9faff'); wash.addColorStop(1,dark?'#04060c':'#ecf0fa')
+        const computed=dark ? root.getComputedStyle?.(canvas) : null
+        const skyStyle=typeof computed?.getPropertyValue==='function' ? computed : null
+        skyBase=dark ? (skyStyle?.getPropertyValue('--kdg-star-sky').trim() || '#05070e') : '#eff4ff'
+        const skyGlow=skyStyle?.getPropertyValue('--kdg-star-glow').trim() || '#090d1b'
+        wash.addColorStop(0,dark?skyGlow:'#f5f8ff'); if (dark) wash.addColorStop(.64,skyBase); wash.addColorStop(1,dark?skyBase:'#e8effe')
         c.fillStyle=wash; c.fillRect(0,0,width,height)
         root.KnowledgeDomainAtlasPaint.drawStars(c,width,height,a,focal,dark)
         palette=dark; skyYaw=view.yaw; skyPitch=view.pitch
@@ -340,7 +360,7 @@
       sphere={x:cx,y:cy,r:radius,axes:a,dist:view.dist,focal}
       const edgeRoom=Math.max(0,Math.min(cx-visibleLeft,visibleRight-cx)-radius)
       const outerReserve=edgeRoom>210 ? Math.min(204,edgeRoom*.54) : 8
-      const orbitWidth=Math.min(radius*1.42,width*.44,cx-visibleLeft-outerReserve,visibleRight-cx-outerReserve)
+      const orbitWidth=Math.min(radius*1.5,width*.44,cx-visibleLeft-outerReserve,visibleRight-cx-outerReserve)
       const zoomRatio=overviewDist/view.dist
       const domainFocused = activeDomain!==null
       const wasDocked = orbitDocked
@@ -350,9 +370,12 @@
       else if (width<660 || height<300 || near || orbitWidth<radius*1.16) orbitDocked=true
       else if ((domainFocused || zoomRatio<1.04) && orbitWidth>radius*1.22) orbitDocked=false
       pager.toggleAttribute('data-docked',orbitDocked)
-      const hoveredGoal = previewGoal ?? markerPreview
+      const hoveredGoal = previewGoal ?? markerPreview ?? (externalPreview?.kind === 'goal' ? externalPreview.index : null)
       const focusGoal = activeGoal ?? (!selected && activeDomain===null && !pointFilter && domainsVisible ? hoveredGoal : null)
       const goal=atlas.goals[focusGoal]
+      const previewDomain = externalPreview?.kind === 'domain' ? externalPreview.index : null
+      const previewCourse = externalPreview?.kind === 'course' ? externalPreview.index : null
+      const previewNode = externalPreview?.kind === 'node' ? graph.lookup.get(JSON.stringify(externalPreview.path)) : null
       const orbitGoals = domainFocused ? goalsByDomain[activeDomain] ?? [] :
         atlas.goals[activeGoal]?.suggested ? [...planGoals, goals[activeGoal]] : planGoals
       const hasGoalOrbit = orbitGoals.length>0 && domainsVisible && !pointFilter
@@ -439,14 +462,20 @@
         changePage(page+1)
       }, 5500)
       if (!cycling && pageTimer) stopPageTimer()
-      if (paintedPage!==page) {
-        if (paintedPage!==undefined && !orbitDocked && !reducedMotion && !pager.hidden) sweepStart=time
+      if (paintedPage!==page || domainChanged) {
+        if (paintedPage!==undefined && !orbitDocked && !reducedMotion && !pager.hidden) {
+          sweepStart=time
+          leavingGoals=shownGoals.filter(item=>!pageGoals.includes(item.entry)); leavingAt=time
+        } else leavingGoals=[]
         paintedPage=page
       }
       const linked=new Set(goal?.domains.map(d=>d.index))
-      const selectedDomains=new Set(selected ? root.KnowledgeDomainAtlas.relatedDomains(atlas,selected.path) : [])
-      const focusing=Boolean(selected || goal || activeDomain!==null)
-      const focus=selected || goal || graph.regions[activeDomain]
+      if (previewDomain !== null) linked.add(previewDomain)
+      const selectedDomains=new Set(selected ? root.KnowledgeDomainAtlas.relatedDomains(atlas,selected.path)
+        : previewNode ? root.KnowledgeDomainAtlas.relatedDomains(atlas,previewNode.path)
+        : previewCourse !== null ? root.KnowledgeDomainAtlas.relatedDomains(atlas,[previewCourse,null,null,null]) : [])
+      const focusing=Boolean(selected || goal || activeDomain!==null || previewDomain!==null || previewCourse!==null || previewNode)
+      const focus=selected || previewNode || goal || graph.regions[activeDomain ?? previewDomain] || (previewCourse!==null ? graph.groups[previewCourse] : null)
       if (focus!==lastFocus || pointFilter!==lastFilter) {
         lastFocus=focus; lastFilter=pointFilter; revealedAt=time
         focusedBranches.clear()
@@ -460,6 +489,10 @@
       let movingLight=false
       function relevant(n) {
         if (!focusing) return true
+        if (previewNode) return n===previewNode || n.ci===previewNode.ci && n.kind===0 || previewNode.relations.some(e=>e.from===n || e.to===n)
+        if (previewCourse!==null) return n.ci===previewCourse || n.relations.some(e=>e.from.ci===previewCourse || e.to.ci===previewCourse)
+        if (previewDomain!==null && activeDomain===null && !selected && !goal) return (n.domains || [n.domain]).includes(previewDomain) ||
+          (n.kind===0 && atlas.domains[previewDomain]?.courses.includes(n.ci))
         if (selected) return n.accent>0 || (selected.kind===0 && n.ci===selected.ci)
         if (goal) return (n.domains || [n.domain]).some(di=>linked.has(di)) ||
           (n.kind===0 && goal.domains.some(d=>atlas.domains[d.index].courses.includes(n.ci)))
@@ -467,9 +500,9 @@
       }
       const tintFor=n => {
         const region=domainsVisible && !graph.regions[n.domain]?.domain.deleted && graph.regions[n.domain]
-        return region ? region.domain.color : (dark ? graph.groups[n.ci].darkColor : graph.groups[n.ci].color)
+        return region ? regionTint(n.domain, dark) : (dark ? graph.groups[n.ci].darkColor : graph.groups[n.ci].color)
       }
-      const goalColor=dark?'#b6c3eb':'#566eac'
+      const goalColor=dark?'#aeb8d7':'#495d87'
       drawMirror(a,dark,pointFilter,domainsVisible,tintFor,fieldLight,nodeLight)
       function project(p) {
         const along=p.x*a.sx+p.z*a.cx, normal=along*a.cp+p.y*a.sp
@@ -555,16 +588,28 @@
         ctx.globalAlpha=1
       }
       function orbitPoint(t) {
-        const tilt=-.18, u=Math.cos(t)*orbitWidth, v=Math.sin(t)*Math.min(radius*.39,height*.28)
+        const tilt=-.2, u=Math.cos(t)*orbitWidth, v=Math.sin(t)*orbitWidth*.3
         return {x:cx+u*Math.cos(tilt)-v*Math.sin(tilt), y:cy+u*Math.sin(tilt)+v*Math.cos(tilt)}
       }
+      // 停靠位固定在轨道左右两侧，避开球的正前方：右侧 ceil(n/2) 个，左侧其余
+      function goalSlots(n) {
+        const r=Math.ceil(n/2), l=n-r, out=[]
+        for (let i=0;i<r;i++) out.push(-.5+1.2*(r>1 ? i/(r-1) : .5))
+        for (let i=0;i<l;i++) out.push(Math.PI-(-.5+1.2*(l>1 ? i/(l-1) : .5)))
+        return out
+      }
+      // 扫光起点：开场跟随轨道展开，之后每次换组重新扫过
+      const sweepOrigin=Number.isFinite(openingElapsed) && openingElapsed<4000 ? time-openingElapsed+1050 : sweepStart
+      const sweepDuration=1300
+      // 卫星按扫光经过的顺序点亮：从右后方开始，经过球前，到左后方结束
+      const litAt=angle=>sweepOrigin+100+(reducedMotion ? 0 : (angle+.7)/(Math.PI+1.4)*sweepDuration)
       function orbitLines(front) {
         if (!hasGoalOrbit || orbitDocked) return
         const start=front ? 0 : Math.PI
         const end=Math.min(start+Math.PI, orbitReveal*turn)
         if (end<=start) return
-        ctx.strokeStyle=dark ? (front?'#8190ab80':'#66738b50') : (front?'#7486acbb':'#7587a956')
-        ctx.lineWidth=front?1:.8
+        ctx.strokeStyle=dark ? (front?'#646d8499':'#646d844d') : (front?'#8590ab99':'#8590ab4d')
+        ctx.lineWidth=1
         ctx.beginPath()
         for (let j=0;j<=96;j++) {
           const p=orbitPoint(start+(end-start)*j/96)
@@ -575,14 +620,15 @@
         ctx.globalAlpha=1
       }
       function orbitSweep() {
-        const progress=Number.isFinite(openingElapsed) ? (openingElapsed-1050)/1550 : (time-sweepStart)/1300
-        if (!hasGoalOrbit || orbitDocked || reducedMotion || progress<0 || progress>=1) return
-        const head=-.55+(Math.PI+1.1)*progress
-        ctx.strokeStyle=dark?'#9db5ff':'#3d63b5'; ctx.lineWidth=1.3
-        for (let i=0;i<18;i++) {
-          const angle=head-i*.027, p=orbitPoint(angle), q=orbitPoint(angle-.027)
-          if (Math.sin(angle)<0 && Math.hypot(p.x-cx,p.y-cy)<radius) continue
-          ctx.globalAlpha=.52*(1-i/18)*(1-progress)
+        const progress=(time-sweepOrigin)/sweepDuration
+        if (!hasGoalOrbit || orbitDocked || reducedMotion || progress<0 || progress>=1.15) return
+        const head=-.7+Math.min(1,progress)*(Math.PI+1.4), tail=1-fadeBetween(progress,.9,1.15)
+        ctx.strokeStyle=dark?'#86a0ff':'#3d6bf3'; ctx.lineWidth=1.6
+        for (let i=0;i<22;i++) {
+          const angle=head-i*.03, p=orbitPoint(angle), q=orbitPoint(angle-.03)
+          if (Math.sin(angle)<0 && Math.hypot(p.x-cx,p.y-cy)<radius*.985) continue
+          const f=(1-i/22)*tail
+          ctx.globalAlpha=f*f*.9*orbitReveal
           ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); ctx.stroke()
         }
         ctx.globalAlpha=1
@@ -592,11 +638,20 @@
       if (intro) ctx.clearRect(0,0,width,height)
       else sky(dark,view,a,focal)
       orbitLines(false)
+      if (!dark) {
+        const halo=ctx.createRadialGradient(cx,cy,radius*.96,cx,cy,radius*1.16)
+        halo.addColorStop(0,'rgba(176,196,250,0.52)')
+        halo.addColorStop(.32,'rgba(186,204,252,0.28)')
+        halo.addColorStop(.64,'rgba(196,212,252,0.11)')
+        halo.addColorStop(1,'rgba(206,218,253,0)')
+        ctx.fillStyle=halo
+        ctx.beginPath(); ctx.arc(cx,cy,radius*1.16,0,turn); ctx.fill()
+      }
       const ocean=ctx.createRadialGradient(cx,cy,0,cx,cy,radius)
-      ocean.addColorStop(0,dark?'#0a0d17':'#fbfcff'); ocean.addColorStop(.79,dark?'#0c101e':'#f2f4ff')
-      ocean.addColorStop(.94,dark?'#111829':'#e4eafa'); ocean.addColorStop(.984,dark?'#1b2850':'#c7d5f5')
-      ocean.addColorStop(1,dark?'#475eb8':'#a2b6e6')
-      ctx.fillStyle=ocean; ctx.strokeStyle=dark?'#5e76cf':'#9eadd2'; ctx.lineWidth=.8
+      ocean.addColorStop(0,dark?'#060911':'#ffffff'); ocean.addColorStop(dark?.78:.76,dark?'#090e1f':'#f8f9ff')
+      ocean.addColorStop(dark?.93:.90,dark?'#121c38':'#eef2fe'); ocean.addColorStop(dark?.982:.97,dark?'#203268':'#dfe8fd')
+      ocean.addColorStop(1,dark?'#4966c8':'#c6d6fc')
+      ctx.fillStyle=ocean; ctx.strokeStyle=dark?'#6d89ec':'rgba(182,200,248,0.85)'; ctx.lineWidth=.9
       ctx.beginPath(); ctx.arc(cx,cy,radius,0,turn); ctx.fill(); ctx.stroke()
       for (const line of grid) path(line,dark?'#91a1f610':'#6678a71a',.65)
       if (domainsVisible && fieldLight>0) {
@@ -618,9 +673,11 @@
           let reach=1
           for (const p of rim) reach=Math.max(reach,Math.hypot(p.x-center.x,p.y-center.y))
           const shade=ctx.createRadialGradient(center.x,center.y,0,center.x,center.y,reach)
-          const tint=region.domain.color
-          // A translucent wash falls off like the reference globe's angular light field.
-          const ink=Number.parseInt(tint.slice(1),16), strength=on ? .24 : focusing ? .035 : .16
+          const tint=regionTint(index,dark)
+          const ink=Number.parseInt(tint.slice(1),16)
+          const boost=peekLayer==='domains' ? 1.42 : 1
+          const baseStrength = dark ? .16 : .13
+          const strength=(on ? (dark ? .26 : .23) : focusing ? .035 : baseStrength)*boost
           for (const t of [0,.22,.46,.70,.88,1])
             shade.addColorStop(t,rgba(ink,strength*Math.exp(-3.8*t*t)*(1-t*t)))
           ctx.fillStyle=shade
@@ -628,62 +685,80 @@
         }
         ctx.restore()
       }
-      if (activeDomain!==null && !pointFilter) {
+      const focusDomainIdx = activeDomain ?? previewDomain
+      if (focusDomainIdx!==null && !selected && !previewNode && previewCourse===null && !pointFilter) {
         let order=0
-        for (const arc of domainArcs[activeDomain]) paintRelation(arc,order++,!reducedMotion)
+        for (const arc of domainArcs[focusDomainIdx] || []) paintRelation(arc,order++,!reducedMotion)
       } else if (!goal && pointFilter!=='cross-domain') {
         let order=0
         for (const arc of arcs) {
           const {edge}=arc
-          const on=focusing && (selected ? (edge.accent || selected.kind===0 && (selected.ci===edge.from.ci || selected.ci===edge.to.ci)) : relevant(edge.from) || relevant(edge.to))
+          const on=previewNode ? (edge.from===previewNode || edge.to===previewNode)
+            : previewCourse!==null ? (edge.from.ci===previewCourse || edge.to.ci===previewCourse)
+            : focusing && (selected ? (edge.accent || selected.kind===0 && (selected.ci===edge.from.ci || selected.ci===edge.to.ci)) : relevant(edge.from) || relevant(edge.to))
           if (on || pointFilter) paintRelation(arc,order++,Boolean(on) && !reducedMotion)
-          else if (!focusing) paintRelation(arc,order++,false,dark ? .13 : .16)
+          else if (peekLayer==='cross-course') paintRelation(arc,order++,false,dark ? .26 : .30)
         }
       }
-      if (!pointFilter && nodeLight>0) for (const n of graph.nodes) {
+      // Progressive tree reveal: keep overview clean; grow branches smoothly outward when a course or point is selected.
+      if (selected && !pointFilter && nodeLight>0) for (const n of graph.nodes) {
         if (!n.visible || !n.parent?.visible) continue
         const on=relevant(n) && relevant(n.parent)
+        if (!on) continue
+        const depth=Math.max(0,n.kind-(selected.kind || 0)-1)
+        const grow=reducedMotion ? 1 : fadeBetween(elapsed,depth*.13,depth*.13+.36)
+        if (grow<1 && !reducedMotion) movingLight=true
+        if (grow<=.01) continue
         const tint=tintFor(n)
-        if (selected) {
-          if (!on) continue
-          ctx.globalAlpha=1
-          ctx.strokeStyle=tint+'64'
-          ctx.lineWidth=hairline
-          ctx.beginPath(); ctx.moveTo(n.parent.sx,n.parent.sy); ctx.lineTo(n.sx,n.sy); ctx.stroke()
-          if (focusedBranches.has(n)) {
-            actions.drawBranchTrail(ctx,n.parent,n,reducedMotion ? 0 : elapsed,tint,dark)
-            movingLight ||= !reducedMotion
-          }
-        } else {
-          const baseAlpha=n.kind===1 ? (dark ? .22 : .26) : n.kind===2 ? (dark ? .13 : .16) : (dark ? .085 : .11)
-          ctx.globalAlpha=nodeLight*(on ? baseAlpha : .018)
-          ctx.strokeStyle=tint
-          ctx.lineWidth=n.kind===1 ? hairline*.95 : hairline*.7
-          ctx.beginPath(); ctx.moveTo(n.parent.sx,n.parent.sy); ctx.lineTo(n.sx,n.sy); ctx.stroke()
+        const ex=n.parent.sx+(n.sx-n.parent.sx)*grow, ey=n.parent.sy+(n.sy-n.parent.sy)*grow
+        ctx.globalAlpha=1
+        ctx.strokeStyle=tint+(dark ? '78' : '88')
+        ctx.lineWidth=hairline
+        ctx.beginPath(); ctx.moveTo(n.parent.sx,n.parent.sy); ctx.lineTo(ex,ey); ctx.stroke()
+        if (focusedBranches.has(n) && grow>=.98) {
+          actions.drawBranchTrail(ctx,n.parent,n,reducedMotion ? 0 : elapsed,tint,dark)
+          movingLight ||= !reducedMotion
         }
       }
       // Paint the larger navigation targets last so they stay distinct in dense courses.
       for (const kind of [3,2,1,0]) for (const n of graph.nodes) {
         if (!n.visible || n.kind!==kind || nodeLight===0) continue
-        const tint=tintFor(n), r=n.diameter*.5
+        const tint=tintFor(n)
+        const peekMatch = peekLayer==='cross-course' ? n.relations.length>0 : peekLayer==='cross-domain' ? Boolean(n.domains) : false
+        const peekDim = (peekLayer==='cross-course' || peekLayer==='cross-domain') && !peekMatch
+        const r=n.diameter*.5*(peekMatch ? 1.32 : 1)
         const isRel=relevant(n)
-        ctx.globalAlpha=nodeLight*(isRel?(focusing || pointFilter || !kind ? 1 : kind===3 ? .64 : .86):.16)
+        const baseAlpha=isRel?(focusing || pointFilter || !kind ? 1 : kind===3 ? .62 : .85):.14
+        ctx.globalAlpha=nodeLight*(peekDim ? baseAlpha*.24 : peekMatch ? 1 : baseAlpha)
         ctx.fillStyle=dark && n.relations.length?'#e3d4ff':tint
-        ctx.strokeStyle=tint; ctx.lineWidth=1.3; ctx.beginPath()
+        ctx.strokeStyle=tint; ctx.lineWidth=1.35; ctx.beginPath()
         if (n.domains) {
-          const dr=r*1.15
-          ctx.moveTo(n.sx,n.sy-dr); ctx.lineTo(n.sx+dr,n.sy); ctx.lineTo(n.sx,n.sy+dr); ctx.lineTo(n.sx-dr,n.sy); ctx.closePath(); ctx.stroke()
-          ctx.beginPath(); ctx.arc(n.sx,n.sy,dr*.34,0,turn); ctx.fill()
-        } else if (!kind || (n.relations.length && (pointFilter || focusing))) {
-          if (!kind) {
-            const halo=ctx.createRadialGradient(n.sx,n.sy,0,n.sx,n.sy,r*3.8)
-            halo.addColorStop(0,tint+'c4'); halo.addColorStop(1,tint+'00')
-            ctx.fillStyle=halo; ctx.fillRect(n.sx-r*3.8,n.sy-r*3.8,r*7.6,r*7.6)
-            // Subtle 4-point star flare to make course hubs visually anchor their point constellations.
-            const flare=r*1.65
+          // Multi-color segmented ring showing every domain this point bridges, matching 3图谱-8.html.
+          const segs=n.domains.slice(0,4).map(di=>domains[di] ? regionTint(di,dark) : tint)
+          const count=segs.length, gap=count>1 ? .42 : 0, dr=Math.max(3.6,r*1.38)
+          for (let i=0; i<count; i++) {
+            const a0=-Math.PI/2 + i*turn/count + gap/2
+            const a1=-Math.PI/2 + (i+1)*turn/count - gap/2
+            ctx.strokeStyle=segs[i]; ctx.lineWidth=1.65
+            ctx.beginPath(); ctx.arc(n.sx,n.sy,dr,a0,a1); ctx.stroke()
+          }
+          if (n.domains.length>=3 || (n.domains.length>=2 && n.relations.length>=2)) {
             ctx.save()
-            ctx.globalAlpha *= .55
-            ctx.strokeStyle=dark?'#e8f1ff':tint; ctx.lineWidth=Math.max(.8, hairline)
+            ctx.strokeStyle=dark ? '#86a0ff' : '#3d6bf3'; ctx.lineWidth=.9; ctx.setLineDash([1.8,2.2])
+            ctx.beginPath(); ctx.arc(n.sx,n.sy,dr+2.6,0,turn); ctx.stroke()
+            ctx.restore()
+          }
+          ctx.fillStyle=dark ? '#f4f8ff' : tint
+          ctx.beginPath(); ctx.arc(n.sx,n.sy,Math.max(1.5,r*.52),0,turn); ctx.fill()
+        } else if (!kind || (n.relations.length && (pointFilter || focusing || peekMatch))) {
+          if (!kind) {
+            const halo=ctx.createRadialGradient(n.sx,n.sy,0,n.sx,n.sy,r*3.6)
+            halo.addColorStop(0,tint+'b8'); halo.addColorStop(1,tint+'00')
+            ctx.fillStyle=halo; ctx.fillRect(n.sx-r*3.6,n.sy-r*3.6,r*7.2,r*7.2)
+            const flare=r*1.55
+            ctx.save()
+            ctx.globalAlpha *= .48
+            ctx.strokeStyle=dark?'#e8f1ff':tint; ctx.lineWidth=Math.max(.75, hairline)
             ctx.beginPath()
             ctx.moveTo(n.sx-flare,n.sy); ctx.lineTo(n.sx+flare,n.sy)
             ctx.moveTo(n.sx,n.sy-flare); ctx.lineTo(n.sx,n.sy+flare)
@@ -692,13 +767,13 @@
             ctx.fillStyle=dark?'#f4f8ff':tint
             ctx.beginPath()
           }
-          ctx.arc(n.sx,n.sy,r,0,turn); ctx.stroke(); ctx.beginPath(); ctx.arc(n.sx,n.sy,r*.45,0,turn); ctx.fill()
+          ctx.arc(n.sx,n.sy,r,0,turn); ctx.stroke(); ctx.beginPath(); ctx.arc(n.sx,n.sy,r*.46,0,turn); ctx.fill()
         } else {
           ctx.arc(n.sx,n.sy,r,0,turn); ctx.fill()
           if (n.relations.length && isRel) {
             ctx.save()
-            ctx.globalAlpha *= .42
-            ctx.strokeStyle=dark ? '#d5c4ff' : tint; ctx.lineWidth=.85
+            ctx.globalAlpha *= .36
+            ctx.strokeStyle=tint; ctx.lineWidth=.85
             ctx.beginPath(); ctx.arc(n.sx,n.sy,r+1.5,0,turn); ctx.stroke()
             ctx.restore()
           }
@@ -708,47 +783,111 @@
       orbitLines(true)
       orbitSweep()
       boxes=mapBox ? [mapBox] : []
-      for (const el of viewport.querySelectorAll('.kdg-graph-search,.kdg-detail:not([hidden]),.kdg-goal-view,.kdg-viewport-controls,.kdg-chart-spin,.kdg-goal-pager:not([hidden]),.kdg-chart-legend:not([hidden]),.kdg-initialize')) {
+      for (const el of viewport.querySelectorAll('.kdg-graph-search,.kdg-detail:not([hidden]),.kdg-goal-view,.kdg-viewport-controls,.kdg-chart-spin,.kdg-goal-pager:not([hidden]),.kdg-chart-crumbs:not([hidden]),.kdg-initialize')) {
         const rect=el.getBoundingClientRect()
         if (rect.width && rect.height && frame.width && frame.height) boxes.push({x:(rect.x-frame.x)*width/frame.width,
           y:(rect.y-frame.y)*height/frame.height,w:rect.width*width/frame.width,h:rect.height*height/frame.height})
       }
+      const projectedDomains=domains.map(({region})=>project(region.caption))
+      // Floating callout card with diagonal leader line for the selected node or domain.
+      const calloutTarget = selected?.visible ? {
+        sx:selected.sx, sy:selected.sy, r:selected.diameter*.5+5,
+        color:tintFor(selected),
+        type:selected.domains?.length>1 ? '跨领域知识点' : selected.relations.length ? '跨课程知识点' : ['课程','知识单元','主题','知识点'][selected.kind],
+        name:selected.name,
+        meta:selected.kind===0 ? [domains[selected.domain]?.name, (coursePointCounts[selected.ci] || 0)+' 个知识点'].filter(Boolean).join(' · ')
+          : [domains[selected.domain]?.name, graph.groups[selected.ci]?.nodes[0]?.name].filter(Boolean).join(' › ')
+      } : activeDomain!==null && !selected && projectedDomains[activeDomain]?.front && width>680 ? {
+        sx:projectedDomains[activeDomain].x, sy:projectedDomains[activeDomain].y, r:9,
+        color:regionTint(activeDomain,dark),
+        type:'知识领域',
+        name:domains[activeDomain].name,
+        meta:domains[activeDomain].region.domain.courses.length+' 门课程 · '+(domainPointCounts[activeDomain] || 0)+' 个知识点'
+      } : null
+      if (calloutTarget && !intro && width>680 &&
+          calloutTarget.sx>=0 && calloutTarget.sx<=width && calloutTarget.sy>=0 && calloutTarget.sy<=height) {
+        const {sx,sy,r}=calloutTarget
+        calloutType.textContent = calloutTarget.type
+        calloutName.textContent = calloutTarget.name
+        calloutMeta.textContent = calloutTarget.meta
+        callout.style.setProperty('--star-ink', calloutTarget.color)
+        callout.hidden = false
+        const cw = callout.offsetWidth || Math.min(240, Math.max(148, calloutTarget.name.length*15+36))
+        const ch = callout.offsetHeight || 58
+        const right=Math.round(sx+36), left=Math.round(sx-36-cw)
+        const above=Math.round(sy-34-ch), below=Math.round(sy+32)
+        const placement=[[right,above],[left,above],[right,below],[left,below]]
+          .map(([x,y])=>({x,y,w:cw,h:ch}))
+          .find(box=>box.x>=visibleLeft+10 && box.x+cw<=visibleRight-10 && box.y>=10 && box.y+ch<=height-10 &&
+            !boxes.some(other=>overlaps(other,box)))
+        if (placement) {
+          const {x,y}=placement
+          callout.style.transform='translate('+x+'px,'+y+'px)'
+          const ax=x>sx ? x : x+cw, ay=limit(sy,y+10,y+ch-10)
+          const dx=ax-sx, dy=ay-sy, dist=Math.hypot(dx,dy)
+          ctx.save()
+          ctx.globalAlpha = .82; ctx.strokeStyle = dark ? '#86a0ff' : '#3d6bf3'; ctx.lineWidth = 1.05
+          ctx.beginPath()
+          ctx.moveTo(sx+dx/dist*r,sy+dy/dist*r)
+          ctx.lineTo(ax, ay); ctx.stroke()
+          ctx.restore()
+          boxes.push({x:x-4,y:y-4,w:cw+8,h:ch+8})
+        } else {
+          callout.hidden = true
+        }
+      } else {
+        callout.hidden = true
+      }
       const captioned = new Set()
       function show(entry,p,color,isGoal,active,muted,reveal) {
         if (reveal<.04) return
-        const r=isGoal?4.5:5
-        ctx.globalAlpha = reveal*(muted ? .36 : 1)
-        ctx.fillStyle=color; ctx.strokeStyle=color; ctx.lineWidth=1.5
+        const r=isGoal?4.5:4.6
+        ctx.globalAlpha = reveal*(muted ? .32 : 1)
+        ctx.fillStyle=color; ctx.strokeStyle=color; ctx.lineWidth=1.3
         if (isGoal) {
-          ctx.beginPath()
-          ctx.arc(p.x,p.y,r+1,0,turn); ctx.fillStyle=dark?(entry.goal.domains.length?'#3b4b75':'#2a324a'):'#b4c1e0'; ctx.fill()
+          const accent=dark?'#86a0ff':'#3d6bf3', hovered=entry.index===hoveredGoal && !active
+          const k=reveal*(muted ? .4 : 1)
+          ctx.globalAlpha=k*.22; ctx.fillStyle=accent
+          ctx.beginPath(); ctx.arc(p.x,p.y,active || hovered ? 9 : 7,0,turn); ctx.fill()
+          ctx.globalAlpha=k; ctx.fillStyle=active ? accent : (dark?'#e8ecf6':'#1d2540')
+          ctx.strokeStyle=skyBase; ctx.lineWidth=2
+          ctx.beginPath(); ctx.arc(p.x,p.y,active ? 3.8 : hovered ? 3.4 : 3,0,turn); ctx.stroke(); ctx.fill()
         } else {
-          const halo=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,15)
-          halo.addColorStop(0,color+'dd'); halo.addColorStop(1,color+'00')
-          ctx.fillStyle=halo; ctx.fillRect(p.x-15,p.y-15,30,30)
+          // Astronomical crosshair reticle matching 3图谱-8.html domain glyph.
+          const halo=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,14)
+          halo.addColorStop(0,color+'88'); halo.addColorStop(1,color+'00')
+          ctx.fillStyle=halo; ctx.fillRect(p.x-14,p.y-14,28,28)
+          ctx.beginPath(); ctx.arc(p.x,p.y,r,0,turn); ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(p.x,p.y-7.6); ctx.lineTo(p.x,p.y-5.6)
+          ctx.moveTo(p.x,p.y+5.6); ctx.lineTo(p.x,p.y+7.6)
+          ctx.moveTo(p.x-7.6,p.y); ctx.lineTo(p.x-5.6,p.y)
+          ctx.moveTo(p.x+5.6,p.y); ctx.lineTo(p.x+7.6,p.y)
+          ctx.stroke()
+          ctx.fillStyle=dark?'#effaff':color
+          ctx.beginPath(); ctx.arc(p.x,p.y,1.7,0,turn); ctx.fill()
         }
-        ctx.fillStyle=isGoal?color:(dark?'#effaff':color)
-        ctx.beginPath(); ctx.arc(p.x,p.y,isGoal?2.2:3,0,turn); ctx.fill(); ctx.globalAlpha=1
+        ctx.globalAlpha=1
         if (p.x<0 || p.y<0 || p.x>width || p.y>height) return
-        const mark={x:p.x-7,y:p.y-7,w:14,h:14,act:entry.action,entry}
+        const mark={x:p.x-8,y:p.y-8,w:16,h:16,act:entry.action,entry}
+        if (!isGoal && active && !callout.hidden) { boxes.push(mark); return }
         const outwardRoom=(p.x<cx ? p.x-visibleLeft : visibleRight-p.x)-16
         const goalBase=Math.min(width*.43,262,Math.max(142,entry.name.length*12+118))
         const w=isGoal ? (outwardRoom>=142 ? Math.min(goalBase,outwardRoom) : goalBase)
-          : Math.min(width*.40,248,Math.max(134,entry.name.length*15+48))
-        const h=isGoal ? 28 : 44
-        const right=p.x+10, left=p.x-10-w
+          : Math.min(width*.38,216,Math.max(118,entry.name.length*16+22))
+        const h=isGoal ? 27 : 36
+        const right=p.x+11, left=p.x-11-w
         const sides=isGoal && p.x<cx ? [left,right] : [right,left]
         const button=entry.button
-        const innerX=cx+(p.x-cx)*.73-w/2, innerY=(cy-p.y)*.19
         const tryPlace=(x,y)=>{
           const box={x,y,w,h,act:entry.action,entry}
           if (box.x<visibleLeft+4 || box.x+w>visibleRight-4 || box.y<4 || box.y+h>height-4 || boxes.some(b=>overlaps(b,box))) return null
           captioned.add(entry)
           button.hidden=false; button.style.width=w+'px'; button.style.transform='translate('+Math.round(x)+'px,'+Math.round(box.y)+'px)'
-          button.style.setProperty('--star-ink',color); button.style.opacity=String(reveal*(muted ? .52 : 1))
+          button.style.setProperty('--star-ink',color); button.style.opacity=String(reveal*(muted ? .42 : 1))
           button.setAttribute('aria-pressed',String(active))
           if (isGoal) {
-            ctx.globalAlpha=reveal*(muted?.45:1)
+            ctx.globalAlpha=reveal*(muted?.4:1)
             ctx.strokeStyle=color+'78'; ctx.lineWidth=.9; ctx.beginPath(); ctx.moveTo(p.x,p.y)
             ctx.lineTo(limit(p.x,x,x+w),limit(p.y,box.y+2,box.y+h-2)); ctx.stroke()
             ctx.globalAlpha=1
@@ -757,66 +896,92 @@
           return box
         }
         if (isGoal) {
-          for (const x of sides) for (const dy of [0,-(h+4),h+4,-2*(h+4),2*(h+4)]) {
-            if (tryPlace(x,p.y-h/2+dy)) return
-          }
+          // 固定位置：标签挂在卫星外侧斜上方的短引线末端，不随碰撞挪动
+          const onRight=p.x>=cx, tipX=onRight ? p.x+12 : p.x-12, tipY=p.y-9
+          const x=limit(onRight ? tipX : tipX-w, visibleLeft+4, visibleRight-4-w), y=limit(tipY-h, 4, height-4-h)
+          ctx.globalAlpha=reveal*(muted ? .4 : 1)*.55; ctx.strokeStyle=dark?'#646d84':'#8590ab'; ctx.lineWidth=1
+          ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(tipX,tipY); ctx.stroke(); ctx.globalAlpha=1
+          captioned.add(entry)
+          button.hidden=false; button.style.width=w+'px'; button.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)'
+          button.style.setProperty('--star-ink',color); button.style.opacity=String(reveal*(muted ? .55 : 1))
+          button.style.pointerEvents=reveal>.5 ? '' : 'none'
+          button.setAttribute('aria-pressed',String(active))
+          boxes.push({x,y,w,h,act:entry.action,entry},mark)
+          return
         } else {
-          for (const dy of [innerY+h*.44,innerY-h*.65,0,-(h+4),h+4]) for (const x of [innerX,p.x-w/2,...sides]) {
-            if (tryPlace(x,p.y-h/2+dy)) return
+          for (const [x,y] of [[p.x-w/2,p.y+8],[p.x-w/2,p.y-8-h],[right,p.y-h/2],[left,p.y-h/2]]) {
+            if (tryPlace(x,y)) return
           }
         }
         boxes.push(mark)
       }
-      const projectedDomains=domains.map(({region})=>project(region.caption))
       function dockPoint() {
         const icon=dockIcon.getBoundingClientRect()
         return {x:(icon.left+icon.width/2-frame.left)*width/frame.width,
           y:(icon.top+icon.height/2-frame.top)*height/frame.height}
       }
-      function drawGoalLink(p,index,ambient=false) {
+      function drawGoalLink(p,index) {
         const q=projectedDomains[index]
         if (!q?.front) return
-        ctx.save(); ctx.lineWidth=ambient ? hairline*.85 : Math.max(1.05, hairline*1.4)
-        ctx.strokeStyle=domains[index].region.domain.color
-        ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.quadraticCurveTo((p.x+q.x)/2,Math.min(p.y,q.y)-22,q.x,q.y)
-        ctx.globalAlpha=ambient ? .22*orbitReveal : .86
-        if (ambient) ctx.setLineDash([1.5,4.5])
-        else { ctx.setLineDash([2,7]); ctx.lineDashOffset=reducedMotion ? 0 : -(time*.022)%9; movingLight ||= !reducedMotion }
-        ctx.stroke(); ctx.restore()
+        const col=regionTint(index,dark)
+        const cpx=(p.x+q.x)/2, cpy=Math.min(p.y,q.y)-26
+        ctx.save(); ctx.strokeStyle=col; ctx.lineCap='round'
+        ctx.globalAlpha=.20; ctx.lineWidth=1.25
+        ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.quadraticCurveTo(cpx,cpy,q.x,q.y); ctx.stroke()
+        ctx.lineWidth=Math.max(1.05,hairline*1.4)
+        ctx.globalAlpha=.88; ctx.setLineDash([2,7]); ctx.lineDashOffset=reducedMotion ? 0 : -(time*.022)%9
+        ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.quadraticCurveTo(cpx,cpy,q.x,q.y); ctx.stroke()
+        ctx.setLineDash([]); ctx.globalAlpha=.72; ctx.lineWidth=1.15
+        ctx.beginPath(); ctx.arc(q.x,q.y,8.5,0,turn); ctx.stroke()
+        ctx.restore()
+        movingLight ||= !reducedMotion
       }
       if (domainFocused && orbitDocked && hasGoalOrbit && !pager.hidden) drawGoalLink(dockPoint(),activeDomain)
-      for (const [position,entry] of pageGoals.entries()) {
+      const slots=goalSlots(pageGoals.length)
+      shownGoals=pageGoals.map((entry,i)=>({entry,slot:slots[i]}))
+      const leaving=orbitDocked || !hasGoalOrbit ? 0 : 1-fadeBetween(time,leavingAt,leavingAt+350)
+      if (leaving>0) {
+        movingLight=true
+        for (const {entry,slot} of leavingGoals) show(entry,orbitPoint(slot),goalColor,true,false,true,leaving*orbitReveal)
+      }
+      for (const {entry,slot} of shownGoals) {
         if (!hasGoalOrbit) break
         const active=entry.index===focusGoal
         if (orbitDocked && !active) continue
-        const rightCount=Math.ceil(pageGoals.length/2), left=position>=rightCount
-        const count=left?pageGoals.length-rightCount:rightCount, lane=left?position-rightCount:position
-        const angle=count===1?.22:-.58+lane*1.34/(count-1)
-        const p=orbitDocked ? dockPoint() : orbitPoint(left?Math.PI-angle:angle)
+        const p=orbitDocked ? dockPoint() : orbitPoint(slot)
         if (domainFocused) drawGoalLink(p,activeDomain)
         else if (active) for (const {index} of entry.goal.domains) drawGoalLink(p,index)
-        else if (!focusing && !pointFilter && !orbitDocked) for (const {index} of entry.goal.domains) drawGoalLink(p,index,true)
         if (!orbitDocked) {
-          const related=entry.goal.domains.some(d=>d.index===activeDomain || selectedDomains.has(d.index))
-          const delay=position/Math.max(1,pageGoals.length-1)*480
-          show(entry,p,goalColor,true,active,focusing && !active && !related,fadeBetween(openingElapsed,1750+delay,2120+delay))
+          const related=entry.goal.domains.some(d=>d.index===(activeDomain ?? previewDomain) || selectedDomains.has(d.index))
+          const on=litAt(slot), age=(time-on)/1000
+          const reveal=active || entry.index===hoveredGoal ? 1 : fadeBetween(time,on,on+450)
+          if (reveal<1 || (age>=0 && age<1)) movingLight=true
+          // 水波纹：卫星点亮时从锚点向外扩散一圈
+          if (!reducedMotion && age>0 && age<1) {
+            ctx.globalAlpha=(1-age)*.7*orbitReveal; ctx.strokeStyle=dark?'#86a0ff':'#3d6bf3'; ctx.lineWidth=1.2
+            ctx.beginPath(); ctx.arc(p.x,p.y,4+age*16,0,turn); ctx.stroke(); ctx.globalAlpha=1
+          }
+          show(entry,p,goalColor,true,active,focusing && !active && !related,reveal*orbitReveal)
         }
       }
       if (domainsVisible) for (const entry of domains) {
         const p=projectedDomains[entry.index]
         if (entry.region.domain.deleted || !p.front) continue
-        show(entry,p,entry.region.domain.color,false,entry.index===activeDomain,
-          focusing && entry.index!==activeDomain && !linked.has(entry.index) && !selectedDomains.has(entry.index),fieldLight)
+        const active=entry.index===activeDomain || entry.index===previewDomain
+        show(entry,p,regionTint(entry.index,dark),false,active,
+          focusing && !active && !linked.has(entry.index) && !selectedDomains.has(entry.index),fieldLight)
       }
       for (const entry of goals) entry.button.hidden = !captioned.has(entry)
       for (const entry of domains) entry.button.hidden = !captioned.has(entry)
-      if (selected?.visible) {
-        const r=selected.diameter/2+6, x=selected.sx, y=selected.sy
-        ctx.strokeStyle=dark?'#9be7ff':'#187798'; ctx.lineWidth=1.6; ctx.beginPath()
-        for (const dx of [-1,1]) for (const dy of [-1,1]) {
-          ctx.moveTo(x+dx*(r-5),y+dy*r); ctx.lineTo(x+dx*r,y+dy*r); ctx.lineTo(x+dx*r,y+dy*(r-5))
-        }
-        ctx.stroke()
+      const ringTarget = selected?.visible ? selected : previewNode?.visible ? previewNode : null
+      if (ringTarget) {
+        const r=ringTarget.diameter/2+5.5, x=ringTarget.sx, y=ringTarget.sy
+        ctx.save()
+        ctx.strokeStyle=dark?'#86a0ff':'#3d6bf3'; ctx.lineWidth=1.4
+        ctx.setLineDash([3,3]); ctx.lineDashOffset=reducedMotion ? 0 : -(time*.018)%6
+        ctx.beginPath(); ctx.arc(x,y,r,0,turn); ctx.stroke()
+        ctx.restore()
+        if (!reducedMotion) movingLight=true
       }
       return movingLight
     }
@@ -835,7 +1000,7 @@
         y:north*a.cp+front*a.sp, z:-east*a.sx+(front*a.cp-north*a.sp)*a.cx}
       return graph.regions.findIndex(region=>!region.domain.deleted && root.KnowledgeDomainAtlas.inside(region,normal))
     }
-    return {layer, mirror, backDirection, diameter, resize, paint, showTip, boxes:()=>boxes, regionAt, containsGlobe,
+    return {layer, mirror, backDirection, diameter, resize, paint, showTip, setPeek, setPreview, boxes:()=>boxes, regionAt, containsGlobe,
       destroy() { stopPageTimer() }}
   }
   root.KnowledgeStarChart={mount}

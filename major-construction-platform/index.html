@@ -36,9 +36,20 @@
     <script src="./src/employment/views.js"></script>
     <script src="./src/employment/element.js"></script>
     <script src="./src/graduate-analysis/data.js"></script>
+    <script src="./src/graduate-analysis/model.js"></script>
     <script src="./src/graduate-analysis/element.js"></script>
+    <script src="./src/decision-center/attainment.js"></script>
+    <script src="./src/decision-center/report-model.js"></script>
+    <script src="./src/decision-center/report-views.js"></script>
+    <script src="./src/decision-center/report-overview.js"></script>
+    <script src="./src/decision-center/report-runtime.js"></script>
+    <script src="./src/decision-center/reports.js"></script>
     <script src="./src/results-home/motion.js"></script>
     <script src="./src/results-home/element.js"></script>
+    <script src="./src/results-home/future-center-data.js"></script>
+    <script src="./src/results-home/future-center-spatial-3d.js"></script>
+    <script src="./src/results-home/future-center-spatial.js"></script>
+    <script src="./src/results-home/future-center.js"></script>
     <script src="./src/results-home/editor.js"></script>
     <script src="./src/results-home/industry-editor.js"></script>
     <script src="./src/results-home/industry-model.js"></script>
@@ -58,12 +69,21 @@
     <script src="./src/knowledge-domain/model.js"></script>
     <script src="./src/knowledge-domain/editor.js"></script>
     <script src="./src/knowledge-domain/workbook.js"></script>
+    <script src="./src/app/graph-presentation.js"></script>
     <script src="./src/knowledge-domain/element.js"></script>
     <script src="./src/ability-dimension/model.js"></script>
     <script src="./src/ability-dimension/honeycomb.js"></script>
     <script src="./src/ability-dimension/element.js"></script>
     <script src="./src/quality-goal/model.js"></script>
+    <script src="./src/quality-goal/practices.js"></script>
     <script src="./src/quality-goal/element.js"></script>
+    <script src="./src/professional-problem/model.js"></script>
+    <script src="./src/professional-problem/fishbone.js"></script>
+    <script src="./src/professional-problem/wings.js"></script>
+    <script src="./src/professional-problem/element.js"></script>
+    <script src="./src/major-panorama/model.js"></script>
+    <script src="./src/major-panorama/relations.js"></script>
+    <script src="./src/major-panorama/element.js"></script>
     <script src="./src/talent-plan/views.js"></script>
     <script src="./src/talent-plan/element.js"></script>
     <script src="./src/pdf-preview/element.js"></script>
@@ -338,7 +358,7 @@
           (new URLSearchParams(window.location.search).get('cmsIndustryEducationModel') || '').toLowerCase()
         )
         const resultsPortalNav = ['首页', '培养方案', '岗位中心', '产教模型', '课程体系', '专业引擎', 'AI工具箱', '智能体', '资源地图', '教学百宝箱']
-        const resultsEngineTabs = ['知识领域图谱', '能力维度图谱', '素质目标图谱', '共建课程群图谱']
+        const resultsEngineTabs = ['知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱']
         const staticResultsMajorName = '智能建造工程专业'
         const staticResultsMajorSummary = '智能建造工程专业面向建筑业数字化转型与绿色低碳建造需求，聚焦BIM协同设计、智慧工地管理、装配式建造、智能检测监测与建筑机器人应用等核心方向，培养具备工程识图、数字建模、施工组织、智能装备应用和项目协同管理能力的高素质技术技能人才。'
         const staticOpenDesignGraphUrl = './public/opendesign/industry-education-graph-prototype.html'
@@ -362,6 +382,7 @@
           const url = new URL(window.location.href)
           url.searchParams.delete('view')
           url.searchParams.delete('job')
+          if (view !== 'decision-center') url.searchParams.delete('decisionPage')
           if (view) url.searchParams.set('view', view)
           Object.entries(extraParams).forEach(([key, value]) => {
             if (value === undefined || value === null || value === '') url.searchParams.delete(key)
@@ -1545,7 +1566,8 @@
             ${activeStaticResultsTab === '知识领域图谱' ? '<section class="results-knowledge-domain" data-results-panel="知识领域图谱"><knowledge-domain-graph data-presentation="results"></knowledge-domain-graph></section>' : ''}
             ${activeStaticResultsTab === '能力维度图谱' ? '<section class="results-ability-dimension" data-results-panel="能力维度图谱"><ability-dimension-graph data-presentation="results"></ability-dimension-graph></section>' : ''}
             ${activeStaticResultsTab === '素质目标图谱' ? '<section class="results-quality-goal" data-results-panel="素质目标图谱"><quality-goal-graph data-presentation="results"></quality-goal-graph></section>' : ''}
-            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
+            ${activeStaticResultsTab === '专业问题图谱' ? '<section class="results-professional-problem" data-results-panel="专业问题图谱"><professional-problem-graph data-presentation="results"></professional-problem-graph></section>' : ''}
+            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
           </main>`
         }
         const resultsMenuHtml = `
@@ -1564,7 +1586,7 @@
             <button class="module-tab ${activeModule === 'engine' ? 'active' : ''}" data-module="engine"><span class="tab-icon">✦</span>专业引擎</button>
             <button class="module-tab ${activeModule === 'job' ? 'active' : ''}" data-module="job"><span class="tab-icon">◎</span>产教模型</button>
             <button class="module-tab ${activeModule === 'course-model' ? 'active' : ''}" data-open-course-model><span class="tab-icon">✣</span>专业模型</button>
-            <button class="module-tab ${activeModule === 'decision' ? 'active' : ''}" data-module="decision"><span class="tab-icon">AI</span>智慧专业</button>
+            <button class="module-tab ${activeModule === 'decision' ? 'active' : ''}" data-module="decision"><span class="tab-icon" aria-hidden="true">AI</span>决策中心</button>
             ${resultsMenuHtml}
             <button class="module-tab utility" data-open-member-dialog><span class="tab-icon">♙</span>成员</button>
           </nav>`
@@ -1573,7 +1595,7 @@
             <button class="module-tab"><span class="tab-icon">▤</span>知识库</button>
             <button class="module-tab active" data-open-course-model><span class="tab-icon">✣</span>课程模型</button>
             <button class="module-tab"><span class="tab-icon">✦</span>AI应用</button>
-            <button class="module-tab"><span class="tab-icon">AI</span>智慧专业</button>
+            <button class="module-tab" type="button" data-module="decision"><span class="tab-icon" aria-hidden="true">AI</span>决策中心</button>
             <button class="module-tab outline" data-results-open><span class="tab-icon">♥</span>建设成果展示</button>
             <button class="module-tab utility" data-open-member-dialog><span class="tab-icon">♙</span>成员</button>
           </nav>`
@@ -1632,16 +1654,7 @@
                       <strong>毕业分析</strong>
                     </button>
                     <div class="job-sub-menu job-research-menu-card job-graduate-overview-menu open">
-                      <button class="job-sub-button job-graduate-overview ${activeSection === 'graduate' ? 'selected' : ''}" type="button" data-job-section="graduate" ${activeSection === 'graduate' ? 'aria-current="page"' : ''}>毕业概览</button>
-                    </div>
-                  </div>
-                  <div class="job-menu-group">
-                    <button class="job-research-heading ${activeSection === 'employment' ? 'selected' : ''}" type="button" data-job-section="employment">
-                      <span class="job-research-icon job-employment-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19V5m0 14h16M8 15v-4m5 4V7m5 8v-6"/></svg></span>
-                      <strong>就业分析</strong>
-                    </button>
-                    <div class="job-sub-menu job-research-menu-card open" aria-hidden="false">
-                      ${(window.EmploymentData?.pages || []).map(([key,label]) => `<button class="job-sub-button" data-employment-page="${key}">${label}</button>`).join('')}
+                      ${(window.GraduateAnalysisPages || [['units', '单位排名'], ['destinations', '升学去向'], ['region', '区域分布'], ['employers', '单位分析']]).map(([key, label]) => `<button class="job-sub-button job-graduate-overview" type="button" data-graduate-page="${key}">${label}</button>`).join('')}
                     </div>
                   </div>
                   <div class="job-menu-group">
@@ -1765,12 +1778,14 @@
               </section>`}
             </div>` + shellEnd
         }
+        const engineGraphViews = ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph']
         const engineHtml = (section = 'major-graph') => {
           const sections = [
             ['major-graph', '专业全景图谱', false],
             ['knowledge-domain-graph', '知识领域图谱', true],
             ['ability-dimension-graph', '能力维度图谱', false],
             ['quality-goal-graph', '素质目标图谱', false],
+            ['professional-problem-graph', '专业问题图谱', false],
             ['course-group-graph', '共建课程群图谱', false],
             ['knowledge', '专业建设智库', true]
           ]
@@ -1822,13 +1837,13 @@
             </section>`
           const majorGraphContent = `
             <section class="engine-major-graph" aria-label="专业全景图谱">
-              <div class="opendesign-graph-frame-shell">
+              <major-panorama><div class="opendesign-graph-frame-shell">
                 <iframe
                   class="opendesign-graph-frame"
                   src="./public/opendesign/industry-education-graph-prototype.html?odVersion=20261010-major-engine-knowledge-v5&amp;theme=light&amp;themeLock=light&amp;embedScene=major-engine&amp;industryEducationModel=${staticIndustryEducationModelEnabled ? 'enabled' : 'disabled'}"
                   title="产业专业图谱"
                 ></iframe>
-              </div>
+              </div></major-panorama>
             </section>`
           const placeholderContent = `
             <div class="engine-placeholder">
@@ -1852,24 +1867,39 @@
                     <div class="engine-brand talent-menu-heading"><span class="engine-brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>专业引擎</strong></div>
                     <nav class="engine-side-nav" aria-label="专业引擎菜单">${navigation}</nav>
                   </aside>
-                  <section class="engine-board ${activeSection === 'major-graph' ? 'is-graph' : ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(activeSection) ? 'is-domain' : activeSection === 'knowledge' ? '' : 'is-placeholder'}">
-                    ${activeSection === 'major-graph' ? majorGraphContent : activeSection === 'knowledge-domain-graph' ? '<knowledge-domain-graph></knowledge-domain-graph>' : activeSection === 'ability-dimension-graph' ? '<ability-dimension-graph></ability-dimension-graph>' : activeSection === 'quality-goal-graph' ? '<quality-goal-graph></quality-goal-graph>' : activeSection === 'knowledge' ? knowledgeContent : placeholderContent}
+                  <section class="engine-board ${activeSection === 'major-graph' ? 'is-graph' : engineGraphViews.includes(activeSection) ? 'is-domain' : activeSection === 'knowledge' ? '' : 'is-placeholder'}">
+                    ${activeSection === 'major-graph' ? majorGraphContent
+                      : engineGraphViews.includes(activeSection) ? `<${activeSection}></${activeSection}>`
+                      : activeSection === 'knowledge' ? knowledgeContent : placeholderContent}
                   </section>
                 </div>
               </section>
             </main>`
         }
         const bindDomainContext = (catalogAvailable = true) => {
+          const panorama = app.querySelector('major-panorama')
+          if (panorama) {
+            panorama.context = {
+              catalogAvailable,
+              industryEnabled: staticIndustryEducationModelEnabled,
+              chains: staticChainsForView(),
+              segments: staticIndustriesForView(),
+              jobs: staticTemplateImported || staticAddedJobs.length ? getStaticBuildJobs() : staticJobs,
+              industryLinks: staticIndustryChainRelationsForView(),
+              jobLinks: staticJobIndustryRelationsForView()
+            }
+            return
+          }
           const quality = app.querySelector('.engine-board quality-goal-graph')
           if (quality) {
             quality.requirements = staticQualityRequirements()
             app.querySelector('.topbar .brand strong').textContent = quality.context.major
             return
           }
-          const graph = app.querySelector('knowledge-domain-graph, ability-dimension-graph')
+          const graph = app.querySelector('knowledge-domain-graph, ability-dimension-graph, professional-problem-graph')
           if (!graph) return
           const url = new URL(window.location.href)
-          graph.context = graph.localName === 'ability-dimension-graph'
+          graph.context = graph.localName !== 'knowledge-domain-graph'
             ? AbilityDimensionModel.context(url, {catalogAvailable})
             : KnowledgeDomainContext.build(url, {catalogAvailable, selection: 'knowledge-domain'})
           app.querySelector('.topbar .brand strong').textContent = graph.context.major
@@ -1990,7 +2020,7 @@
           if (activeStaticResultsTab === '岗位中心') renderResultsGraph(shouldAnimateGraphMode)
           const graph = app.querySelector('.results-knowledge-domain knowledge-domain-graph')
           if (graph) graph.context = KnowledgeDomainContext.build(new URL(window.location.href), { selection: 'knowledge-domain' })
-          const abilityGraph = app.querySelector('.results-ability-dimension ability-dimension-graph')
+          const abilityGraph = app.querySelector('.results-ability-dimension ability-dimension-graph, .results-professional-problem professional-problem-graph')
           if (abilityGraph) abilityGraph.context = AbilityDimensionModel.context(new URL(window.location.href))
           const quality = app.querySelector('.results-quality-goal quality-goal-graph')
           if (quality) quality.requirements = staticQualityRequirements()
@@ -6273,19 +6303,38 @@ ${advice}`
           staticIndustryChainViewMode = mode === 'sankey' ? 'sankey' : 'treemap'
           renderIndustry('chain', { preserveScroll: true })
         }
-        const renderGraduateAnalysis = () => {
+        const renderGraduateAnalysis = (page = 'units') => {
+          const pages = window.GraduateAnalysisPages || [['units', '单位排名'], ['destinations', '升学去向'], ['region', '区域分布'], ['employers', '单位分析']]
+          const safePage = pages.some(([key]) => key === page) ? page : 'units'
           const existing = app.querySelector('graduate-analysis')
           if (existing) {
-            existing.showOverview()
-            return
+            existing.setAttribute('graduate-tab', safePage)
+            syncStaticViewUrl('graduate-analysis', { tab: null, professionalTab: null, reportView: null, graduatePage: safePage })
+          } else {
+            syncStaticViewUrl('graduate-analysis', { tab: null, professionalTab: null, reportView: null, graduatePage: safePage })
+            const menuScroll = app.querySelector('.job-module-menu')?.scrollTop
+            app.innerHTML = shellStart('job', 'graduate') + `<graduate-analysis graduate-tab="${safePage}"></graduate-analysis>` + shellEnd
+            const menu = app.querySelector('.job-module-menu')
+            if (menuScroll !== undefined) menu.scrollTop = menuScroll
           }
-          syncStaticViewUrl('graduate-analysis', { tab: null, professionalTab: null, reportView: null })
-          const menuScroll = app.querySelector('.job-module-menu')?.scrollTop
-          app.innerHTML = shellStart('job', 'graduate') + '<graduate-analysis></graduate-analysis>' + shellEnd
-          const menu = app.querySelector('.job-module-menu')
-          if (menuScroll !== undefined) menu.scrollTop = menuScroll
+          app.querySelectorAll('[data-graduate-page]').forEach(button => {
+            const active = button.dataset.graduatePage === safePage
+            button.classList.toggle('selected', active)
+            if (active) button.setAttribute('aria-current', 'page')
+            else button.removeAttribute('aria-current')
+          })
           document.title = '毕业分析 · 内蒙古大学计算机学院'
         }
+        app.addEventListener('graduate-page-change', event => {
+          const nextPage = event.detail?.page || 'units'
+          syncStaticViewUrl('graduate-analysis', { tab: null, professionalTab: null, reportView: null, graduatePage: nextPage })
+          app.querySelectorAll('[data-graduate-page]').forEach(button => {
+            const active = button.dataset.graduatePage === nextPage
+            button.classList.toggle('selected', active)
+            if (active) button.setAttribute('aria-current', 'page')
+            else button.removeAttribute('aria-current')
+          })
+        })
         const renderEmployment = (page = 'overview') => {
           const safePage = window.EmploymentModel.filters({ page }).page
           const existing = app.querySelector('employment-analysis')
@@ -6444,7 +6493,7 @@ ${advice}`
         })
         renderEngine = (section = staticEngineSection) => {
           if (staticReportGenerationPending) invalidateStaticReportGeneration()
-          syncStaticViewUrl(['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(section) ? section : '')
+          syncStaticViewUrl(engineGraphViews.includes(section) ? section : '')
           staticEngineSection = section
           app.innerHTML = engineHtml(section)
           bindDomainContext(staticTalentModuleAvailable('courses'))
@@ -6459,7 +6508,7 @@ ${advice}`
           { key: 'hub', title: '专业决策中枢', icon: '◈', items: [{ key: 'overview', label: '专业全局概览' }] },
           { key: 'governance', title: '专业建设治理', icon: '◫', items: [{ key: 'plan-analysis', label: '培养方案分析' }, { key: 'course-diagnosis', label: '课程体系诊断' }] },
           { key: 'quality', title: '专业质量监控', icon: '◬', items: [{ key: 'outcome-analysis', label: '专业达成度分析' }, { key: 'student-analysis', label: '学生培养分析' }, { key: 'improvement', label: '专业改进建议' }] },
-          { key: 'runtime', title: '专业运行数据', icon: '◭', items: [{ key: 'ai-course', label: 'AI课程运行' }, { key: 'insight-diagnosis', label: '应用洞察诊断' }, { key: 'runtime-monitor', label: '运行监控' }] }
+          { key: 'runtime', title: '专业运行数据', icon: '◭', items: [{ key: 'ai-course', label: 'AI课程运行' }, { key: 'insight-diagnosis', label: '应用洞察诊断' }, { key: 'runtime-monitor', label: '个性化学习路径' }] }
         ]
         const decisionImprovementPage = {
           states: {
@@ -6672,8 +6721,8 @@ ${advice}`
         const clearDecisionPlanTimer = () => {}
         const clearDecisionCourseTimer = () => {}
         const decisionSidebarHtml = () => `
-          <aside class="decision-sidebar">
-            ${decisionMenuGroups.map((group) => `<section class="decision-side-group"><header class="decision-side-group-title"><span>${group.icon}</span><strong>${group.title}</strong></header>${group.items.map((item) => `<button class="decision-side-item ${activeDecisionPage === item.key ? 'active' : ''}" type="button" data-decision-group="${group.key}" data-decision-page="${item.key}">${item.label}</button>`).join('')}</section>`).join('')}
+          <aside class="decision-sidebar" aria-label="决策中心导航">
+            ${decisionMenuGroups.map((group) => `<section class="decision-side-group"><header class="decision-side-group-title"><span aria-hidden="true">${group.icon}</span><strong>${group.title}</strong></header>${group.items.map((item) => `<button class="decision-side-item ${activeDecisionPage === item.key ? 'active' : ''}" type="button" data-decision-group="${group.key}" data-decision-page="${item.key}" ${activeDecisionPage === item.key ? 'aria-current="page"' : ''}>${item.label}</button>`).join('')}</section>`).join('')}
           </aside>`
         const renderDecisionOverview = () => `
           <header class="decision-overview-head"><div><span>专业决策中枢</span><h2>专业全局概览</h2></div><button class="decision-version-switch" type="button">2026版</button></header>
@@ -6786,21 +6835,64 @@ ${advice}`
                   ${staticAiAnalysisReportHtml(advice)}
                   <p class="ai-analysis-source-note">${staticEscapeText(advice.sourceNote)}</p>
                 </div>
-                ${staticAiPlanSimulatorHtml()}
               </section>
           `
         }
         const renderDecisionCenter = () => {
           if (staticReportGenerationPending) invalidateStaticReportGeneration()
-          syncStaticViewUrl('decision-center')
+          syncStaticViewUrl('decision-center', { decisionPage: activeDecisionPage })
+          const isAttainment = activeDecisionPage === 'outcome-analysis'
+          const reportPage = globalThis.DecisionReportPages?.has(activeDecisionPage)
           let body = ''
-          if (activeDecisionPage === 'overview') body = renderDecisionOverview()
+          if (isAttainment) body = '<decision-attainment></decision-attainment>'
+          else if (reportPage) body = '<decision-reports></decision-reports>'
+          else if (activeDecisionPage === 'overview') body = renderDecisionOverview()
           else if (activeDecisionPage === 'plan-analysis') body = renderDecisionPlanAnalysis()
           else if (activeDecisionPage === 'course-diagnosis') body = renderDecisionCourseDiagnosis()
           else if (activeDecisionPage === 'improvement') body = renderDecisionImprovement()
-          else body = `<section class="decision-placeholder-page"><header class="decision-report-heading"><span>决策中心</span><h2>${activeDecisionPage}</h2><p>该静态页面用于保留决策中心导航和状态恢复能力。</p></header><div class="decision-result-panel"><article class="decision-score-card"><span>状态</span><strong>已接入</strong><p>可继续补齐正式分析内容</p></article></div></section>`
-          app.innerHTML = `<main class="app-shell">${staticDockHtml()}<section class="workspace"><header class="topbar"><div class="brand"><span class="ai-mark">AI</span><strong>智能建造工程专业</strong></div>${topNavHtml('decision')}</header><div class="content-area decision-content-area">${decisionSidebarHtml()}<section class="canvas-card decision-center-card">${body}</section></div></section></main>`
+          else {
+            const item = decisionMenuGroups.flatMap(group => group.items).find(item => item.key === activeDecisionPage)
+            const messages = {
+              'student-analysis': '功能准备中',
+              'ai-course': '暂无课程运行记录。',
+              'insight-diagnosis': '功能准备中',
+              'runtime-monitor': '暂无学生的个性化学习路径。',
+            }
+            const studentPlan = activeDecisionPage === 'runtime-monitor'
+              ? `<a class="decision-attainment-review" href="${staticEscapeText(buildStaticViewUrl('student-career-plan'))}" target="_blank" rel="noopener">打开学生生涯规划</a>`
+              : ''
+            const preparing = ['student-analysis', 'insight-diagnosis'].includes(item.key)
+            body = `<section class="${preparing ? 'decision-coming-soon' : 'decision-placeholder-page'}"><header class="decision-report-heading"><h2>${item.label}</h2></header><p>${messages[item.key]}</p>${studentPlan ? `<div>${studentPlan}</div>` : ''}</section>`
+          }
+          app.innerHTML = `<main class="app-shell">${staticDockHtml()}<section class="workspace"><header class="topbar"><div class="brand"><span class="ai-mark">AI</span><strong>智能建造工程专业</strong></div>${topNavHtml('decision')}</header><div class="content-area decision-content-area${isAttainment || reportPage ? ' decision-attainment-view' : ''}">${decisionSidebarHtml()}<section class="canvas-card decision-center-card${isAttainment ? ' decision-attainment-workspace' : reportPage ? ' decision-reports-workspace' : ''}">${body}</section></div></section></main>`
+          if (reportPage) {
+            const report = app.querySelector('decision-reports')
+            report.page = activeDecisionPage
+            report.preferredMode = activeDecisionPage === 'plan-analysis' ? activeDecisionPlanModeTab : activeDecisionCourseTab
+            report.context = {
+              name: '智能建造工程专业',
+              version: '2026版本',
+              goals: staticTalentModuleAvailable('goals') ? staticTalentGoals : [],
+              requirements: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements : [],
+              courses: staticTalentModuleAvailable('courses') ? staticTalentCourses : [],
+              goalMatrix: staticTalentModuleAvailable('goalRequirementMatrix') ? staticMatrixRows : [],
+            }
+          }
+          if (isAttainment) {
+            app.querySelector('decision-attainment').plans = staticTalentPlanCreated ? [{
+              version: '2026版本',
+              requirementCount: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements.length : 0,
+              requirementCodes: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements.map(requirement => requirement.code) : [],
+              courseCount: staticTalentModuleAvailable('courses') ? staticTalentCourses.length : 0,
+            }] : []
+          }
         }
+        app.addEventListener('decision-attainment-navigate', (event) => {
+          const { section } = event.detail
+          markDecisionStateInactive()
+          if (section === 'weights') staticTalentMatrixTab = 'courseRequirement'
+          renderTalent(section === 'weights' ? '支撑矩阵' : section === 'courses' ? '课程管理' : '毕业要求')
+        })
         const triggerDecisionPlanAnalysis = (nextState = 'warning') => {
           decisionPlanStatus = nextState === 'result' ? 'result' : 'warning'
           renderDecisionCenter()
@@ -8142,7 +8234,7 @@ ${advice}`
         }
         let staticInitialViewRendered = false
         if (staticPageView === 'graduate-analysis') {
-          renderGraduateAnalysis()
+          renderGraduateAnalysis(staticUrlParams.get('graduatePage') || 'units')
           staticInitialViewRendered = true
         } else if (staticPageView === 'employment-analysis') {
           renderEmployment(staticUrlParams.get('employmentPage') || 'overview')
@@ -8161,11 +8253,20 @@ ${advice}`
 
         if (!staticInitialViewRendered) {
           const shouldRenderDecisionCenter = staticPageView === 'decision-center'
-          if (shouldRenderDecisionCenter) renderDecisionCenter()
-          else if (['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph'].includes(staticPageView)) renderEngine(staticPageView)
-          else if (staticPageView === 'course-model') renderCourseModel()
+          if (shouldRenderDecisionCenter) {
+            restoreDecisionState()
+            const requestedPage = staticUrlParams.get('decisionPage')
+            const group = decisionMenuGroups.find(item => item.items.some(page => page.key === requestedPage))
+            if (group) {
+              activeDecisionGroup = group.key
+              activeDecisionPage = requestedPage
+            }
+            saveDecisionState()
+            renderDecisionCenter()
+          } else if (staticPageView === 'course-model') renderCourseModel()
           else if (staticPageView === 'talent-compare') renderTalentSubsystem('compare')
           else if (staticPageView === 'ai-talent-plan') renderTalentSubsystem('ai')
+          else if (engineGraphViews.includes(staticPageView)) renderEngine(staticPageView)
           else renderIndustry('chain')
         }
         let regionMapTooltip = null
@@ -8540,6 +8641,7 @@ ${advice}`
           }
           if (target.closest('[data-module="decision"]')) {
             restoreDecisionState()
+            saveDecisionState()
             renderDecisionCenter()
             return
           }
@@ -8961,6 +9063,8 @@ ${advice}`
             toggleStaticJobMenu(jobMenu.dataset.jobMenu)
             return
           }
+          const graduatePage = target.closest('[data-graduate-page]')
+          if (graduatePage) { renderGraduateAnalysis(graduatePage.dataset.graduatePage); return }
           const employmentPage = target.closest('[data-employment-page]')
           if (employmentPage) { renderEmployment(employmentPage.dataset.employmentPage); return }
           const jobSection = target.closest('[data-job-section]')

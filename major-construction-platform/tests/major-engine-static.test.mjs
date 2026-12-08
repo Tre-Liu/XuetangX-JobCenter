@@ -6,7 +6,7 @@ import vm from 'node:vm'
 const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8')
 const talentCssSource = await readFile(new URL('../src/styles/20-talent.css', import.meta.url), 'utf8')
 const vueSource = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
-const rendererStart = indexSource.indexOf('const engineHtml =')
+const rendererStart = indexSource.indexOf('const engineGraphViews =')
 const rendererEnd = indexSource.indexOf('const courseModelHtml =', rendererStart)
 const interactionStart = indexSource.indexOf('const handleStaticEngineInteraction =')
 const interactionEnd = indexSource.indexOf('const courseModelHtml =', interactionStart)
@@ -137,6 +137,14 @@ test('素质目标图谱在两个入口呈现同一张思维导图', () => {
   assert.match(vueSource, /<quality-goal-graph/)
 })
 
+test('专业问题图谱共用专业引擎和成果页组件', () => {
+  assert.match(renderMajorEngine('professional-problem-graph'), /<professional-problem-graph>/)
+  for (const source of [indexSource, vueSource]) {
+    assert.match(source, /<professional-problem-graph data-presentation="results"/)
+    assert.match(source, /'素质目标图谱', '专业问题图谱', '共建课程群图谱'/)
+  }
+})
+
 test('静态专业引擎未开放的图谱栏目继续渲染统一占位状态', () => {
   const html = renderMajorEngine('course-group-graph')
 
@@ -144,12 +152,12 @@ test('静态专业引擎未开放的图谱栏目继续渲染统一占位状态',
   assert.match(html, /engine-lock-scene/)
 })
 
-test('静态专业引擎提供六个可切换栏目和两条分组线', () => {
+test('静态专业引擎提供七个可切换栏目和两条分组线', () => {
   const html = renderMajorEngine()
   const controls = html.match(/data-engine-section=/g) ?? []
   const dividers = html.match(/class="engine-nav-divider"/g) ?? []
 
-  assert.equal(controls.length, 6)
+  assert.equal(controls.length, 7)
   assert.equal(dividers.length, 2)
   assert.match(html, />专业全景图谱<\/button>/)
   assert.match(html, />共建课程群图谱<\/button>/)

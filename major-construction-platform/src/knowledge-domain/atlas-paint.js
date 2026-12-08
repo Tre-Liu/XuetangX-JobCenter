@@ -3,7 +3,7 @@
   const tau=2*Math.PI
   const day={
     starCool:'#6889af',starWarm:'#a58b69',
-    mapOcean:'#eef5f9',mapGrid:'#d6e2e9',mapBorder:'95',mapFill:'25',
+    mapOcean:'#eff4ff',mapGrid:'#d6e0f5',mapBorder:'ad',mapFill:'3b',
     ocean:[[0,'#fbfdff'],[.68,'#edf5fa'],[.94,'#dcebf4'],[1,'#dbe9f2']],
     rim:'#b4cddc',outerRim:'#dceaf2',graticule:'#97b3c442',
     land:{rear:'03',overview:'0c',selected:'0e',nearby:'05',linked:'24',muted:'04'},
@@ -12,7 +12,7 @@
   }
   const night={
     starCool:'#c6dfff',starWarm:'#efdab6',
-    mapOcean:'#102133',mapGrid:'#20394b',mapBorder:'c0',mapFill:'35',
+    mapOcean:'#0b1020',mapGrid:'#213047',mapBorder:'b8',mapFill:'47',
     ocean:[[0,'#27435924'],[.66,'#172e4226'],[.91,'#1226362a'],[1,'#33566b38']],
     rim:'#8fc1db50',outerRim:'#6195b518',graticule:'#96c3db1c',
     land:{rear:'03',overview:'0e',selected:'14',nearby:'07',linked:'1c',muted:'04'},

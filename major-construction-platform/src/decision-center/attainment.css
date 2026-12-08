@@ -1,0 +1,630 @@
+.decision-attainment-view {
+  background: #dbe6fd;
+}
+
+.decision-attainment-view:has(.decision-attainment-workspace) {
+  background: #d4e1fb;
+}
+
+.decision-attainment-view::before {
+  content: none;
+}
+
+.decision-center-card.decision-attainment-workspace {
+  min-width: 0;
+  margin: 16px 20px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+decision-attainment {
+  --attainment-surface: #eef2ff;
+  --attainment-card: #f9fbff;
+  --attainment-text: #213254;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--attainment-text);
+  container-type: inline-size;
+}
+
+.decision-attainment-heading {
+  display: flex;
+  min-height: 58px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px clamp(14px, 2.1vw, 32px);
+  border-radius: 12px;
+  background: var(--attainment-surface);
+}
+
+.decision-attainment-heading h2 {
+  min-width: 0;
+  margin: 0;
+  color: #282e3a;
+  font-size: clamp(16px, 1.28vw, 18px);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.decision-attainment-heading select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: #354da6;
+  font: inherit;
+  font-size: 12px;
+  background: #dce3ff;
+}
+
+.decision-attainment-file {
+  position: relative;
+  display: inline-flex;
+  min-height: 28px;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  border: 1px solid #c6d4f5;
+  border-radius: 6px;
+  color: #34519a;
+  background: var(--attainment-surface);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.decision-attainment-file:hover {
+  background: #e2eaff;
+}
+
+.decision-attainment-file:focus-within {
+  outline: 2px solid #426afb;
+  outline-offset: 2px;
+}
+
+.decision-attainment-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.decision-attainment-import-status {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: #aa2d3a;
+  background: #fff1f3;
+  font-size: 13px;
+}
+
+.decision-attainment-body {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.decision-attainment-report,
+.decision-attainment-overlay {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.decision-attainment-report[inert] {
+  overflow: hidden;
+}
+
+.decision-attainment-grid {
+  display: grid;
+  min-height: clamp(320px, calc((100dvh - 120px) * .65), 488px);
+  grid-template-columns: minmax(0, 0.46fr) minmax(0, 0.54fr);
+  gap: 12px;
+}
+
+.decision-attainment-card {
+  min-width: 0;
+  padding: 22px clamp(14px, 1.95vw, 30px) 26px;
+  border: 1px solid #e4ebfb;
+  border-radius: 12px;
+  background: var(--attainment-card);
+}
+
+.decision-attainment-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: clamp(15px, 1.18vw, 16px);
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.decision-attainment-card h3::before {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #f0ccff 2%, #5b59dc 57%, #7e69ee);
+  content: '';
+  transform: rotate(45deg);
+}
+
+.decision-attainment-summary {
+  display: flex;
+  flex-direction: column;
+}
+
+.decision-attainment-gauge {
+  position: relative;
+  display: grid;
+  width: min(100%, 306px, max(158px, calc(100dvh - 310px)));
+  aspect-ratio: 1;
+  margin: clamp(14px, 3vh, 28px) auto 5px;
+  place-items: center;
+}
+
+.decision-attainment-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 242deg, #6485f4 0deg var(--attainment-progress), #e7edff var(--attainment-progress) 236deg, transparent 236deg);
+  mask: radial-gradient(farthest-side, transparent 90%, #000 90.5%);
+}
+
+.decision-attainment-marker {
+  position: absolute;
+  inset: 4.75% 0;
+  pointer-events: none;
+  transform: rotate(calc(-118deg + var(--attainment-progress)));
+}
+
+.decision-attainment-marker::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: clamp(10px, 6.4%, 22px);
+  aspect-ratio: 1;
+  border: 3px solid #f9fbff;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #89a2fb, #4c72ed);
+  box-shadow: 0 2px 8px #647cbb55;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.decision-attainment-gauge::before {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 242deg, #b8c8ef 0deg 0.85deg, transparent 0.85deg 4.5deg);
+  mask-image: conic-gradient(from 242deg, #000 0deg 236deg, transparent 236deg), radial-gradient(farthest-side, transparent 93%, #000 94%);
+  mask-composite: intersect;
+  content: '';
+}
+
+.decision-attainment-gauge-value {
+  display: grid;
+  gap: 12px;
+  color: #3958a0;
+  line-height: 1.35;
+  text-align: center;
+  transform: translateY(-24%);
+}
+
+.decision-attainment-gauge-value strong {
+  color: #205bd6;
+  font-size: clamp(25px, 3.2vw, 34px);
+  font-weight: 700;
+}
+
+.decision-attainment-stat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  margin-block: auto 12px;
+  color: #3c5598;
+  font-size: 14px;
+}
+
+.decision-attainment-stat > span {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: radial-gradient(circle, #22a4bd 0 8px, #e4f5fa 8.5px);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.decision-attainment-stat strong {
+  display: block;
+  margin-top: 6px;
+  color: #273f9a;
+}
+
+.decision-attainment-comparison {
+  display: flex;
+  flex-direction: column;
+}
+
+.decision-attainment-comparison > p {
+  align-content: center;
+  align-self: stretch;
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
+.decision-attainment-card p {
+  color: #607393;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.decision-attainment-report[inert] .decision-attainment-comparison > p,
+.decision-attainment-report[inert] .decision-attainment-details > * {
+  visibility: hidden;
+}
+
+.decision-attainment-details {
+  min-height: 300px;
+  margin-top: 12px;
+}
+
+.decision-attainment-review {
+  display: inline-block;
+  padding: 7px 12px;
+  border: 1px solid #b9cafa;
+  border-radius: 7px;
+  color: #3152a3;
+  background: #f2f6ff;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.decision-attainment-overlay {
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: rgba(37, 49, 81, 0.5);
+}
+
+.decision-attainment-checks {
+  width: min(100%, 416px);
+  flex: 0 0 auto;
+  margin: auto;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.decision-attainment-checks header {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 13px clamp(14px, 2.35vw, 36px);
+  border-bottom: 1px solid #e5ebf9;
+}
+
+.decision-attainment-checks h3 {
+  margin: 0;
+  color: #17284e;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.decision-attainment-close {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 6px;
+  color: #5a6b8d;
+  background: transparent;
+  font-size: 19px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.decision-attainment-close:hover {
+  background: #f2f5fc;
+}
+
+.decision-attainment-checklist {
+  padding: 12px clamp(14px, 2.35vw, 36px) 32px;
+}
+
+.decision-attainment-checklist p {
+  margin: 0 0 12px;
+  color: #536891;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.decision-attainment-checklist ul {
+  display: grid;
+  gap: 11px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decision-attainment-checklist li {
+  display: flex;
+  min-width: 0;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid #d7e0fa;
+  border-radius: 8px;
+  color: #37486b;
+  background: #edf2ff;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.decision-attainment-checklist button {
+  min-width: 77px;
+  min-height: 28px;
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid #aabfee;
+  border-radius: 6px;
+  color: #435985;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.decision-attainment-checklist button:hover {
+  background: #e0e9ff;
+}
+
+.decision-attainment-checklist .decision-attainment-setup-primary {
+  border-color: #155cf8;
+  color: #fff;
+  background: #155cf8;
+}
+
+.decision-attainment-checklist .decision-attainment-setup-primary:hover {
+  background: #0f4eda;
+}
+
+.decision-attainment-checklist .decision-attainment-missing {
+  color: #c93146;
+}
+
+.decision-attainment-bars {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0;
+  list-style: none;
+}
+
+.decision-attainment-bars li {
+  display: grid;
+  grid-template-columns: minmax(48px, auto) minmax(0, 1fr) 50px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.decision-attainment-bars meter {
+  width: 100%;
+  height: 16px;
+  accent-color: #456ee7;
+}
+
+@container (max-width: 640px) {
+  .decision-attainment-grid {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .decision-attainment-comparison {
+    min-height: 140px;
+  }
+
+  .decision-attainment-details {
+    min-height: 166px;
+  }
+}
+
+@container (max-width: 440px) {
+  .decision-attainment-heading {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 8px 12px;
+  }
+
+  .decision-attainment-file {
+    margin-inline-start: 0;
+  }
+
+  .decision-attainment-report,
+  .decision-attainment-overlay {
+    padding-block-end: 64px;
+  }
+
+  .decision-attainment-checklist li {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .decision-center-card.decision-attainment-workspace {
+    margin: 8px;
+  }
+}
+
+html:has(.decision-content-area),
+body:has(.decision-content-area),
+#app:has(.decision-content-area) {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.app-shell:has(.decision-content-area) {
+  width: calc(100vw / var(--workspace-scale));
+  height: calc(100dvh / var(--workspace-scale));
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.workspace:has(.decision-content-area),
+.decision-content-area {
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.decision-content-area .decision-sidebar {
+  width: clamp(146px, 12vw, 200px);
+  flex: 0 0 clamp(146px, 12vw, 200px);
+  gap: 10px;
+  padding: 12px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #e9effd;
+}
+
+.decision-content-area .decision-side-group {
+  flex: 0 0 auto;
+  gap: 7px;
+  padding: 0 8px 10px;
+  border-bottom: 1px solid #dce5f7;
+  border-radius: 0;
+}
+
+.decision-content-area .decision-side-group:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.decision-content-area .decision-side-group-title {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 0 0 3px;
+  text-align: center;
+}
+
+.decision-content-area .decision-side-group-title span {
+  width: 25px;
+  height: 25px;
+  color: #5356d6;
+  background: linear-gradient(140deg, #f0eeff, #c6d2ff);
+}
+
+.decision-content-area .decision-side-item {
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 7px;
+  color: #46588a;
+  background: #f5f7ff;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.decision-content-area .decision-side-item.active {
+  color: #fff;
+  background: linear-gradient(105deg, #2959eb, #794bdb);
+  box-shadow: none;
+}
+
+@media (max-width: 1180px) {
+  .workspace:has(.decision-content-area) .module-nav {
+    justify-content: flex-start;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+  }
+
+  .workspace:has(.decision-content-area) .module-nav > * {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell:has(.decision-content-area) > .dock {
+    display: none;
+  }
+
+  .workspace:has(.decision-content-area) .topbar {
+    height: auto;
+    min-height: var(--topbar-height);
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .workspace:has(.decision-content-area) .module-nav {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .decision-content-area .decision-sidebar {
+    width: 110px;
+    flex-basis: 110px;
+    padding: 8px 5px;
+  }
+
+  .decision-content-area .decision-side-group {
+    padding-inline: 2px;
+  }
+
+  .decision-content-area .decision-side-group-title strong,
+  .decision-content-area .decision-side-item {
+    font-size: 12px;
+  }
+
+  .decision-content-area .decision-center-card:not(.decision-attainment-workspace) {
+    min-width: 0;
+    margin: 8px;
+    padding: 10px;
+  }
+}

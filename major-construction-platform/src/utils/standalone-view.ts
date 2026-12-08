@@ -8,7 +8,13 @@ export const buildStandaloneViewUrl = (
   }
 
   const url = new URL('./index.html', window.location.href)
-  url.search = ''
+  const current = new URLSearchParams(window.location.search)
+  if (view === 'results-portal' || current.get('view') === 'results-portal' && !view) {
+    for (const field of ['schoolId', 'schoolName', 'workspaceId', 'projectId', 'majorId', 'majorCode', 'majorName']) {
+      const value = current.get(field)
+      if (value) url.searchParams.set(field, value)
+    }
+  }
   url.searchParams.set('view', view)
   Object.entries(extraParams).forEach(([key, value]) => {
     url.searchParams.set(key, value)

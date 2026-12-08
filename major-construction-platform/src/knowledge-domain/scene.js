@@ -2,8 +2,10 @@
 ;(function (global) {
   'use strict'
 
-  const PALETTE = ['#386fe3', '#179c96', '#9564d5', '#de8650', '#d95d87', '#5b9c53',
-    '#498bb1', '#b577c2', '#bd9938', '#6082d1', '#41a98a', '#cf7061']
+  const PALETTE = ['#355DCB', '#5C89C2', '#716EB3', '#5537AE', '#9556BA', '#AF429D', '#BA592F',
+    '#1696A9', '#086A70', '#086D9F', '#236841', '#687F2E', '#219B7A', '#986B12']
+  const DARK_PALETTE = ['#74C0FC', '#43C3FF', '#5B8DFF', '#876CFF', '#B5B5FF', '#D578FF', '#C084FC',
+    '#45CAE4', '#3FD0D0', '#7CE6C9', '#9BE2C0', '#B6DC84', '#FFD676', '#FF9E6D']
   const GOLDEN = Math.PI * (3 - Math.sqrt(5))
   // Point sprites include the soft halo. Keep picking and the GPU at the same scale.
   const STREAM_COURSE_SCALE = 1.35
@@ -97,7 +99,7 @@
       const style = ci % LAYOUTS.length
       const group = { nodes: [], color: color(ci), index: ci, style, isCore: course?.isCore === true ||
         /专业核心/.test(String(course?.category || course?.type || '')) }
-      group.darkColor = darkCourseColor(group.color)
+      group.darkColor = DARK_PALETTE[ci % DARK_PALETTE.length] || darkCourseColor(group.color)
       groups.push(group)
       function add(name, x, y, z, unit, section, point, parent) {
         const path = [ci, unit, section, point]
@@ -999,7 +1001,7 @@
         chart.mirror.style.height = diameter+'px'
         chart.mirror.hidden = mapExpanded
         map.hidden = !mapExpanded
-        const mapW = mapExpanded ? Math.min(304,w-20) : diameter+8
+        const mapW = mapExpanded ? Math.min(304,w-20) : Math.max(diameter+8,78)
         const mapH = mapExpanded ? Math.min(174,h-16) : diameter+52
         locator.style.width=mapW+'px'; locator.style.height=mapH+'px'
         locator.style.top='10px'; locator.style.bottom='auto'
@@ -1149,7 +1151,8 @@
       const home = fit(null, homeYaw, homePitch)
       overviewDist = home.dist
       maxDist = Math.max(home.dist * 4.5, 200)
-      minDist = chart ? chartDistance(Math.min(w,h)*.475) : Math.min(4, home.dist * 0.025)
+      // Let the globe extend past the canvas so nearby knowledge points can spread out.
+      minDist = chart ? chartDistance(Math.min(w,h)*1.35) : Math.min(4, home.dist * 0.025)
       const heading = motion?.target || view
       const wasTravelling = Boolean(motion)
       motion = null
@@ -1173,7 +1176,7 @@
       if (!textWidths.has(key)) {
         if (measure) measure.font = (n.kind === 0 ? '600 ' : '500 ') + size + 'px ' + FONT
         const measured = measure ? measure.measureText(n.name).width : n.name.length * size
-        textWidths.set(key, Math.ceil(Math.min(measured, 174)) + (n.kind === 0 ? 16 : 12))
+        textWidths.set(key, Math.ceil(Math.min(measured, chart ? 196 : 174)) + (n.kind === 0 ? (chart ? 22 : 16) : 12))
       }
       return Math.min(textWidths.get(key), Math.max(48, w * 0.52))
     }
@@ -1195,7 +1198,8 @@
           if (!n.visible || !n.name) continue
           const hoveredCourse = goalView === 'stream' && n === hover && n.kind === 0
           if (chart) {
-            if (n !== selected && n !== hover && (n.kind === 0 ? n.domainMuted :
+            const showCourses = domainFocused || activeGoal !== null || Boolean(pointFilter) || Boolean(selected) || overviewDist / view.dist >= 1.14
+            if (n !== selected && n !== hover && (n.kind === 0 ? (!showCourses || n.domainMuted) :
                 !(selected && (n.parent === selected || n.accent >= .8)))) continue
           } else if (atlas && n !== selected && !hoveredCourse && !(domainFocused && n.kind === 0 && !n.domainMuted)) continue
           const scale=focal/n.depth, ratio=overviewDist/view.dist
@@ -1253,7 +1257,7 @@
         for (const [x, y] of positions) {
           if (x < 5 || y < 5 || x + lw > w - 5 || y + lh > h - 5) continue
           if(mapVisible && mapBox && x<mapBox.x+mapBox.w+3 && x+lw+3>mapBox.x && y<mapBox.y+mapBox.h+3 && y+lh+3>mapBox.y) continue
-          if (terrain?.boxes().some(r => x < r.x+r.w+2 && x+lw+2>r.x && y<r.y+r.h+2 && y+lh+2>r.y)) continue
+          if (terrain?.boxes().some(r => x < r.x+r.w+5 && x+lw+5>r.x && y<r.y+r.h+5 && y+lh+5>r.y)) continue
           if (hitLabels.some(r => x < r.x + r.w + 4 && x + lw + 4 > r.x && y < r.y + r.h + 3 && y + lh + 3 > r.y)) continue
           const candidate = { x, y, w: lw, h: lh, node: n }
           if (!dotCells[dotCell(x + lw / 2, y + lh / 2)]) { box = candidate; break }
@@ -1283,17 +1287,18 @@
         if(n.kind===3 && n.ci===selected?.ci) courseLeaves++
         const prominent=domainFocused || n===hover || (selected?.kind>0 && (n===selected || n.accent>=0.8))
         if (chart) {
-          const tint = n.domain !== undefined && domainsVisible && !graph.regions[n.domain]?.domain.deleted
-            ? graph.regions[n.domain].domain.color : courseTint(n.ci)
-          const pill = n.kind === 0 || n === hover || n === selected
-          el.style.background = pill ? (darkMode ? 'rgba(11,16,32,.82)' : 'rgba(255,255,255,.90)') : 'transparent'
-          el.style.border = pill ? '1px solid ' + tint + (n === hover || n === selected ? 'bb' : '58') : 'none'
-          el.style.boxShadow = pill ? 'inset 3px 0 ' + tint + ', 0 2px 8px rgba(4,6,16,.28)' : 'none'
-          el.style.padding = pill ? '0 7px 0 8px' : '0 5px'
-          el.style.borderRadius = pill ? '6px' : '4px'
-          el.style.fontWeight = prominent || n.kind === 0 ? '550' : '400'
-          const halo = darkMode ? '#080b15' : '#f6f8fc'
-          el.style.textShadow = pill ? 'none' : '0 0 2px ' + halo + ',0 0 4px ' + halo + ',0 0 10px ' + halo
+          const active = n === hover || n === selected
+          el.style.background = 'transparent'
+          el.style.border = 'none'
+          el.style.boxShadow = 'none'
+          el.style.padding = '0 5px'
+          el.style.borderRadius = '4px'
+          el.style.color = active ? (darkMode ? '#7ca5ff' : '#1561f8')
+            : darkMode ? (n.kind === 0 ? '#e5e6ea' : n.kind === 1 ? '#cbd2e7' : '#aeb8d7')
+            : (n.kind === 0 ? '#142346' : n.kind === 1 ? '#3a4865' : '#495d87')
+          el.style.fontWeight = active ? '600' : n.kind === 0 ? '540' : '430'
+          const halo = darkMode ? '#05070e' : '#eff4ff'
+          el.style.textShadow = `0 0 2px ${halo},0 0 4px ${halo},0 0 9px ${halo},0 1px 3px ${halo}`
         } else {
           el.style.background = prominent ? (darkMode?'#142a41':'rgba(255,255,255,.98)')
             : n.kind===1 ? (darkMode?'rgba(13,29,46,.82)':'rgba(255,255,255,.76)') : 'transparent'
@@ -1301,7 +1306,7 @@
           el.style.fontWeight = prominent?'700':n.kind<2?'600':'500'
         }
         const labelOpacity = distant ? clamp(0.32*view.dist/n.depth,0.20,0.38) : clamp(1.38*view.dist/n.depth,0.65,1)
-        el.style.opacity=String(!selected && n!==hover ? labelOpacity*(0.60+0.40*globeOpacity(n.depth,view.dist,graph.sphereRadius)) : labelOpacity)
+        el.style.opacity=chart && n===selected ? '0' : String(!selected && n!==hover ? labelOpacity*(0.60+0.40*globeOpacity(n.depth,view.dist,graph.sphereRadius)) : labelOpacity)
         el.hidden = false
         el.style.display = 'block'
         el.style.width = lw + 'px'; el.style.height = lh + 'px'
@@ -1621,7 +1626,10 @@
       goalView=value
       stage.dataset.goalView=value
       request()
-    }, refresh:request, focus, zoom, reset, pauseRotation, clearGoal, locateGoal, clearDomain, locateDomain, setDarkMode, setCrossCourseOnly, setPointFilter, captureFrame, setDomainsVisible(show) {
+    }, refresh:request, focus, zoom, reset, pauseRotation, clearGoal, locateGoal, clearDomain, locateDomain, setDarkMode, setCrossCourseOnly, setPointFilter, captureFrame,
+      setPeek(kind) { if (!destroyed) chart?.setPeek(kind) },
+      setPreview(target) { if (!destroyed) chart?.setPreview(target) },
+      setDomainsVisible(show) {
       if(destroyed || !atlas || domainsVisible===show) return
       domainsVisible=show
       if(!show) { clearGoal(); clearDomain() }

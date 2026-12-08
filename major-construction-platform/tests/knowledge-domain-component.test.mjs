@@ -138,6 +138,7 @@ test('the scene uses core course flags from matching catalogue IDs; a late loade
   finishLoad()
   await retired
   assert.equal(snapshot, undefined)
+  env.KnowledgeStarChart = {}
   panel.graph = makeGraph('甲专业')
   panel.graph.courses.push({ id: 'b', name: '课程甲', topics: [] })
   await panel.mountScene()
@@ -145,7 +146,7 @@ test('the scene uses core course flags from matching catalogue IDs; a late loade
   assert.equal(snapshot[1].isCore, false)
 })
 
-test('成果页首屏打开知识星图并播放开场，建设页仍默认使用土星环', async () => {
+test('成果页和建设页首屏均默认打开知识星图并播放开场', async () => {
   for (const presentation of ['results', 'editor']) {
     const { panel, env, records } = fixture()
     panel.dataset.presentation = presentation
@@ -156,10 +157,81 @@ test('成果页首屏打开知识星图并播放开场，建设页仍默认使�
       records.set(panel.storageKey, JSON.stringify({ graph }))
       panel.loadContext()
       await panel.mountScene()
-      assert.equal(mounted.goalView, presentation === 'results' ? 'chart' : 'ring')
-      assert.equal(mounted.playOpening, presentation === 'results')
+      assert.equal(mounted.goalView, 'chart')
+      assert.equal(mounted.playOpening, true)
     }
   }
+})
+
+test('切离后重新切回知识领域图谱或从其他视图切回知识星图时仍播放开场动画', async () => {
+  const presentationSource = readFileSync(new URL('../src/app/graph-presentation.js', import.meta.url), 'utf8')
+  let Element
+  const records = new Map()
+  const env = vm.createContext({
+    HTMLElement: class { localName = 'knowledge-domain-graph'; dataset = {} }, AbortController,
+    customElements: { get() {}, define(tag, ctor) { Element = ctor } },
+    localStorage: {
+      setItem(key, value) { records.set(key, value) },
+      getItem(key) { return records.get(key) ?? null }
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {}, removeEventListener() {}
+  })
+  vm.runInContext(atlasSource, env)
+  vm.runInContext(presentationSource, env)
+  vm.runInContext(source, env)
+
+  const mountLog = []
+  env.KnowledgeStarChart = {}
+  env.KnowledgeDomainScene = {
+    mount(host, options) {
+      mountLog.push({ goalView: options.goalView, playOpening: options.playOpening })
+      return { destroy() {} }
+    }
+  }
+
+  const createPanel = () => {
+    const panel = new Element()
+    panel.dataset.presentation = 'results'
+    panel.context = { major: '甲专业', scope: '甲校', courses: [{ id: 'a', name: '课程甲', isCore: true }] }
+    panel.isConnected = true
+    panel.ready = true
+    panel.renderWorkspace = () => {}
+    panel.graph = makeGraph('甲专业')
+    const sceneAttrs = new Map()
+    const nodes = {
+      '.kdg-scene': {
+        setAttribute(k, v) { sceneAttrs.set(k, v) },
+        removeAttribute(k) { sceneAttrs.delete(k) },
+        getAttribute(k) { return sceneAttrs.get(k) ?? null }
+      },
+      '.kdg-scene-status': {}
+    }
+    panel.$ = key => nodes[key]
+    return { panel, sceneAttrs }
+  }
+
+  // First visit to 知识领域图谱
+  const first = createPanel()
+  await first.panel.mountScene()
+  assert.deepEqual(mountLog.at(-1), { goalView: 'chart', playOpening: true })
+
+  // Same host re-mounting chart (e.g. coursesChanged) does not replay opening
+  await first.panel.mountScene()
+  assert.deepEqual(mountLog.at(-1), { goalView: 'chart', playOpening: false })
+
+  // Switching to ring and back to chart on the same host replays opening
+  first.panel.setGoalView('ring')
+  await Promise.resolve()
+  assert.equal(first.sceneAttrs.get('data-graph-enter'), '')
+  first.panel.setGoalView('chart')
+  await Promise.resolve()
+  assert.deepEqual(mountLog.at(-1), { goalView: 'chart', playOpening: true })
+
+  // Switching away to another tab and mounting a fresh 知识领域图谱 plays opening again
+  const second = createPanel()
+  await second.panel.mountScene()
+  assert.deepEqual(mountLog.at(-1), { goalView: 'chart', playOpening: true })
 })
 
 test('知识星图迟到的载入结果不会替换已切回的视图，切入时保留选中的知识点', async () => {
@@ -382,8 +454,9 @@ test('刷新十课旧档案时保留原有路径、修订、附件及关联，�
   assert.equal(panel.graph.courses[9].topics.length,6)
 })
 
-test('课程详情只统计末级知识点，并提供各知识领域的入口', () => {
+test('土星环课程详情只统计末级知识点，并提供各知识领域的入口', () => {
   const {panel}=fixture()
+  panel.goalView = 'ring'
   panel.graph={major:'专业',courses:[
     {id:'a',name:'课程甲',topics:[
       {name:'单元甲',points:['直接知识点']},
@@ -416,6 +489,7 @@ test('课程详情只统计末级知识点，并提供各知识领域的入口',
 
 test('知识领域详情显示知识点数量和关联课程、培养目标，省略知识点列表', () => {
   const { panel } = fixture()
+  panel.goalView = 'ring'
   const points = Array.from({ length: 26 }, (_, index) => '知识点' + (index + 1))
   panel.graph = { major: '专业', courses: [{ name: '工程课程', topics: [{ name: '单元', sections: [{ name: '主题', points }] }] }] }
   panel.atlas = {
@@ -471,6 +545,7 @@ test('知识星图以整行显示所属和关联课程，学期来自当前课�
 
 test('图谱搜索区分同名知识点并直接定位知识点、领域和培养目标', () => {
   const {panel} = fixture()
+  panel.goalView = 'ring'
   panel.graph = makeGraph('专业')
   panel.graph.courses.push({name:'课程乙',topics:[{name:'单元乙',sections:[{name:'主题',points:['知识点甲']}]}]})
   panel.atlas = {
@@ -534,6 +609,7 @@ test('图谱搜索区分同名知识点并直接定位知识点、领域和培�
 
 test('nested and direct leaves are editable and cross-course links address the exact peer in both directions', () => {
   const {panel}=fixture()
+  panel.goalView = 'ring'
   const sourcePath=[0,0,0,0], targetPath=[1,0,null,0]
   panel.graph={major:'专业',courses:[
     {id:'a',name:'课程甲',topics:[{name:'单元甲',sections:[{name:'主题甲',points:['知识甲']}]}]},
@@ -751,6 +827,7 @@ test('领域图层开关只切换显示，保留选点并按工作区记住选�
 
 test('知识领域图谱在跨课程按钮旁提供跨领域筛选', async () => {
   const { panel, env } = fixture()
+  panel.goalView = 'ring'
   panel.graph = makeGraph('甲专业')
   panel.graph.courses[0].topics[0].sections = [{ name: '主题甲', points: ['知识点乙'] }]
   env.KnowledgeDomainAtlas = { build: () => ({
@@ -824,6 +901,7 @@ test('使用课程群图谱后提供四种视图，并按选中样式重新挂�
 
 test('跨领域筛选统计不同层级中的跨领域知识点，并与跨课程筛选互斥', () => {
   const { panel } = fixture()
+  panel.goalView = 'ring'
   panel.graph = makeGraph('甲专业')
   const unit = panel.graph.courses[0].topics[0]
   unit.points.push('共享甲')
@@ -880,8 +958,9 @@ test('图谱创建页始终显示为浅色，并且不提供主题开关', () =>
   assert.equal(panel.preferredTheme, 'dark')
 })
 
-test('已生成图谱跟随系统主题，手动切换保持选点并在重新打开时恢复', () => {
+test('土星环跟随系统主题，手动切换保持选点并在重新打开时恢复', () => {
   const {panel,env,records}=fixture()
+  panel.goalView = 'ring'
   let notify
   const system={matches:false,addEventListener(type,fn){notify=fn},removeEventListener(){notify=null}}
   env.matchMedia=()=>system

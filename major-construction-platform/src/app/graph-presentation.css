@@ -1,0 +1,49 @@
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes engine-graph-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes engine-graph-bloom {
+    from { opacity: 0; scale: .68; }
+    to { opacity: 1; scale: 1; }
+  }
+  @keyframes engine-graph-rise {
+    from { opacity: 0; translate: 0 14px; }
+    to { opacity: 1; translate: 0; }
+  }
+  @keyframes engine-graph-theme-reveal {
+    from { clip-path: circle(0 at var(--graph-theme-x) var(--graph-theme-y)); }
+    to { clip-path: circle(150vmax at var(--graph-theme-x) var(--graph-theme-y)); }
+  }
+
+  .ad-honeycomb[data-graph-enter] .ad-board { animation: engine-graph-appear .55s both; }
+  .ad-honeycomb[data-graph-enter] .ad-cell { animation: engine-graph-bloom .46s cubic-bezier(.2,.78,.25,1) both; }
+  .ad-honeycomb[data-graph-enter] .ad-core { animation-delay: .08s; }
+  .ad-honeycomb[data-graph-enter] .ad-point { animation-delay: .16s; }
+
+  .qg-map[data-graph-enter] :is(.qg-finial,.qg-roof,.qg-beam,.qg-pillar) {
+    animation: engine-graph-rise .5s cubic-bezier(.2,.78,.25,1) both;
+  }
+  .qg-map[data-graph-enter] .qg-pillar { animation-delay: .1s; }
+  .qg-map[data-graph-enter] .qg-pillar:nth-child(3n+2) { animation-delay: .16s; }
+  .qg-map[data-graph-enter] .qg-pillar:nth-child(3n) { animation-delay: .22s; }
+
+  .pp-scene[data-graph-enter] svg { animation: engine-graph-appear .48s both; }
+  .pp-scene[data-graph-enter] button { animation: engine-graph-rise .48s .08s cubic-bezier(.2,.78,.25,1) both; }
+  .pp-scene[data-graph-enter] button.pp-point { animation-delay: .17s; }
+  .kdg-scene[data-graph-enter] { animation: engine-graph-appear .65s cubic-bezier(.2,.78,.25,1) both; }
+
+  .engine-major-graph .opendesign-graph-frame-shell[data-graph-enter] {
+    animation: engine-graph-rise .55s cubic-bezier(.2,.78,.25,1) both;
+  }
+
+  html[data-graph-theme-transition]::view-transition-old(root),
+  html[data-graph-theme-transition]::view-transition-new(root),
+  html[data-graph-theme-transition]::view-transition-old(engine-graph) {
+    animation: none; mix-blend-mode: normal;
+  }
+  html[data-graph-theme-transition]::view-transition-new(engine-graph) {
+    animation: engine-graph-theme-reveal .56s cubic-bezier(.6,0,.2,1) both;
+    mix-blend-mode: normal;
+  }
+}

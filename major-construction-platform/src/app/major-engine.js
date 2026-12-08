@@ -28,6 +28,7 @@ export const MAJOR_ENGINE_SECTIONS = [
   { key: 'knowledge-domain-graph', label: '知识领域图谱', dividerBefore: true },
   { key: 'ability-dimension-graph', label: '能力维度图谱' },
   { key: 'quality-goal-graph', label: '素质目标图谱' },
+  { key: 'professional-problem-graph', label: '专业问题图谱' },
   { key: 'course-group-graph', label: '共建课程群图谱' },
   { key: 'knowledge', label: '专业建设智库', dividerBefore: true },
 ]
@@ -64,6 +65,7 @@ export const getMajorEngineContentMode = (key) => {
   if (section === 'knowledge-domain-graph') return 'domain'
   if (section === 'ability-dimension-graph') return 'ability'
   if (section === 'quality-goal-graph') return 'quality'
+  if (section === 'professional-problem-graph') return 'problem'
   if (section === 'knowledge') return 'knowledge'
   return 'placeholder'
 }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import '../src/ability-dimension/honeycomb.js'
 
-const { layout } = globalThis.AbilityHoneycomb
+const { layout, wheelLayout } = globalThis.AbilityHoneycomb
 const path = (...indices) => ({ path: indices })
 
 test('蜂巢以专业为中心，保持各组连续、分隔且节点位置稳定', () => {
@@ -41,4 +41,25 @@ test('布局覆盖全部大规模路径且各个格子不重叠', () => {
     assert.equal(new Set(cells.map(cell => cell.grid.join(','))).size, 1501)
     assert.ok(width * height < 100_000_000)
   }
+})
+
+test('能力轮盘从正上方顺时针闭合布局，并支持焦点下钻与层级截断', () => {
+  const tree = [
+    { name: '工程设计', children: [{ name: '结构建模', children: [{ name: '参数化构件', children: [] }] }, { name: '施工图表达', children: [] }] },
+    { name: '智能施工', children: [{ name: '现场组织', children: [] }] },
+  ]
+  const full = wheelLayout(tree, [], 3)
+  assert.equal(full.startAngle, -Math.PI / 2)
+  assert.ok(full.extent > full.hub)
+  const roots = full.segments.filter(s => s.path.length === 1)
+  assert.equal(roots.length, 2)
+  assert.ok(Math.abs(roots[0].start - full.startAngle) < 1e-9)
+  assert.ok(Math.abs(roots.at(-1).end - (full.startAngle + 2 * Math.PI)) < 1e-9)
+
+  const drilled = wheelLayout(tree, [0], 3)
+  assert.deepEqual(drilled.focus, [0])
+  assert.ok(drilled.segments.every(s => s.path[0] === 0 && s.path.length >= 2))
+
+  const shallow = wheelLayout(tree, [], 1)
+  assert.ok(shallow.segments.every(s => s.path.length <= 2))
 })
