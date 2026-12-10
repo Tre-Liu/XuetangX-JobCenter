@@ -94,3 +94,35 @@ test('培养方案五层模型、培养目标六维与课程体系测算返回�
   assert.equal(courseEval.fiveDims.length, 5)
   assert.equal(courseEval.yearProgression.length, 2)
 })
+
+test('个性化学习路径默认生成本专业初始学习记录并支持日期筛选与汇总渲染', async () => {
+  await import('../src/decision-center/report-views.js')
+  await import('../src/decision-center/report-runtime.js')
+  await import('../src/knowledge-domain/curriculum.js')
+  const { deriveInitialLearning, learning } = globalThis.DecisionReportRuntime
+  const records = deriveInitialLearning({ name: '智能建造工程专业' }, globalThis.KnowledgeDomainCurriculum)
+  assert.ok(records.length >= 60)
+  assert.equal(new Set(records.map(r => r.studentId)).size, 18)
+  assert.ok(new Set(records.map(r => r.plan)).size >= 12)
+  assert.equal(new Set(records.map(r => r.day)).size, 14)
+  for (const row of records) {
+    assert.ok(row.hours > 0)
+    assert.ok(row.correct <= row.answered)
+    assert.ok(row.topic.length > 0)
+  }
+
+  const paging = list => ({ rows: list.slice(0, 10), offset: 0, control: list.length > 10 ? '<nav class="dc-pagination"></nav>' : '' })
+  const html = learning(records, { from: '', to: '' }, paging)
+  assert.match(html, /学习方案数/)
+  assert.match(html, /18<small>人<\/small>/)
+  assert.match(html, /data-dc-chart=/)
+  assert.match(html, /dc-learning-topics/)
+  assert.match(html, /dc-pagination/)
+  assert.doesNotMatch(html, /暂无使用趋势记录|暂无知识点学习记录|暂无学生学习记录/)
+  assert.doesNotMatch(html, /演示|Demo|模拟数据|示例数据|测试数据/)
+
+  const filteredHtml = learning(records, { from: '2026-12-01', to: '2026-12-03' }, paging)
+  assert.match(filteredHtml, /value="2026-12-01"/)
+  assert.match(filteredHtml, /value="2026-12-03"/)
+  assert.match(filteredHtml, /data-dc-chart=/)
+})

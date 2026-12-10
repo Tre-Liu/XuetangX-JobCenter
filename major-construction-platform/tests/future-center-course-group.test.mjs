@@ -157,3 +157,60 @@ test('共建课程群图谱包含炸开散开开场动画元素与可中断控�
   assert.equal(typeof instance.cgPlayBurstIntro, 'function')
   assert.equal(typeof instance.cgFinishBurst, 'function')
 })
+
+test('独立 course-group-graph 组件复用成果页课程群图谱渲染与交互逻辑', async () => {
+  const courseGroupElementSrc = await readFile(new URL('../src/course-group/element.js', import.meta.url), 'utf8')
+  const registered = new Map()
+  class FakeHTMLElement {
+    constructor() {
+      this.attrs = new Map()
+      this.innerHTML = ''
+    }
+    getAttribute(name) { return this.attrs.get(name) ?? null }
+    setAttribute(name, value) { this.attrs.set(name, String(value)) }
+    addEventListener() {}
+    querySelector(sel) {
+      if (sel === '[data-flc-cg-stage]') return this._stageEl
+      return null
+    }
+    querySelectorAll() { return [] }
+    closest() { return null }
+  }
+  const sandbox = {
+    HTMLElement: FakeHTMLElement,
+    Element: FakeHTMLElement,
+    customElements: {
+      get: name => registered.get(name),
+      define: (name, ctor) => registered.set(name, ctor),
+    },
+    location: { protocol: 'http:', href: 'http://localhost/' },
+    document: {
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => ({ addEventListener() {}, querySelector() { return null }, remove() {} }),
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: true }),
+    setTimeout,
+    clearTimeout,
+    URL,
+  }
+  sandbox.globalThis = sandbox
+  vm.createContext(sandbox)
+  vm.runInContext(dataSrc, sandbox)
+  vm.runInContext(elementSrc, sandbox)
+  vm.runInContext(courseGroupElementSrc, sandbox)
+
+  const Ctor = registered.get('course-group-graph')
+  assert.ok(Ctor, 'course-group-graph custom element should be defined')
+  const el = new Ctor()
+  el._stageEl = { innerHTML: '', querySelector: () => null }
+  el.connectedCallback()
+
+  assert.match(el.innerHTML, /data-flc-cg-stage/)
+  assert.match(el._stageEl.innerHTML, /flc-cg-canvas-wrap/)
+  assert.match(el._stageEl.innerHTML, /知识点总量 \(条\)/)
+  assert.match(el._stageEl.innerHTML, /生物化学/)
+  assert.match(cssSrc, /course-group-graph\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?overscroll-behavior:\s*none;/)
+})

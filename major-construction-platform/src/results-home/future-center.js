@@ -15,7 +15,7 @@
     { id: 'literacy', label: '素养中心' },
     { id: 'industry', label: '产教中心' },
     { id: 'sharing', label: '开放共享中心' },
-    { id: 'decision', label: '数据决策中心' },
+    { id: 'decision', label: '数据决策中心', hasSubmenu: true },
   ]
 
   const RESOURCE_SUBS = [
@@ -66,6 +66,27 @@
     },
   ]
 
+  const DECISION_SUBS = [
+    {
+      id: 'decision-overview',
+      label: '专业全局概览',
+      desc: '培养目标、毕业要求、课程体系与数智资源全景映射',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 7.5 12 12 3 7.5 12 3"/><polyline points="3 12.5 12 17 21 12.5"/><polyline points="3 17 12 21.5 21 17"/></svg>',
+    },
+    {
+      id: 'decision-ai-course',
+      label: 'AI课程运行',
+      desc: 'AI课程调用中枢、智能体筛选、分日趋势与活跃排行',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></svg>',
+    },
+    {
+      id: 'decision-learning-path',
+      label: '个性化学习路径',
+      desc: '自适应学习方案、高频知识点热力与学生成长画像',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2.2"/><circle cx="12" cy="11" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M6.8 16.4l3.4-3.8M13.9 9.7l3.2-2.4"/><path d="M16 6h3v3"/></svg>',
+    },
+  ]
+
   const HOME_SLIDES = [
     { id: 'hero', label: '首页' },
     { id: 'intro', label: '专业介绍' },
@@ -87,6 +108,8 @@
       this.activeTab = 'home'
       this.resourceSubTab = 'resource-courseware'
       this.learningSubTab = 'learning-knowledge'
+      this.decisionSubTab = 'decision-overview'
+      this.decisionController = null
       this.panoramaView = 'relations'
       this.courseFilter = 'all'
       this.coursewareCategory = '全部'
@@ -96,10 +119,19 @@
       this.toolboxCourseId = ''
       this.agentCategory = '全部'
       this.agentQuery = ''
+      this.agentSwiperPage = 0
+      this.agentCourseTab = '全部'
       this.taskRoleFilter = '全部'
-      this.taskTypeFilter = '全部'
       this.taskCourseFilter = '全部'
       this.taskQuery = ''
+      this.taskExpandedRoles = new Set(
+        this.data.learningTaskRoles?.[0]?.name
+          ? [this.data.learningTaskRoles[0].name]
+          : this.data.learningWorkTasks?.[0]?.role?.name
+            ? [this.data.learningWorkTasks[0].role.name]
+            : []
+      )
+      this.taskPanorama = null
       this.literacyActivePillar = 'R1'
       this.literacyFilter = 'all'
       this.literacyQuery = ''
@@ -113,6 +145,12 @@
       this.cgLayoutMenuOpen = false
       this._cg = null
       this.openSubmenu = null
+      this.sandboxOpen = false
+      this.sandboxHoverId = null
+      this._txToken = 0
+      this._txTimers = []
+      this._interiorAnim = null
+      this._roomAnim = null
       this.panoramaRenderer = null
       this.deckIndex = 0
       this.deckAnimating = false
@@ -122,10 +160,14 @@
     }
 
     disconnectedCallback() {
+      this.cancelSpatialTransition()
       this.destroySpatial()
+      this.destroyLumina()
       this.destroyPanorama()
+      this.destroyTaskPanorama()
       this.destroyTalentPlan()
       this.destroyCourseClusterGraph()
+      this.destroyDecisionCenter()
       if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
       if (this._onKeyDown) document.removeEventListener('keydown', this._onKeyDown)
       if (this._onResize) root.removeEventListener('resize', this._onResize)
@@ -133,14 +175,55 @@
       ;(this._openingTimers || []).forEach(clearTimeout)
     }
 
+    cancelSpatialTransition() {
+      ;(this._txTimers || []).forEach(clearTimeout)
+      this._txTimers = []
+      if (this._interiorAnim) {
+        try { this._interiorAnim.cancel() } catch { /* ignore */ }
+        this._interiorAnim = null
+      }
+      if (this._roomAnim) {
+        try { this._roomAnim.cancel() } catch { /* ignore */ }
+        this._roomAnim = null
+      }
+      const interior = this.querySelector('[data-flc-interior]')
+      if (interior) {
+        interior.style.opacity = ''
+        interior.style.transform = ''
+        interior.style.pointerEvents = ''
+      }
+      const body = this.querySelector('[data-flc-body]')
+      if (body) {
+        body.style.opacity = ''
+        body.style.transform = ''
+      }
+    }
+
+    scheduleTx(fn, delay) {
+      const id = setTimeout(fn, delay)
+      this._txTimers.push(id)
+      return id
+    }
+
     get isSpatial() {
       return this.getAttribute('variant') === 'spatial'
+    }
+
+    get isLumina() {
+      return this.getAttribute('variant') === 'lumina'
     }
 
     destroySpatial() {
       if (this._spatial) {
         try { this._spatial.destroy?.() } catch { /* ignore */ }
         this._spatial = null
+      }
+    }
+
+    destroyLumina() {
+      if (this._lumina) {
+        try { this._lumina.destroy?.() } catch { /* ignore */ }
+        this._lumina = null
       }
     }
 
@@ -156,12 +239,39 @@
       return root.FutureLearningCenterData || {}
     }
 
+    buildKnowledgeDomainContext(selection = 'knowledge-domain') {
+      if (!root.KnowledgeDomainContext?.build) return null
+      const school = this.data.school || {}
+      return root.KnowledgeDomainContext.build(new URL(root.location.href), {
+        selection,
+        schoolName: school.name || '内蒙古大学',
+        majorName: school.major || '生物制造专业',
+      })
+    }
+
+    buildAbilityDimensionContext() {
+      if (!root.AbilityDimensionModel?.context) return null
+      const school = this.data.school || {}
+      return root.AbilityDimensionModel.context(new URL(root.location.href), {
+        schoolName: school.name || '内蒙古大学',
+        majorName: school.major || '生物制造专业',
+      })
+    }
+
     bindGlobalEvents() {
       this._onDocClick = event => {
         if (this.cgLayoutMenuOpen) {
           const cgWrap = this.querySelector('.flc-cg-layout-wrap')
           if (!cgWrap?.contains(event.target)) {
             this.setCgLayoutMenuOpen(false)
+          }
+        }
+        if (this.sandboxOpen) {
+          const pop = this.querySelector('[data-flc-sandbox-popover]')
+          const triggers = this.querySelectorAll('[data-flc-sandbox-toggle]')
+          const hitTrigger = [...triggers].some(btn => btn.contains(event.target))
+          if (!pop?.contains(event.target) && !hitTrigger) {
+            this.setSandboxOpen(false)
           }
         }
         if (!this.openSubmenu) return
@@ -176,15 +286,33 @@
         if (event.key === 'Escape') {
           if (this.querySelector('.flc-detail-overlay')) {
             this.closeDetailModal()
+          } else if (this.sandboxOpen) {
+            this.setSandboxOpen(false)
           } else if (this.cgLayoutMenuOpen) {
             this.setCgLayoutMenuOpen(false)
           } else if (this.openSubmenu) {
             this.setSubmenuOpen(null)
           }
+          return
+        }
+        if (
+          this.isSpatial
+          && this.activeTab !== 'home'
+          && (event.key === 'm' || event.key === 'M')
+          && !event.metaKey
+          && !event.ctrlKey
+          && !event.altKey
+          && !this.querySelector('.flc-detail-overlay')
+        ) {
+          const active = document.activeElement
+          if (active && active.matches?.('input, textarea, select, [contenteditable="true"]')) return
+          event.preventDefault()
+          this.setSandboxOpen(!this.sandboxOpen)
         }
       }
       this._onResize = () => {
         if (this.openSubmenu) this.positionSubmenu(this.openSubmenu)
+        if (this.sandboxOpen) this.positionSandboxPopover()
         this.updateRail()
         if (this.activeTab === 'learning-course-group' && this._cg) {
           this.cgFitView(false)
@@ -388,6 +516,13 @@
       }
     }
 
+    destroyTaskPanorama() {
+      if (this.taskPanorama) {
+        try { this.taskPanorama.destroy?.() } catch { /* ignore */ }
+        this.taskPanorama = null
+      }
+    }
+
     positionSubmenu(group) {
       const menu = this.querySelector(`.flc-submenu[data-flc-submenu="${group}"]`)
       const trigger = this.querySelector(`[data-flc-nav="${group}"]`)
@@ -404,7 +539,7 @@
 
     setSubmenuOpen(group) {
       this.openSubmenu = group || null
-      ;['resource', 'learning'].forEach(key => {
+      ;['resource', 'learning', 'decision'].forEach(key => {
         const menu = this.querySelector(`.flc-submenu[data-flc-submenu="${key}"]`)
         const trigger = this.querySelector(`[data-flc-nav="${key}"]`)
         const isOpen = this.openSubmenu === key
@@ -416,10 +551,36 @@
       }
     }
 
-    render() {
-      const { school } = this.data
+    getSpatialLandmarks() {
+      if (!this._spatialLandmarksCache) {
+        const builder = root.FutureLearningCenterSpatial?.buildLandmarks
+        this._spatialLandmarksCache = builder ? builder(this.data) : []
+      }
+      return this._spatialLandmarksCache
+    }
+
+    getSpatialLandmarkId(tabId = this.activeTab) {
+      if (root.FutureLearningCenterSpatial?.landmarkIdForTab) {
+        return root.FutureLearningCenterSpatial.landmarkIdForTab(tabId)
+      }
+      if (!tabId || tabId === 'home' || tabId === 'hub') return 'hub'
+      if (tabId === 'resource' || tabId.startsWith('resource-')) return 'resource'
+      if (tabId === 'learning' || tabId.startsWith('learning-')) return 'learning'
+      if (tabId === 'decision' || tabId.startsWith('decision-')) return 'decision'
+      return tabId
+    }
+
+    getDefaultTabForLandmark(lm) {
+      if (!lm || lm.isHub) return 'home'
+      if (lm.id === 'resource') return this.resourceSubTab || 'resource-courseware'
+      if (lm.id === 'learning') return this.learningSubTab || 'learning-knowledge'
+      if (lm.id === 'decision') return this.decisionSubTab || 'decision-overview'
+      return lm.targetTab || lm.id
+    }
+
+    getHeaderUtilControls() {
       const exitHref = this.getAttribute('exit-href') || './'
-      const editControls = this.isEditing
+      return this.isEditing
         ? `<div class="flc-edit-actions">
              <button type="button" class="results-edit-control" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>
            </div>`
@@ -428,32 +589,360 @@
              <div class="flc-user-chip"><span class="flc-user-dot"></span><strong>Tre_Liu</strong></div>
              <a href="${esc(exitHref)}" class="flc-exit-btn results-source-icon" aria-label="返回专业工作台" title="返回专业工作台">&#xe7fa;</a>
            </div>`
+    }
 
-      const spatialBackBtn = this.isSpatial
-        ? `<button type="button" class="flc-spatial-back-btn" data-flc-nav="home" aria-label="返回空间校园总图">
-             ${root.FutureLearningCenterSpatial?.ICONS?.map || ''}
-             <span>返回空间地图</span>
-           </button>`
-        : ''
+    getSandboxNodeCoords() {
+      const coords = {}
+      for (const lm of this.getSpatialLandmarks()) {
+        coords[lm.id] = { x: lm.x, y: lm.y }
+      }
+      if (!coords.hub) {
+        return {
+          hub: { x: 50.0, y: 49.0 },
+          talent: { x: 29.0, y: 26.0 },
+          problem: { x: 49.5, y: 18.5 },
+          resource: { x: 73.5, y: 24.5 },
+          learning: { x: 18.0, y: 49.5 },
+          industry: { x: 81.0, y: 50.5 },
+          literacy: { x: 27.0, y: 71.0 },
+          sharing: { x: 50.0, y: 78.5 },
+          decision: { x: 74.5, y: 71.5 },
+        }
+      }
+      return coords
+    }
+
+    buildSandboxArcPath(a, b, w = 1376, h = 768) {
+      const x1 = (a.x / 100) * w
+      const y1 = (a.y / 100) * h
+      const x2 = (b.x / 100) * w
+      const y2 = (b.y / 100) * h
+      const mx = (x1 + x2) / 2
+      const my = (y1 + y2) / 2
+      const dx = x2 - x1
+      const dy = y2 - y1
+      const dist = Math.hypot(dx, dy) || 1
+      const lift = Math.min(72, dist * 0.15)
+      const cx = mx - (dy / dist) * lift
+      const cy = my - Math.abs((dx / dist) * lift) * 0.5 - 16
+      return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
+    }
+
+    renderSandboxFootMarkup(previewId) {
+      const landmarks = this.getSpatialLandmarks()
+      const icons = root.FutureLearningCenterSpatial?.ICONS || {}
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const lm = landmarks.find(item => item.id === previewId) || landmarks.find(item => item.id === curId) || landmarks[0]
+      if (!lm) return ''
+      const isCurrent = lm.id === curId
+      let actionsHtml = ''
+      if (lm.isHub) {
+        actionsHtml = `
+          <div class="flc-sandbox-quick-pills" role="group" aria-label="专业全景枢纽快捷入口">
+            ${(lm.subLinks || []).map(sub => `
+              <button type="button" class="flc-sandbox-quick-pill" data-flc-sandbox-hub="${esc(sub.hubTab)}">${esc(sub.label)}</button>`).join('')}
+          </div>`
+      } else if (lm.subLinks?.length) {
+        actionsHtml = `
+          <div class="flc-sandbox-quick-pills" role="group" aria-label="${esc(lm.name)}子模块直达">
+            ${lm.subLinks.map(sub => `
+              <button type="button" class="flc-sandbox-quick-pill ${this.activeTab === sub.tab ? 'is-active' : ''}" data-flc-sandbox-go="${esc(sub.tab)}" data-flc-sandbox-lm="${esc(lm.id)}">${esc(sub.label)}</button>`).join('')}
+          </div>`
+      } else if (isCurrent) {
+        actionsHtml = `<span class="flc-sandbox-here-tag">当前所在建筑</span>`
+      } else {
+        actionsHtml = `<button type="button" class="flc-sandbox-fly-btn" data-flc-sandbox-go="${esc(this.getDefaultTabForLandmark(lm))}" data-flc-sandbox-lm="${esc(lm.id)}"><span>飞镜前往</span><span aria-hidden="true">→</span></button>`
+      }
+
+      return `
+        <div class="flc-sandbox-foot-info" style="--lm-accent:${esc(lm.accent || '#38bdf8')}">
+          <span class="flc-sandbox-foot-icon">${icons[lm.id] || ''}</span>
+          <div class="flc-sandbox-foot-copy">
+            <strong>${esc(lm.name)}<em>· ${esc(lm.building)}</em></strong>
+            <span>${esc(lm.tagline || '')}</span>
+          </div>
+        </div>
+        <div class="flc-sandbox-foot-actions">${actionsHtml}</div>`
+    }
+
+    renderSandboxPopoverMarkup() {
+      const landmarks = this.getSpatialLandmarks()
+      const icons = root.FutureLearningCenterSpatial?.ICONS || {}
+      const buildEdges = root.FutureLearningCenterSpatial?.buildEdges
+      const edges = buildEdges ? buildEdges(landmarks) : []
+      const coords = this.getSandboxNodeCoords()
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const curLm = landmarks.find(item => item.id === curId)
+      const mapSrc = `${this.assetBase}future-campus-map.jpg`
+      const W = 1376
+      const H = 768
+
+      const edgesSvg = edges.map(edge => {
+        const a = coords[edge.from]
+        const b = coords[edge.to]
+        if (!a || !b) return ''
+        const isActive = edge.from === curId || edge.to === curId
+        return `<path class="flc-sandbox-edge ${isActive ? 'is-linked' : ''}" data-sb-from="${esc(edge.from)}" data-sb-to="${esc(edge.to)}" d="${this.buildSandboxArcPath(a, b, W, H)}" />`
+      }).join('')
+
+      const nodesHtml = landmarks.map(lm => {
+        const pt = coords[lm.id] || { x: lm.x, y: lm.y }
+        const isCurrent = lm.id === curId
+        const attrs = lm.isHub
+          ? `data-flc-sandbox-hub="overview" data-flc-sandbox-node="${esc(lm.id)}"`
+          : `data-flc-sandbox-go="${esc(this.getDefaultTabForLandmark(lm))}" data-flc-sandbox-lm="${esc(lm.id)}" data-flc-sandbox-node="${esc(lm.id)}"`
+        return `
+          <button
+            type="button"
+            class="flc-sandbox-node ${lm.isHub ? 'is-hub' : ''} ${isCurrent ? 'is-current' : ''}"
+            style="left:${pt.x}%;top:${pt.y}%;--lm-accent:${esc(lm.accent)};"
+            ${attrs}
+            ${isCurrent ? 'aria-current="location"' : ''}
+            aria-label="${esc(lm.name)}（${esc(lm.building)}）${isCurrent ? '，当前所在位置' : ''}"
+          >
+            <span class="flc-sandbox-chip">
+              <span class="flc-sandbox-node-dot"><span class="flc-sandbox-node-icon">${icons[lm.id] || ''}</span></span>
+              <span class="flc-sandbox-node-label">
+                <strong>${esc(lm.isHub ? '全景枢纽' : lm.name)}</strong>
+                <small>${esc(lm.building)}</small>
+              </span>
+              ${isCurrent ? '<em class="flc-sandbox-current-pill">当前</em>' : ''}
+            </span>
+            <span class="flc-sandbox-stem" aria-hidden="true"></span>
+            <span class="flc-sandbox-beacon" aria-hidden="true"></span>
+          </button>`
+      }).join('')
+
+      return `
+        <section id="flc-sandbox-popover" class="flc-sandbox-popover" data-flc-sandbox-popover role="dialog" aria-label="校园空间沙盘切换" hidden>
+          <header class="flc-sandbox-head">
+            <div class="flc-sandbox-title">
+              <span class="flc-sandbox-kicker">空间沙盘导览 · 2D 校园总图</span>
+              <strong>当前位于：${esc(curLm ? `${curLm.building} · ${curLm.name}` : '未来学习中心')}</strong>
+            </div>
+            <button type="button" class="flc-sandbox-macro-cta" data-flc-spatial-macro>
+              ${icons.macro || ''}
+              <span>退回三维全景沙盘</span>
+            </button>
+          </header>
+          <div class="flc-sandbox-map" data-flc-sandbox-map>
+            <img class="flc-sandbox-map-img" src="${esc(mapSrc)}" alt="内蒙古大学生物制造专业未来学习中心二维空间校园总图" draggable="false" />
+            <div class="flc-sandbox-map-veil" aria-hidden="true"></div>
+            <svg class="flc-sandbox-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+              ${edgesSvg}
+              <path class="flc-sandbox-flight" data-flc-sandbox-flight d="" />
+            </svg>
+            ${nodesHtml}
+          </div>
+          <footer class="flc-sandbox-foot" data-flc-sandbox-foot>
+            ${this.renderSandboxFootMarkup(curId)}
+          </footer>
+        </section>`
+    }
+
+    renderSpatialHeaderMarkup() {
+      const { school } = this.data
+      const landmarks = this.getSpatialLandmarks()
+      const icons = root.FutureLearningCenterSpatial?.ICONS || {}
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const lm = landmarks.find(item => item.id === curId) || landmarks[1] || {
+        id: 'talent',
+        name: '人才培养',
+        building: '崇德学术馆',
+        accent: '#3b82f6',
+      }
+      const roomSubs = curId === 'resource'
+        ? RESOURCE_SUBS
+        : curId === 'learning'
+          ? LEARNING_SUBS
+          : curId === 'decision'
+            ? DECISION_SUBS
+            : null
+
+      return `
+        <div class="flc-spbar-left">
+          <button type="button" class="flc-brand flc-spbar-brand" data-flc-spatial-macro aria-label="退回未来学习中心三维全景沙盘" title="退回三维全景沙盘">
+            <img class="flc-brand-logo" src="${esc(`${this.assetBase}imu-logo.png`)}" alt="内蒙古大学校徽" width="38" height="38" />
+            <span class="flc-brand-text">
+              <strong>${esc(school?.name || '内蒙古大学')} · 未来学习中心</strong>
+              <span>${esc(school?.college || '生命科学学院')} · ${esc(school?.major || '生物制造专业')}</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="flc-spbar-center">
+          ${roomSubs ? `
+            <nav class="flc-spbar-rooms" aria-label="${esc(lm.name)}馆内模块切换">
+              ${roomSubs.map(sub => `
+                <button type="button" class="flc-spbar-room ${this.activeTab === sub.id ? 'is-active' : ''}" data-flc-sub="${sub.id}" aria-current="${this.activeTab === sub.id ? 'page' : 'false'}">
+                  <span class="flc-spbar-room-icon">${sub.icon}</span>
+                  <span>${esc(sub.label)}</span>
+                </button>`).join('')}
+            </nav>` : ''}
+        </div>
+
+        <div class="flc-spbar-right">
+          <div class="flc-spbar-sandbox-group" role="group" aria-label="空间沙盘导航">
+            <button
+              type="button"
+              class="flc-spbar-sandbox-btn ${this.sandboxOpen ? 'is-open' : ''}"
+              data-flc-sandbox-toggle="primary"
+              aria-controls="flc-sandbox-popover"
+              aria-expanded="${String(Boolean(this.sandboxOpen))}"
+              title="展开微缩校园沙盘切换建筑（快捷键 M）"
+            >
+              <span class="flc-spbar-compass">${icons.compass || ''}</span>
+              <span>沙盘切换</span>
+              <i class="flc-spbar-caret" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              class="flc-spbar-macro-btn"
+              data-flc-spatial-macro
+              aria-label="退回三维全景沙盘"
+              title="拉远镜头退回三维全景沙盘"
+            >
+              ${icons.macro || ''}
+              <span>全景</span>
+            </button>
+          </div>
+          ${this.getHeaderUtilControls()}
+        </div>
+        ${this.renderSandboxPopoverMarkup()}`
+    }
+
+    updateSpatialHeader() {
+      if (!this.isSpatial) return
+      const header = this.querySelector('[data-flc-spatial-header]')
+      if (!header) return
+      this.sandboxOpen = false
+      this.sandboxHoverId = null
+      header.innerHTML = this.renderSpatialHeaderMarkup()
+    }
+
+    positionSandboxPopover() {
+      const pop = this.querySelector('[data-flc-sandbox-popover]')
+      const header = this.querySelector('[data-flc-spatial-header]')
+      const trigger = this.querySelector('[data-flc-sandbox-toggle="primary"]') || this.querySelector('[data-flc-sandbox-toggle]')
+      if (!pop || !header || !trigger) return
+      const hRect = header.getBoundingClientRect()
+      const tRect = trigger.getBoundingClientRect()
+      const width = pop.offsetWidth || 560
+      const center = tRect.left + tRect.width / 2 - hRect.left
+      const left = Math.max(14, Math.min(center - width * 0.68, hRect.width - width - 14))
+      pop.style.setProperty('--flc-sandbox-left', `${Math.round(left)}px`)
+      pop.style.setProperty('--flc-sandbox-tip', `${Math.round(Math.max(24, Math.min(center - left, width - 24)))}px`)
+    }
+
+    setSandboxOpen(open) {
+      this.sandboxOpen = Boolean(open)
+      const pop = this.querySelector('[data-flc-sandbox-popover]')
+      this.querySelectorAll('[data-flc-sandbox-toggle]').forEach(btn => {
+        btn.setAttribute('aria-expanded', String(this.sandboxOpen))
+        if (btn.dataset.flcSandboxToggle === 'primary') {
+          btn.classList.toggle('is-open', this.sandboxOpen)
+        }
+      })
+      if (!pop) return
+      pop.hidden = !this.sandboxOpen
+      if (this.sandboxOpen) {
+        this.sandboxHoverId = null
+        this.updateSandboxHover(null)
+        this.positionSandboxPopover()
+      }
+    }
+
+    updateSandboxHover(targetId) {
+      this.sandboxHoverId = targetId || null
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const previewId = this.sandboxHoverId || curId
+      const foot = this.querySelector('[data-flc-sandbox-foot]')
+      if (foot) {
+        foot.innerHTML = this.renderSandboxFootMarkup(previewId)
+      }
+      const flight = this.querySelector('[data-flc-sandbox-flight]')
+      if (!flight) return
+      if (!this.sandboxHoverId || this.sandboxHoverId === curId) {
+        flight.setAttribute('d', '')
+        flight.classList.remove('is-active')
+        return
+      }
+      const coords = this.getSandboxNodeCoords()
+      const a = coords[curId]
+      const b = coords[this.sandboxHoverId]
+      if (!a || !b) return
+      const targetLm = this.getSpatialLandmarks().find(l => l.id === this.sandboxHoverId)
+      flight.style.setProperty('--flight-accent', targetLm?.accent || '#38bdf8')
+      flight.setAttribute('d', this.buildSandboxArcPath(a, b, 1376, 768))
+      flight.classList.add('is-active')
+    }
+
+    render() {
+      const { school } = this.data
+      const editControls = this.getHeaderUtilControls()
+
+      if (this.isLumina) {
+        this.dataset.luminaHome = String(this.activeTab === 'home')
+        this.innerHTML = `
+          <div class="flc-shell flc-shell-lumina">
+            <div class="flc-lumina-world-host" data-flc-lumina-host></div>
+            <div class="flc-lumina-interior" data-flc-lumina-interior ${this.activeTab === 'home' ? 'hidden' : ''}>
+              <header class="flc-header flc-header-lumina" data-flc-lumina-header>
+                ${this.activeTab === 'home' ? '' : this.renderLuminaHeaderMarkup()}
+              </header>
+              <div class="flc-body" data-flc-body></div>
+            </div>
+          </div>`
+        this.bindEvents()
+        this.ensureLuminaWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.renderActivePanelContent()
+          this._lumina?.setPaused?.(true)
+        }
+        return
+      }
+
+      if (this.isSpatial) {
+        this.dataset.spatialHome = String(this.activeTab === 'home')
+        this.innerHTML = `
+          <div class="flc-shell flc-shell-spatial">
+            <div class="flc-spatial-world-host" data-flc-spatial-host></div>
+            <div class="flc-spatial-portal-flash" data-flc-portal-flash aria-hidden="true"></div>
+            <div class="flc-spatial-interior" data-flc-interior ${this.activeTab === 'home' ? 'hidden' : ''}>
+              <header class="flc-header flc-header-spatial" data-flc-spatial-header>
+                ${this.activeTab === 'home' ? '' : this.renderSpatialHeaderMarkup()}
+              </header>
+              <div class="flc-body" data-flc-body></div>
+            </div>
+          </div>`
+        this.bindEvents()
+        this.ensureSpatialWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.renderActivePanelContent()
+          this._spatial?.setBackgroundPaused?.(true)
+        }
+        return
+      }
 
       this.innerHTML = `
         <div class="flc-shell">
           <header class="flc-header">
-            <div class="flc-brand" role="button" tabindex="0" data-flc-nav="home" aria-label="${this.isSpatial ? '返回未来学习中心空间总图' : '返回未来学习中心首页'}">
+            <div class="flc-brand" role="button" tabindex="0" data-flc-nav="home" aria-label="返回未来学习中心首页">
               <img class="flc-brand-logo" src="${esc(`${this.assetBase}imu-logo.png`)}" alt="内蒙古大学校徽" width="42" height="42" />
               <div class="flc-brand-text">
                 <strong>${esc(school?.name || '内蒙古大学')} · 未来学习中心</strong>
                 <span>${esc(school?.college || '生命科学学院')} · ${esc(school?.major || '生物制造专业')}</span>
               </div>
             </div>
-            ${spatialBackBtn}
             <nav class="flc-nav" aria-label="未来学习中心导航">
-              ${TOP_NAV.filter(item => !(this.isSpatial && item.id === 'home')).map(item => {
+              ${TOP_NAV.map(item => {
                 const isActive = item.id === 'learning'
                   ? this.activeTab.startsWith('learning-')
                   : item.id === 'resource'
                     ? this.activeTab.startsWith('resource-') || this.activeTab === 'resource'
-                    : this.activeTab === item.id
+                    : item.id === 'decision'
+                      ? this.activeTab.startsWith('decision-') || this.activeTab === 'decision'
+                      : this.activeTab === item.id
                 return `<button type="button" class="flc-nav-item ${isActive ? 'is-active' : ''}" data-flc-nav="${item.id}" ${item.hasSubmenu ? `aria-controls="flc-${item.id}-submenu" aria-expanded="false"` : ''}>${esc(item.label)}</button>`
               }).join('')}
             </nav>
@@ -476,6 +965,15 @@
                   </button>`).join('')}
               </div>
             </nav>
+            <nav id="flc-decision-submenu" class="flc-submenu" data-flc-submenu="decision" aria-label="数据决策中心二级导航" hidden>
+              <div class="flc-submenu-list">
+                ${DECISION_SUBS.map(sub => `
+                  <button type="button" class="flc-submenu-item ${this.activeTab === sub.id ? 'is-active' : ''}" data-flc-sub="${sub.id}">
+                    <span class="flc-submenu-icon">${sub.icon}</span>
+                    <span class="flc-submenu-label">${esc(sub.label)}</span>
+                  </button>`).join('')}
+              </div>
+            </nav>
           </header>
           <div class="flc-body" data-flc-body></div>
         </div>`
@@ -484,12 +982,163 @@
       this.renderActivePanel()
     }
 
+    ensureSpatialWorldMounted() {
+      if (!this.isSpatial || this._spatial) return
+      const host = this.querySelector('[data-flc-spatial-host]')
+      if (host && root.FutureLearningCenterSpatial?.mount) {
+        this._spatial = root.FutureLearningCenterSpatial.mount(this, host)
+      }
+    }
+
+    ensureLuminaWorldMounted() {
+      if (!this.isLumina || this._lumina) return
+      const host = this.querySelector('[data-flc-lumina-host]')
+      if (host && root.FutureLearningCenterLumina?.mount) {
+        this._lumina = root.FutureLearningCenterLumina.mount(this, host)
+      }
+    }
+
+    renderLuminaHeaderMarkup() {
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const roomSubs = curId === 'resource'
+        ? RESOURCE_SUBS
+        : curId === 'learning'
+          ? LEARNING_SUBS
+          : curId === 'decision'
+            ? DECISION_SUBS
+            : null
+      const meta = this._lumina?.getCentreMeta?.(this._luminaCentreId)
+      const labelMap = {
+        talent: '人才培养',
+        problem: '问题中心',
+        resource: '资源中心',
+        learning: '学习中心',
+        literacy: '素养中心',
+        industry: '产教中心',
+        sharing: '开放共享中心',
+        decision: '数据决策中心',
+      }
+      const title = meta?.name || labelMap[curId] || '未来学习中心'
+      return `
+        <div class="flc-lbar-left">
+          <button type="button" class="flc-lbar-back" data-flc-lumina-back aria-label="返回未来学习中心3光点校园">
+            <span aria-hidden="true">←</span>
+            <span>返回光点校园</span>
+          </button>
+          <span class="flc-lbar-centre-pill"><i></i><strong>${esc(title)}</strong></span>
+        </div>
+        <div class="flc-lbar-center">
+          ${roomSubs ? `
+            <nav class="flc-spbar-rooms" aria-label="${esc(title)}模块切换">
+              ${roomSubs.map(sub => `
+                <button type="button" class="flc-spbar-room ${this.activeTab === sub.id ? 'is-active' : ''}" data-flc-sub="${sub.id}" aria-current="${this.activeTab === sub.id ? 'page' : 'false'}">
+                  <span class="flc-spbar-room-icon">${sub.icon}</span>
+                  <span>${esc(sub.label)}</span>
+                </button>`).join('')}
+            </nav>` : ''}
+        </div>
+        <div class="flc-lbar-right">
+          ${this.getHeaderUtilControls()}
+        </div>`
+    }
+
+    updateLuminaHeader() {
+      if (!this.isLumina) return
+      const header = this.querySelector('[data-flc-lumina-header]')
+      if (!header) return
+      header.innerHTML = this.renderLuminaHeaderMarkup()
+    }
+
+    enterLuminaTab(tabId, centreId = null) {
+      if (!this.isLumina) return
+      const normalized = this.normalizeTabId(tabId)
+      if (!normalized || normalized === 'home') {
+        this.exitLuminaInterior()
+        return
+      }
+      this._luminaCentreId = centreId || null
+      this.activeTab = normalized
+      if (normalized.startsWith('resource-')) this.resourceSubTab = normalized
+      if (normalized.startsWith('learning-')) this.learningSubTab = normalized
+      if (normalized.startsWith('decision-')) this.decisionSubTab = normalized
+      this.dataset.luminaHome = 'false'
+      const interior = this.querySelector('[data-flc-lumina-interior]')
+      if (interior) interior.hidden = false
+      this._lumina?.setPaused?.(true)
+      this.updateLuminaHeader()
+      this.renderActivePanelContent()
+    }
+
+    exitLuminaInterior() {
+      if (!this.isLumina) return
+      this.cleanupActiveModule()
+      this.activeTab = 'home'
+      this.dataset.luminaHome = 'true'
+      const interior = this.querySelector('[data-flc-lumina-interior]')
+      if (interior) interior.hidden = true
+      this._lumina?.setPaused?.(false)
+    }
+
     bindEvents() {
+      this.addEventListener('mouseover', event => {
+        if (!this.sandboxOpen) return
+        const node = event.target.closest?.('[data-flc-sandbox-node]')
+        if (node) {
+          const id = node.dataset.flcSandboxNode
+          if (id && id !== this.sandboxHoverId) this.updateSandboxHover(id)
+        }
+      })
+
+      this.addEventListener('focusin', event => {
+        if (!this.sandboxOpen) return
+        const node = event.target.closest?.('[data-flc-sandbox-node]')
+        if (node) {
+          const id = node.dataset.flcSandboxNode
+          if (id && id !== this.sandboxHoverId) this.updateSandboxHover(id)
+        }
+      })
+
       this.addEventListener('click', event => {
+        const sandboxToggle = event.target.closest('[data-flc-sandbox-toggle]')
+        if (sandboxToggle) {
+          this.setSandboxOpen(!this.sandboxOpen)
+          return
+        }
+
+        const luminaBack = event.target.closest('[data-flc-lumina-back]')
+        if (luminaBack) {
+          this.exitLuminaInterior()
+          return
+        }
+
+        const macroBtn = event.target.closest('[data-flc-spatial-macro]')
+        if (macroBtn) {
+          this.setSandboxOpen(false)
+          this.spatialNavigate('home')
+          return
+        }
+
+        const sandboxHub = event.target.closest('[data-flc-sandbox-hub]')
+        if (sandboxHub) {
+          const hubTab = sandboxHub.dataset.flcSandboxHub || 'overview'
+          this.setSandboxOpen(false)
+          this.spatialNavigate('home', { openHubTab: hubTab })
+          return
+        }
+
+        const sandboxGo = event.target.closest('[data-flc-sandbox-go]')
+        if (sandboxGo) {
+          const dest = sandboxGo.dataset.flcSandboxGo
+          const lmId = sandboxGo.dataset.flcSandboxLm
+          this.setSandboxOpen(false)
+          if (dest) this.spatialNavigate(dest, { landmarkId: lmId })
+          return
+        }
+
         const navBtn = event.target.closest('[data-flc-nav]')
         if (navBtn) {
           const target = navBtn.dataset.flcNav
-          if (target === 'learning' || target === 'resource') {
+          if (target === 'learning' || target === 'resource' || target === 'decision') {
             this.setSubmenuOpen(this.openSubmenu === target ? null : target)
           } else {
             this.setSubmenuOpen(null)
@@ -503,6 +1152,7 @@
           const dest = subBtn.dataset.flcSub
           if (dest.startsWith('learning-')) this.learningSubTab = dest
           if (dest.startsWith('resource-')) this.resourceSubTab = dest
+          if (dest.startsWith('decision-')) this.decisionSubTab = dest
           this.setSubmenuOpen(null)
           this.switchTab(dest)
           return
@@ -597,9 +1247,55 @@
           return
         }
 
+        const agCourseTab = event.target.closest('[data-flc-ag-course-tab]')
+        if (agCourseTab) {
+          this.agentCourseTab = agCourseTab.dataset.flcAgCourseTab || '全部'
+          this.updateAgentCourseGroups()
+          return
+        }
+
+        const agSwiperDot = event.target.closest('[data-flc-ag-page]')
+        if (agSwiperDot) {
+          this.setAgentSwiperPage(Number(agSwiperDot.dataset.flcAgPage || 0))
+          return
+        }
+
+        const agSwiperNav = event.target.closest('[data-flc-ag-nav]')
+        if (agSwiperNav) {
+          const delta = agSwiperNav.dataset.flcAgNav === 'next' ? 1 : -1
+          this.setAgentSwiperPage((this.agentSwiperPage || 0) + delta)
+          return
+        }
+
         const agCard = event.target.closest('[data-flc-ag-open]')
         if (agCard) {
           this.openAgentModal(agCard.dataset.flcAgOpen, agCard.dataset.flcAgPrompt || '')
+          return
+        }
+
+        const taskFocusRoleBtn = event.target.closest('[data-flc-task-focus-role]')
+        if (taskFocusRoleBtn) {
+          event.stopPropagation()
+          this.taskPanorama?.focusRole?.(taskFocusRoleBtn.dataset.flcTaskFocusRole || '')
+          return
+        }
+
+        const taskDrawerToggle = event.target.closest('[data-flc-role-toggle]')
+        if (taskDrawerToggle) {
+          const roleName = taskDrawerToggle.dataset.flcRoleToggle || ''
+          if (!this.taskExpandedRoles) this.taskExpandedRoles = new Set()
+          if (this.taskExpandedRoles.has(roleName)) this.taskExpandedRoles.delete(roleName)
+          else this.taskExpandedRoles.add(roleName)
+          this.updateTaskLibraryGrid(false)
+          return
+        }
+
+        const taskToggleAllBtn = event.target.closest('[data-flc-roles-toggle-all]')
+        if (taskToggleAllBtn) {
+          const allNames = this.getLearningTaskRoleCatalog(this.data.learningWorkTasks || []).map(r => r.name)
+          const allExpanded = allNames.length > 0 && allNames.every(n => this.taskExpandedRoles?.has(n))
+          this.taskExpandedRoles = allExpanded ? new Set() : new Set(allNames)
+          this.updateTaskLibraryGrid(false)
           return
         }
 
@@ -610,34 +1306,40 @@
           return
         }
 
-        const taskTypeBtn = event.target.closest('[data-flc-task-type]')
-        if (taskTypeBtn) {
-          this.taskTypeFilter = taskTypeBtn.dataset.flcTaskType || '全部'
-          this.updateTaskLibraryGrid()
+        const taskCourseChip = event.target.closest('[data-flc-task-course-chip]')
+        if (taskCourseChip) {
+          event.stopPropagation()
+          const courseName = taskCourseChip.dataset.flcTaskCourseChip || '全部'
+          this.taskCourseFilter = this.taskCourseFilter === courseName ? '全部' : courseName
+          const courseSelect = this.querySelector('[data-flc-task-course]')
+          if (courseSelect) courseSelect.value = this.taskCourseFilter
+          this.updateTaskLibraryGrid(true)
           return
         }
 
         const taskKpBtn = event.target.closest('[data-flc-task-kp]')
         if (taskKpBtn) {
+          event.stopPropagation()
           const kp = taskKpBtn.dataset.flcTaskKp || ''
           this.taskQuery = this.taskQuery === kp ? '' : kp
           const searchInput = this.querySelector('[data-flc-task-search]')
           if (searchInput) searchInput.value = this.taskQuery
-          this.updateTaskLibraryGrid()
+          this.updateTaskLibraryGrid(true)
           return
         }
 
         const taskResetBtn = event.target.closest('[data-flc-task-reset]')
         if (taskResetBtn) {
           this.taskRoleFilter = '全部'
-          this.taskTypeFilter = '全部'
           this.taskCourseFilter = '全部'
           this.taskQuery = ''
+          const firstRole = this.data.learningTaskRoles?.[0]?.name || this.data.learningWorkTasks?.[0]?.role?.name
+          this.taskExpandedRoles = new Set(firstRole ? [firstRole] : [])
           const searchInput = this.querySelector('[data-flc-task-search]')
           if (searchInput) searchInput.value = ''
           const courseSelect = this.querySelector('[data-flc-task-course]')
           if (courseSelect) courseSelect.value = '全部'
-          this.updateTaskLibraryGrid()
+          this.updateTaskLibraryGrid(false)
           return
         }
 
@@ -722,6 +1424,8 @@
         if (jumpBtn) {
           const dest = jumpBtn.dataset.flcJump
           if (dest.startsWith('learning-')) this.learningSubTab = dest
+          if (dest.startsWith('resource-')) this.resourceSubTab = dest
+          if (dest.startsWith('decision-')) this.decisionSubTab = dest
           this.switchTab(dest)
           return
         }
@@ -856,7 +1560,7 @@
           this.updateAgentGrid()
         } else if (event.target.matches('[data-flc-task-search]')) {
           this.taskQuery = event.target.value.trim()
-          this.updateTaskLibraryGrid()
+          this.updateTaskLibraryGrid(true)
         } else if (event.target.matches('[data-flc-lit-search]')) {
           this.literacyQuery = event.target.value.trim()
           this.updateLiteracyCatalog()
@@ -872,7 +1576,7 @@
       this.addEventListener('change', event => {
         if (event.target.matches('[data-flc-task-course]')) {
           this.taskCourseFilter = event.target.value || '全部'
-          this.updateTaskLibraryGrid()
+          this.updateTaskLibraryGrid(true)
         }
       })
 
@@ -895,6 +1599,16 @@
           this.openCoursewareModal(cwCard.dataset.flcCwOpen)
           return
         }
+        const roleBar = event.target.closest?.('[data-flc-role-toggle]')
+        if (roleBar && roleBar === event.target) {
+          event.preventDefault()
+          const roleName = roleBar.dataset.flcRoleToggle || ''
+          if (!this.taskExpandedRoles) this.taskExpandedRoles = new Set()
+          if (this.taskExpandedRoles.has(roleName)) this.taskExpandedRoles.delete(roleName)
+          else this.taskExpandedRoles.add(roleName)
+          this.updateTaskLibraryGrid(false)
+          return
+        }
         const card = event.target.closest?.('[data-flc-task-open]')
         if (card && card === event.target) {
           event.preventDefault()
@@ -903,39 +1617,338 @@
       })
     }
 
-    switchTab(tabId) {
-      const normalized = tabId === 'resource' ? (this.resourceSubTab || 'resource-courseware') : tabId
-      if (this.activeTab === normalized) return
+    normalizeTabId(tabId) {
+      if (tabId === 'resource') return this.resourceSubTab || 'resource-courseware'
+      if (tabId === 'learning') return this.learningSubTab || 'learning-knowledge'
+      if (tabId === 'decision') return this.decisionSubTab || 'decision-overview'
+      return tabId || 'home'
+    }
+
+    setPortalOrigin(origin) {
+      const x = typeof origin?.x === 'number' ? `${origin.x}px` : (origin?.x || '50%')
+      const y = typeof origin?.y === 'number' ? `${origin.y}px` : (origin?.y || '52%')
+      this.style.setProperty('--flc-portal-x', x)
+      this.style.setProperty('--flc-portal-y', y)
+      if (origin?.accent) {
+        this.style.setProperty('--flc-portal-accent', origin.accent)
+      }
+    }
+
+    triggerPortalPulse() {
+      if (reducedMotion()) return
+      const flash = this.querySelector('[data-flc-portal-flash]')
+      if (!flash || typeof flash.animate !== 'function') return
+      flash.animate(
+        [
+          { opacity: 0.92, transform: 'translate(-50%, -50%) scale(0.18)' },
+          { opacity: 0.45, transform: 'translate(-50%, -50%) scale(1.25)' },
+          { opacity: 0, transform: 'translate(-50%, -50%) scale(2.35)' },
+        ],
+        { duration: 540, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+      )
+    }
+
+    cleanupActiveModule() {
       this.destroyPanorama()
-      this.activeTab = normalized
-      if (normalized.startsWith('resource-')) this.resourceSubTab = normalized
-      if (normalized.startsWith('learning-')) this.learningSubTab = normalized
+      this.destroyTaskPanorama()
+      this.destroyTalentPlan()
+      this.destroyCourseClusterGraph()
+      this.destroyDecisionCenter()
+    }
+
+    destroyDecisionCenter() {
+      if (this.decisionController) {
+        try { this.decisionController.destroy?.() } catch { /* ignore */ }
+        this.decisionController = null
+      }
+    }
+
+    syncTopNavSelection(normalized = this.activeTab) {
       this.querySelectorAll('.flc-nav-item').forEach(btn => {
         const id = btn.dataset.flcNav
         const active = id === 'learning'
           ? normalized.startsWith('learning-')
           : id === 'resource'
             ? normalized.startsWith('resource-')
-            : id === normalized
+            : id === 'decision'
+              ? normalized.startsWith('decision-') || normalized === 'decision'
+              : id === normalized
         btn.classList.toggle('is-active', active)
       })
       this.querySelectorAll('.flc-submenu-item').forEach(btn => {
         btn.classList.toggle('is-active', btn.dataset.flcSub === normalized)
       })
+    }
+
+    handleDecisionSubTabSync(subTabId) {
+      if (!subTabId) return
+      this.activeTab = subTabId
+      this.decisionSubTab = subTabId
+      this.syncTopNavSelection(subTabId)
+      if (this.isSpatial) {
+        this.updateSpatialHeader()
+      }
+    }
+
+    spatialNavigate(tabId, options = {}) {
+      const normalized = this.normalizeTabId(tabId)
+      if (!this.isSpatial) {
+        this.switchTab(normalized)
+        return
+      }
+      this.setSandboxOpen(false)
+      this.setSubmenuOpen(null)
+      if (this.querySelector('.flc-detail-overlay')) {
+        this.closeDetailModal()
+      }
+
+      if (this.activeTab === normalized) {
+        if (normalized === 'home' && options.openHubTab) {
+          this._spatial?.openHub?.(options.openHubTab)
+        }
+        return
+      }
+
+      const token = ++this._txToken
+      this.cancelSpatialTransition()
+
+      const prevTab = this.activeTab
+      const prevLm = this.getSpatialLandmarkId(prevTab)
+      const nextLm = options.landmarkId || this.getSpatialLandmarkId(normalized)
+
+      this.activeTab = normalized
+      if (normalized.startsWith('resource-')) this.resourceSubTab = normalized
+      if (normalized.startsWith('learning-')) this.learningSubTab = normalized
+      if (normalized.startsWith('decision-')) this.decisionSubTab = normalized
+
+      const interior = this.querySelector('[data-flc-interior]')
+      const body = this.querySelector('[data-flc-body]')
+      this.ensureSpatialWorldMounted()
+
+      // Synchronous immediate path (reduced motion or test environment without DOM)
+      if (!interior || !body || reducedMotion() || options.immediate || typeof interior.animate !== 'function') {
+        this.dataset.spatialHome = String(normalized === 'home')
+        if (normalized === 'home') {
+          this.cleanupActiveModule()
+          if (body) body.innerHTML = ''
+          if (interior) interior.hidden = true
+          this._spatial?.prepareEmergeFrom?.(prevLm, { openHubTab: options.openHubTab })
+        } else {
+          interior.hidden = false
+          this.updateSpatialHeader()
+          this.renderActivePanelContent()
+          this._spatial?.setBackgroundPaused?.(true)
+        }
+        return
+      }
+
+      // Case 1: Macro 3D Campus -> Micro Building Interior (Zoom into building!)
+      if (prevTab === 'home' && normalized !== 'home') {
+        const origin = this._spatial?.prepareDiveTo?.(nextLm) || { x: '50%', y: '52%', accent: '#38bdf8' }
+        this.setPortalOrigin(origin)
+        this.triggerPortalPulse()
+
+        this.scheduleTx(() => {
+          if (token !== this._txToken) return
+          this.dataset.spatialHome = 'false'
+          interior.hidden = false
+          interior.style.transform = ''
+          interior.style.opacity = ''
+          this.updateSpatialHeader()
+          this.renderActivePanelContent()
+
+          this._interiorAnim = interior.animate(
+            [
+              { opacity: 0, transform: 'scale(0.82)' },
+              { opacity: 1, transform: 'scale(1)' },
+            ],
+            { duration: 450, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+          )
+          this.scheduleTx(() => {
+            if (token !== this._txToken) return
+            this._interiorAnim?.cancel()
+            this._interiorAnim = null
+            interior.style.opacity = ''
+            interior.style.transform = ''
+            root.dispatchEvent?.(new Event('resize'))
+            this._spatial?.setBackgroundPaused?.(true)
+          }, 460)
+        }, 210)
+        return
+      }
+
+      // Case 2: Micro Building Interior -> Macro 3D Campus (Pull back out of building!)
+      if (prevTab !== 'home' && normalized === 'home') {
+        this.dataset.spatialHome = 'true'
+        this.setPortalOrigin({ x: '50%', y: '52%' })
+        this._spatial?.prepareEmergeFrom?.(prevLm, { openHubTab: options.openHubTab })
+        interior.style.pointerEvents = 'none'
+
+        this._interiorAnim = interior.animate(
+          [
+            { opacity: 1, transform: 'scale(1)' },
+            { opacity: 0, transform: 'scale(0.78)' },
+          ],
+          { duration: 420, easing: 'cubic-bezier(0.32, 0, 0.2, 1)', fill: 'forwards' }
+        )
+        this.scheduleTx(() => {
+          if (token !== this._txToken) return
+          this._interiorAnim?.cancel()
+          this._interiorAnim = null
+          interior.style.opacity = ''
+          interior.style.transform = ''
+          interior.style.pointerEvents = ''
+          interior.hidden = true
+          this.cleanupActiveModule()
+          body.innerHTML = ''
+          body.className = 'flc-body'
+        }, 430)
+        return
+      }
+
+      // Case 3: Cross-Building Flyover (Building A -> 3D Island Arc -> Building B Zoom-In!)
+      if (prevLm !== nextLm) {
+        const flyMeta = this._spatial?.prepareFlyAcross?.(prevLm, nextLm)
+        this.setPortalOrigin({ x: '50%', y: '52%', accent: flyMeta?.accent })
+        interior.style.pointerEvents = 'none'
+
+        this._interiorAnim = interior.animate(
+          [
+            { opacity: 1, transform: 'scale(1)' },
+            { opacity: 0, transform: 'scale(0.86)' },
+          ],
+          { duration: 240, easing: 'cubic-bezier(0.32, 0, 0.2, 1)', fill: 'forwards' }
+        )
+
+        this.scheduleTx(() => {
+          if (token !== this._txToken) return
+          this._interiorAnim?.cancel()
+          this._interiorAnim = null
+          interior.style.opacity = ''
+          interior.style.transform = ''
+          interior.style.pointerEvents = ''
+
+          this.updateSpatialHeader()
+          this.renderActivePanelContent()
+
+          const toOrigin = this._spatial?.getLandmarkOrigin?.(nextLm) || { x: '50%', y: '52%', accent: flyMeta?.accent }
+          this.setPortalOrigin(toOrigin)
+          this.triggerPortalPulse()
+
+          this._interiorAnim = interior.animate(
+            [
+              { opacity: 0, transform: 'scale(0.83)' },
+              { opacity: 1, transform: 'scale(1)' },
+            ],
+            { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+          )
+
+          this.scheduleTx(() => {
+            if (token !== this._txToken) return
+            this._interiorAnim?.cancel()
+            this._interiorAnim = null
+            interior.style.opacity = ''
+            interior.style.transform = ''
+            root.dispatchEvent?.(new Event('resize'))
+            this._spatial?.setBackgroundPaused?.(true)
+          }, 430)
+        }, 300)
+        return
+      }
+
+      // Case 4: Intra-Building Room Switch (same building, e.g. 资源中心 / 学习中心 / 数据决策中心 sub-modules)
+      this.updateSpatialHeader()
+      if (normalized.startsWith('decision-') && this.decisionController) {
+        this.decisionController.setSubTab(normalized, false)
+      } else {
+        this.renderActivePanelContent()
+      }
+      if (typeof body.animate === 'function') {
+        this._roomAnim = body.animate(
+          [
+            { opacity: 0.2, transform: 'scale(0.986)' },
+            { opacity: 1, transform: 'scale(1)' },
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        )
+        this.scheduleTx(() => {
+          if (token !== this._txToken) return
+          this._roomAnim = null
+          root.dispatchEvent?.(new Event('resize'))
+        }, 230)
+      }
+    }
+
+    switchTab(tabId) {
+      const normalized = this.normalizeTabId(tabId)
+      if (this.isLumina) {
+        if (normalized === 'home') this.exitLuminaInterior()
+        else this.enterLuminaTab(normalized, this._luminaCentreId)
+        return
+      }
+      if (this.isSpatial) {
+        this.spatialNavigate(normalized)
+        return
+      }
+      if (this.activeTab === normalized) return
+      if (this.querySelector('.flc-detail-overlay')) {
+        this.closeDetailModal()
+      }
+      this.destroyPanorama()
+      this.destroyTaskPanorama()
+      const wasDecision = this.activeTab === 'decision' || this.activeTab.startsWith('decision-')
+      this.activeTab = normalized
+      if (normalized.startsWith('resource-')) this.resourceSubTab = normalized
+      if (normalized.startsWith('learning-')) this.learningSubTab = normalized
+      if (normalized.startsWith('decision-')) this.decisionSubTab = normalized
+      this.syncTopNavSelection(normalized)
+      if (wasDecision && normalized.startsWith('decision-') && this.decisionController) {
+        this.decisionController.setSubTab(normalized, false)
+        return
+      }
       this.renderActivePanel()
     }
 
     renderActivePanel() {
+      if (this.isLumina) {
+        this.ensureLuminaWorldMounted()
+        this.dataset.luminaHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-lumina-interior]')
+        if (this.activeTab === 'home') {
+          this.cleanupActiveModule()
+          if (interior) interior.hidden = true
+          this._lumina?.setPaused?.(false)
+          return
+        }
+        if (interior) interior.hidden = false
+        this._lumina?.setPaused?.(true)
+        this.updateLuminaHeader()
+        this.renderActivePanelContent()
+        return
+      }
+      if (this.isSpatial) {
+        this.ensureSpatialWorldMounted()
+        this.dataset.spatialHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-interior]')
+        if (this.activeTab === 'home') {
+          this.cleanupActiveModule()
+          if (interior) interior.hidden = true
+          return
+        }
+        if (interior) interior.hidden = false
+        this.updateSpatialHeader()
+        this.renderActivePanelContent()
+        return
+      }
+      this.destroySpatial()
+      this.renderActivePanelContent()
+    }
+
+    renderActivePanelContent() {
       const body = this.querySelector('[data-flc-body]')
       if (!body) return
-      this.destroySpatial()
-      this.destroyPanorama()
-      this.destroyTalentPlan()
-      this.destroyCourseClusterGraph()
+      this.cleanupActiveModule()
       body.className = 'flc-body'
-      if (this.isSpatial) {
-        this.dataset.spatialHome = String(this.activeTab === 'home')
-      }
 
       if (this.activeTab === 'talent') {
         body.classList.add('flc-body-talent')
@@ -945,11 +1958,7 @@
       }
 
       if (this.activeTab === 'home') {
-        if (this.isSpatial && root.FutureLearningCenterSpatial?.mount) {
-          body.classList.add('flc-body-spatial')
-          this._spatial = root.FutureLearningCenterSpatial.mount(this, body)
-          return
-        }
+        if (this.isSpatial || this.isLumina) return
         body.classList.add('flc-body-deck')
         body.innerHTML = this.renderHomeMarkup()
         body.scrollTop = 0
@@ -965,9 +1974,7 @@
 
       if (this.activeTab === 'problem') {
         body.classList.add('flc-body-problem')
-        const ctx = root.AbilityDimensionModel?.context
-          ? root.AbilityDimensionModel.context(new URL(root.location.href))
-          : null
+        const ctx = this.buildAbilityDimensionContext()
         body.innerHTML = this.renderProblemCenterMarkup(ctx)
         body.scrollTop = 0
         const el = body.querySelector('professional-problem-graph')
@@ -981,8 +1988,9 @@
         body.classList.add('flc-body-graph')
         body.innerHTML = `<section class="flc-graph-stage"><knowledge-domain-graph data-presentation="results"></knowledge-domain-graph></section>`
         const el = body.querySelector('knowledge-domain-graph')
-        if (el && root.KnowledgeDomainContext?.build) {
-          el.context = root.KnowledgeDomainContext.build(new URL(root.location.href), { selection: 'knowledge-domain' })
+        const ctx = this.buildKnowledgeDomainContext('knowledge-domain')
+        if (el && ctx) {
+          el.context = ctx
         }
         return
       }
@@ -998,8 +2006,9 @@
         body.classList.add('flc-body-graph')
         body.innerHTML = `<section class="flc-graph-stage"><ability-dimension-graph data-presentation="results"></ability-dimension-graph></section>`
         const el = body.querySelector('ability-dimension-graph')
-        if (el && root.AbilityDimensionModel?.context) {
-          el.context = root.AbilityDimensionModel.context(new URL(root.location.href))
+        const ctx = this.buildAbilityDimensionContext()
+        if (el && ctx) {
+          el.context = ctx
         }
         return
       }
@@ -1010,6 +2019,8 @@
         body.scrollTop = 0
         const el = body.querySelector('quality-goal-graph')
         if (el) {
+          const ctx = this.buildKnowledgeDomainContext('all')
+          if (ctx) el.context = ctx
           el.requirements = this.data.qualityRequirementItems || []
         }
         return
@@ -1029,6 +2040,9 @@
         if (pane) pane.scrollTop = 0
         const tbScroll = body.querySelector('[data-flc-tb-scroll]')
         if (tbScroll) tbScroll.scrollTop = 0
+        if (subId === 'resource-tasks') {
+          this.mountTaskPanorama()
+        }
         return
       }
 
@@ -1039,10 +2053,23 @@
         return
       }
 
-      if (this.activeTab === 'decision') {
-        body.classList.add('flc-body-scroll')
-        body.innerHTML = this.renderDecisionCenterMarkup()
-        body.scrollTop = 0
+      if (this.activeTab === 'decision' || this.activeTab.startsWith('decision-')) {
+        const subId = this.activeTab === 'decision' ? (this.decisionSubTab || 'decision-overview') : this.activeTab
+        this.activeTab = subId
+        this.decisionSubTab = subId
+        if (root.FutureLearningCenterDecision?.mount) {
+          body.classList.add('flc-body-decision')
+          this.decisionController = root.FutureLearningCenterDecision.mount(body, {
+            host: this,
+            data: this.data,
+            initialSubTab: subId,
+            onSubTabChange: nextSub => this.handleDecisionSubTabSync(nextSub),
+          })
+        } else {
+          body.classList.add('flc-body-scroll')
+          body.innerHTML = this.renderDecisionCenterMarkup(subId)
+          body.scrollTop = 0
+        }
       }
     }
 
@@ -1255,7 +2282,6 @@
           nodes: model.nodes,
           edges: model.edges,
           intro: false,
-          basis: model.basis,
           industryEnabled: true,
           wheelZoom: 'pinch',
         })
@@ -3351,89 +4377,213 @@
       this.updateToolboxView(false)
     }
 
-    renderAgentsMarkup() {
-      const agents = this.data.teachingAgents || []
-      const categories = ['全部', ...new Set(agents.map(a => a.category))]
+    renderAgentAvatarSvg(icon = 'spark', variant = 'pro') {
+      const uid = `${variant}-${icon}`
+      const paths = {
+        compass: `<circle cx="24" cy="24" r="14" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(99,102,241,0.16)"/><path d="M29.5 18.5L26 26l-7.5 3.5L22 22l7.5-3.5z" fill="url(#g-${uid})"/><circle cx="24" cy="24" r="2.2" fill="#ffffff"/>`,
+        flask: `<path d="M19 11h10M21 11v7.5l-6.8 11.2A3 3 0 0 0 16.8 34h14.4a3 3 0 0 0 2.6-4.3L27 18.5V11" stroke="url(#g-${uid})" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="rgba(96,165,250,0.14)"/><path d="M16.5 27.5h15" stroke="#a5f3fc" stroke-width="1.8" stroke-linecap="round"/><circle cx="22" cy="30" r="1.4" fill="#ffffff"/><circle cx="26.5" cy="29.5" r="1.1" fill="#c4b5fd"/>`,
+        dna: `<path d="M17 11c0 6 14 6 14 13s-14 7-14 13M31 11c0 6-14 6-14 13s14 7 14 13" stroke="url(#g-${uid})" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M19 15h10M20 20h8M20 28h8M19 33h10" stroke="#c7d2fe" stroke-width="1.8" stroke-linecap="round"/>`,
+        reactor: `<rect x="15" y="13" width="18" height="22" rx="6" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(52,211,153,0.14)"/><path d="M24 9v19M19 23h10M19 28h10" stroke="#a7f3d0" stroke-width="2" stroke-linecap="round"/><circle cx="24" cy="18" r="2" fill="#ffffff"/>`,
+        shield: `<path d="M24 10l12 4.5v8.8c0 7.4-5 12.6-12 15.2-7-2.6-12-7.8-12-15.2v-8.8L24 10z" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(251,191,36,0.14)"/><path d="M19.5 24l3 3 6.2-6.5" stroke="#fde68a" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+        rubric: `<rect x="13" y="11" width="22" height="26" rx="4" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(244,114,182,0.14)"/><path d="M18 18h12M18 24h9M18 30h6" stroke="#fbcfe8" stroke-width="2" stroke-linecap="round"/><path d="M29 27l2 2 4-4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+        briefcase: `<rect x="12" y="17" width="24" height="17" rx="4" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(96,165,250,0.15)"/><path d="M19 17v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3M12 24h24" stroke="#bfdbfe" stroke-width="2" stroke-linecap="round"/><rect x="22" y="22.5" width="4" height="3" rx="1" fill="#ffffff"/>`,
+        book: `<path d="M13 14.5A3.5 3.5 0 0 1 16.5 11H24v25h-7.5A3.5 3.5 0 0 0 13 39.5v-25zM35 14.5A3.5 3.5 0 0 0 31.5 11H24v25h7.5a3.5 3.5 0 0 1 3.5 3.5v-25z" stroke="url(#g-${uid})" stroke-width="2.1" fill="rgba(129,140,248,0.15)" stroke-linejoin="round"/><path d="M17 18h4M27 18h4M17 23h4M27 23h4" stroke="#e0e7ff" stroke-width="1.8" stroke-linecap="round"/>`,
+        trophy: `<path d="M16 12h16v7a8 8 0 0 1-16 0v-7z" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(45,212,191,0.16)"/><path d="M16 15h-3a3 3 0 0 0 3 5M32 15h3a3 3 0 0 1-3 5M24 27v6M18 35h12" stroke="#99f6e4" stroke-width="2.1" stroke-linecap="round"/>`,
+        spark: `<path d="M24 10l3.2 9.8L37 23l-9.8 3.2L24 36l-3.2-9.8L11 23l9.8-3.2L24 10z" stroke="url(#g-${uid})" stroke-width="2.1" fill="rgba(139,92,246,0.22)" stroke-linejoin="round"/><circle cx="33.5" cy="14.5" r="2" fill="#e0e7ff"/>`,
+        chart: `<path d="M13 34h22M16 34V24M22 34V18M28 34V21M34 34V14" stroke="url(#g-${uid})" stroke-width="2.5" stroke-linecap="round"/><path d="M16 20l6-5 6 3 6-6" stroke="#bae6fd" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+        network: `<circle cx="24" cy="14" r="3.5" fill="url(#g-${uid})"/><circle cx="15" cy="31" r="3.5" fill="url(#g-${uid})"/><circle cx="33" cy="31" r="3.5" fill="url(#g-${uid})"/><path d="M22.5 17.2L16.5 27.8M25.5 17.2l6 10.6M18.5 31h11" stroke="#c7d2fe" stroke-width="2" stroke-linecap="round"/>`,
+        nodes: `<rect x="13" y="13" width="8" height="8" rx="2.5" stroke="url(#g-${uid})" stroke-width="2" fill="rgba(129,140,248,0.2)"/><rect x="27" y="13" width="8" height="8" rx="2.5" stroke="url(#g-${uid})" stroke-width="2" fill="rgba(129,140,248,0.2)"/><rect x="20" y="27" width="8" height="8" rx="2.5" stroke="url(#g-${uid})" stroke-width="2" fill="rgba(129,140,248,0.2)"/><path d="M21 17h6M17 21l5 6M31 21l-5 6" stroke="#c7d2fe" stroke-width="1.8" stroke-linecap="round"/>`,
+        wave: `<path d="M11 29h5l3-11 4 16 4-19 3 14h7" stroke="url(#g-${uid})" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="27" cy="15" r="2.2" fill="#ffffff"/>`,
+        alert: `<path d="M24 12l13 22H11L24 12z" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(52,211,153,0.14)" stroke-linejoin="round"/><path d="M24 20v6" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round"/><circle cx="24" cy="29.8" r="1.4" fill="#ffffff"/>`,
+        layers: `<path d="M24 12l13 6.5L24 25 11 18.5 24 12z" stroke="url(#g-${uid})" stroke-width="2.1" fill="rgba(139,92,246,0.22)" stroke-linejoin="round"/><path d="M11 24l13 6.5L37 24M11 29.5L24 36l13-6.5" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+        cpu: `<rect x="16" y="16" width="16" height="16" rx="3" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(59,130,246,0.18)"/><rect x="21" y="21" width="6" height="6" rx="1.2" fill="#e0f2fe"/><path d="M20 11v5M28 11v5M20 32v5M28 32v5M11 20h5M11 28h5M32 20h5M32 28h5" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>`,
+        check: `<circle cx="24" cy="24" r="13" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(99,102,241,0.18)"/><path d="M18 24.5l4.2 4.2 8.2-8.7" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+        leaf: `<path d="M35 13C24 13 15 19 14 33c14-1 21-9 21-20z" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(52,211,153,0.18)" stroke-linejoin="round"/><path d="M14 34c4-5 9-10 15-14" stroke="#a7f3d0" stroke-width="2" stroke-linecap="round"/>`,
+        blueprint: `<rect x="12" y="13" width="24" height="22" rx="3.5" stroke="url(#g-${uid})" stroke-width="2.2" fill="rgba(139,92,246,0.16)"/><path d="M17 19h14M17 24h8M17 29h10M29 24v6" stroke="#ddd6fe" stroke-width="1.9" stroke-linecap="round"/>`,
+        scale: `<path d="M24 12v23M16 35h16M14 17h20" stroke="url(#g-${uid})" stroke-width="2.2" stroke-linecap="round"/><path d="M14 17l-3.5 8h7L14 17zM34 17l-3.5 8h7L34 17z" stroke="#fde68a" stroke-width="1.9" stroke-linejoin="round" fill="rgba(251,191,36,0.16)"/>`,
+      }
       return `
-        <div class="flc-page-wrap">
-          <header class="flc-page-head">
-            <div>
-              <span class="flc-eyebrow">RESOURCE CENTER · AI TEACHING AGENTS</span>
-              <h1>智能体</h1>
-              <p>面向生物制造专业导学、实验误差诊断、合成生物学前沿精读与发酵放大工艺分析，提供挂载课程知识库的专属教学智能体矩阵</p>
-            </div>
-            <div class="flc-search-box">
-              <input type="search" data-flc-ag-search value="${esc(this.agentQuery)}" placeholder="搜索智能体、能力或典型问题…" aria-label="搜索智能体">
-            </div>
-          </header>
-          <div class="flc-filter-bar" role="group" aria-label="智能体场景筛选">
-            ${categories.map(cat => `<button type="button" class="flc-filter-chip ${this.agentCategory === cat ? 'is-active' : ''}" data-flc-ag-filter="${esc(cat)}">${esc(cat)}</button>`).join('')}
-          </div>
-          <div class="flc-agent-grid" data-flc-ag-grid>
-            ${this.renderAgentCards(agents)}
+        <svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true">
+          <defs>
+            <linearGradient id="g-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#c4b5fd"/>
+              <stop offset="50%" stop-color="#93c5fd"/>
+              <stop offset="100%" stop-color="#7c8cff"/>
+            </linearGradient>
+          </defs>
+          ${paths[icon] || paths.spark}
+        </svg>`
+    }
+
+    getAgentSwiperMetrics() {
+      const agents = this.data.teachingAgents || []
+      const pageSize = 4
+      const totalPages = Math.max(1, Math.ceil(agents.length / pageSize))
+      const page = Math.max(0, Math.min(this.agentSwiperPage || 0, totalPages - 1))
+      const startIndex = agents.length <= pageSize
+        ? 0
+        : Math.min(page * pageSize, agents.length - pageSize)
+      return { agents, pageSize, totalPages, page, startIndex }
+    }
+
+    setAgentSwiperPage(nextPage) {
+      const { totalPages } = this.getAgentSwiperMetrics()
+      this.agentSwiperPage = ((nextPage % totalPages) + totalPages) % totalPages
+      const { page, startIndex } = this.getAgentSwiperMetrics()
+      const track = this.querySelector('[data-flc-ag-track]')
+      if (track) track.style.setProperty('--ag-offset', String(startIndex))
+      this.querySelectorAll('[data-flc-ag-page]').forEach(btn => {
+        const active = Number(btn.dataset.flcAgPage) === page
+        btn.classList.toggle('is-active', active)
+        btn.setAttribute('aria-current', active ? 'true' : 'false')
+      })
+    }
+
+    renderAgentsMarkup() {
+      const { agents, totalPages, page, startIndex } = this.getAgentSwiperMetrics()
+      const courseAgents = this.data.courseAgents || []
+      const courseTabs = ['全部', ...new Set(courseAgents.map(a => a.courseName).filter(Boolean))]
+      if (!courseTabs.includes(this.agentCourseTab)) this.agentCourseTab = '全部'
+
+      return `
+        <div class="flc-ag-page">
+          <div class="flc-ag-canvas">
+            <section class="flc-ag-section flc-ag-pro-section" aria-label="专业智能体">
+              <h2 class="flc-ag-section-title">专业智能体</h2>
+              <div class="flc-ag-swiper-shell">
+                ${totalPages > 1 ? `<button type="button" class="flc-ag-nav-btn is-prev" data-flc-ag-nav="prev" aria-label="上一页专业智能体">‹</button>` : ''}
+                <div class="flc-ag-swiper-viewport">
+                  <div class="flc-ag-swiper-track" data-flc-ag-track style="--ag-offset:${startIndex}">
+                    ${agents.map((agent, idx) => {
+                      const type = agent.cardType ?? (idx % 2)
+                      const desc = agent.shortDesc || agent.role || agent.summary
+                      return `
+                        <article class="flc-ag-pro-card is-type-${type}" data-flc-ag-open="${esc(agent.id)}" tabindex="0" role="button" aria-label="${esc(agent.name)}">
+                          <div class="flc-ag-pro-bg">
+                            <div class="flc-ag-pro-content">
+                              <div class="flc-ag-pro-cap" aria-hidden="true"><div class="flc-ag-pro-cap-inner"></div></div>
+                              <div class="flc-ag-pro-panel" aria-hidden="true"><div class="flc-ag-pro-panel-inner"></div></div>
+                              <div class="flc-ag-pro-triangle" aria-hidden="true"></div>
+                              <h3 class="flc-ag-pro-title" title="${esc(agent.name)}">${esc(agent.name)}</h3>
+                              <div class="flc-ag-pro-avatar" aria-hidden="true">
+                                <div class="flc-ag-pro-avatar-inner">
+                                  ${this.renderAgentAvatarSvg(agent.icon || 'spark', `pro-${idx}`)}
+                                </div>
+                              </div>
+                              <div class="flc-ag-pro-bottom">
+                                <div class="flc-ag-pro-blur" aria-hidden="true"></div>
+                                <p class="flc-ag-pro-desc">${esc(desc)}</p>
+                              </div>
+                            </div>
+                          </div>
+                        </article>`
+                    }).join('')}
+                  </div>
+                </div>
+                ${totalPages > 1 ? `<button type="button" class="flc-ag-nav-btn is-next" data-flc-ag-nav="next" aria-label="下一页专业智能体">›</button>` : ''}
+              </div>
+              ${totalPages > 1 ? `
+                <div class="flc-ag-pagination" role="tablist" aria-label="专业智能体分页">
+                  ${Array.from({ length: totalPages }, (_, i) => `
+                    <button type="button" class="flc-ag-pagination-btn ${i === page ? 'is-active' : ''}" data-flc-ag-page="${i}" aria-label="第 ${i + 1} 页" aria-current="${i === page ? 'true' : 'false'}">
+                      <span class="flc-ag-pagination-bar"></span>
+                    </button>`).join('')}
+                </div>` : ''}
+            </section>
+
+            <section class="flc-ag-section flc-ag-course-section" aria-label="课程智能体">
+              <h2 class="flc-ag-section-title">课程智能体</h2>
+              <div class="flc-ag-tabs-wrap">
+                <ul class="flc-ag-tabs-list" role="tablist" aria-label="按课程筛选智能体">
+                  ${courseTabs.map(tab => `
+                    <li role="presentation">
+                      <button type="button" role="tab" class="flc-ag-tab-btn ${this.agentCourseTab === tab ? 'is-active' : ''}" data-flc-ag-course-tab="${esc(tab)}" aria-selected="${this.agentCourseTab === tab ? 'true' : 'false'}">
+                        ${esc(tab)}
+                      </button>
+                    </li>`).join('')}
+                </ul>
+              </div>
+              <div class="flc-ag-groups" data-flc-ag-course-groups>
+                ${this.renderCourseAgentGroupsMarkup()}
+              </div>
+            </section>
           </div>
         </div>`
     }
 
-    renderAgentCards(agents) {
-      const q = this.agentQuery.toLowerCase()
-      const list = agents.filter(a => {
-        const matchCat = this.agentCategory === '全部' || a.category === this.agentCategory
-        const matchText = !q || [a.name, a.role, a.category, a.summary, a.knowledgeScope, ...(a.capabilities || []), ...(a.prompts || [])].some(v => String(v).toLowerCase().includes(q))
-        return matchCat && matchText
-      })
-      if (!list.length) {
-        return '<div class="flc-empty-box">暂无匹配的智能体，请调整筛选条件。</div>'
+    renderCourseAgentGroupsMarkup() {
+      const allCourseAgents = this.data.courseAgents || []
+      const activeCourse = this.agentCourseTab || '全部'
+      const filtered = activeCourse === '全部'
+        ? allCourseAgents
+        : allCourseAgents.filter(item => item.courseName === activeCourse)
+
+      if (!filtered.length) {
+        return '<div class="flc-empty-box">当前课程暂未配置课程智能体。</div>'
       }
-      return list.map(agent => `
-        <article class="flc-agent-card" style="--ag-accent:${esc(agent.accent)}">
-          <div class="flc-agent-head">
-            <div class="flc-agent-avatar" aria-hidden="true">${esc(agent.name.slice(0, 1))}</div>
-            <div class="flc-agent-title">
-              <div class="flc-agent-badges">
-                <span class="flc-badge">${esc(agent.category)}</span>
-                <span class="flc-agent-status">${esc(agent.status)}</span>
-              </div>
-              <h3>${esc(agent.name)}</h3>
-              <p>${esc(agent.role)}</p>
-            </div>
+
+      const groupMap = new Map()
+      for (const item of filtered) {
+        const groupName = item.group || '其他'
+        if (!groupMap.has(groupName)) groupMap.set(groupName, [])
+        groupMap.get(groupName).push(item)
+      }
+
+      const courseIconSvg = `<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M2.5 3.2A1.7 1.7 0 0 1 4.2 1.5h8.3a1 1 0 0 1 1 1v10.3a1 1 0 0 1-1 1H4.2a1.7 1.7 0 0 0-1.7 1.7V3.2zm1.7-.2a.5.5 0 0 0-.5.5v8.6c.26-.13.55-.2.85-.2h7.65V3H4.2z"/></svg>`
+
+      return [...groupMap.entries()].map(([groupName, items]) => `
+        <div class="flc-ag-group">
+          <div class="flc-ag-group-name">${esc(groupName)}</div>
+          <div class="flc-ag-course-grid">
+            ${items.map((agent, idx) => `
+              <article class="flc-ag-course-card is-tone-${esc(agent.tone || 'indigo')}" data-flc-ag-open="${esc(agent.id)}" tabindex="0" role="button" aria-label="${esc(agent.name)}">
+                <div class="flc-ag-course-card-inner">
+                  <div class="flc-ag-course-glow" aria-hidden="true"></div>
+                  <div class="flc-ag-course-avatar" aria-hidden="true">
+                    <div class="flc-ag-course-avatar-inner">
+                      ${this.renderAgentAvatarSvg(agent.icon || 'spark', `crs-${agent.id}-${idx}`)}
+                    </div>
+                  </div>
+                  <div class="flc-ag-course-box">
+                    <h3 class="flc-ag-course-title" title="${esc(agent.name)}">${esc(agent.name)}</h3>
+                    <p class="flc-ag-course-desc">${esc(agent.summary)}</p>
+                    <div class="flc-ag-course-tag">
+                      ${courseIconSvg}
+                      <span title="${esc(agent.courseName)}">${esc(agent.courseName)}</span>
+                    </div>
+                  </div>
+                </div>
+              </article>`).join('')}
           </div>
-          <p class="flc-resource-summary">${esc(agent.summary)}</p>
-          <div class="flc-agent-caps">
-            ${(agent.capabilities || []).map(cap => `<span>${esc(cap)}</span>`).join('')}
-          </div>
-          <div class="flc-agent-prompts">
-            <div class="flc-agent-prompts-label">典型提问场景</div>
-            ${(agent.prompts || []).map(prompt => `
-              <button type="button" class="flc-agent-prompt-btn" data-flc-ag-open="${esc(agent.id)}" data-flc-ag-prompt="${esc(prompt)}">
-                <span>“${esc(prompt)}”</span>
-              </button>`).join('')}
-          </div>
-          <footer class="flc-tb-foot">
-            <span>知识库：${esc(agent.knowledgeScope.slice(0, 26))}…</span>
-            <button type="button" class="flc-cw-more-btn" data-flc-ag-open="${esc(agent.id)}">查看能力档案 →</button>
-          </footer>
-        </article>`).join('')
+        </div>`).join('')
+    }
+
+    updateAgentCourseGroups() {
+      this.querySelectorAll('[data-flc-ag-course-tab]').forEach(btn => {
+        const active = btn.dataset.flcAgCourseTab === this.agentCourseTab
+        btn.classList.toggle('is-active', active)
+        btn.setAttribute('aria-selected', active ? 'true' : 'false')
+      })
+      const container = this.querySelector('[data-flc-ag-course-groups]')
+      if (container) container.innerHTML = this.renderCourseAgentGroupsMarkup()
+    }
+
+    renderAgentCards(agents) {
+      return this.renderCourseAgentGroupsMarkup()
     }
 
     updateAgentGrid() {
-      this.querySelectorAll('[data-flc-ag-filter]').forEach(btn => {
-        btn.classList.toggle('is-active', btn.dataset.flcAgFilter === this.agentCategory)
-      })
-      const grid = this.querySelector('[data-flc-ag-grid]')
-      if (grid) grid.innerHTML = this.renderAgentCards(this.data.teachingAgents || [])
+      this.updateAgentCourseGroups()
     }
 
-    getFilteredLearningTasks(tasks = this.data.learningWorkTasks || []) {
+    getFilteredLearningTasks(tasks = this.data.learningWorkTasks || [], { ignoreRole = false } = {}) {
       const q = (this.taskQuery || '').toLowerCase()
       return tasks.filter(item => {
-        const matchRole = this.taskRoleFilter === '全部' || item.role?.name === this.taskRoleFilter
-        const matchType = this.taskTypeFilter === '全部' || item.taskType === this.taskTypeFilter
+        const matchRole = ignoreRole || this.taskRoleFilter === '全部' || item.role?.name === this.taskRoleFilter
         const matchCourse = this.taskCourseFilter === '全部' || item.course?.name === this.taskCourseFilter
         const matchText = !q || [
           item.code,
           item.title,
-          item.taskType,
           item.mappingMode,
           item.drivingQuestion,
           item.courseGoal,
@@ -3449,24 +4599,80 @@
           ...(item.knowledgePoints || []).map(k => `${k.name} ${k.course || ''}`),
           ...(item.abilities || []).map(a => `${a.code} ${a.category} ${a.title}`),
         ].some(v => String(v || '').toLowerCase().includes(q))
-        return matchRole && matchType && matchCourse && matchText
+        return matchRole && matchCourse && matchText
+      })
+    }
+
+    getLearningTaskRoleCatalog(tasks = this.data.learningWorkTasks || []) {
+      const profileByName = new Map((this.data.learningTaskRoles || []).map(r => [r.name, r]))
+      const roleOrder = [
+        ...(this.data.learningTaskRoles || []).map(r => r.name),
+        ...tasks.map(t => t.role?.name).filter(Boolean),
+      ]
+      const uniqueNames = [...new Set(roleOrder)]
+      const matchedWithoutRole = this.getFilteredLearningTasks(tasks, { ignoreRole: true })
+
+      return uniqueNames
+        .map(name => {
+          const allTasks = tasks.filter(t => t.role?.name === name)
+          if (!allTasks.length) return null
+          const matchedTasks = matchedWithoutRole.filter(t => t.role?.name === name)
+          const profile = profileByName.get(name) || {}
+          const chains = [...new Set(allTasks.map(t => t.role?.chain).filter(Boolean))]
+          const courses = [...new Set(allTasks.map(t => t.course?.name).filter(Boolean))]
+          const sourceTasks = [
+            ...new Map(
+              allTasks
+                .filter(t => t.sourceTask?.title)
+                .map(t => [t.sourceTask.code || t.sourceTask.title, t.sourceTask])
+            ).values(),
+          ]
+          const abilitiesCount = allTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
+          return {
+            id: profile.id || allTasks[0].role?.id || name,
+            name,
+            stage: profile.stage || allTasks[0].role?.segment || '',
+            accent: profile.accent || allTasks[0].accent || '#38bdf8',
+            gradReq: profile.gradReq || '',
+            industryFit: profile.industryFit || '',
+            summary: profile.summary || '',
+            chains,
+            courses,
+            sourceTasks,
+            abilitiesCount,
+            allTasks,
+            matchedTasks,
+          }
+        })
+        .filter(Boolean)
+    }
+
+    mountTaskPanorama() {
+      this.destroyTaskPanorama()
+      const host = this.querySelector('[data-flc-task-panorama]')
+      if (!host || !root.CourseJobPanorama?.mount) return
+      this.taskPanorama = root.CourseJobPanorama.mount(host, {
+        tasks: this.data.learningWorkTasks || [],
+        onOpenTask: taskId => this.openLearningTaskModal(taskId),
       })
     }
 
     renderLearningTasksMarkup() {
       const tasks = this.data.learningWorkTasks || []
-      const roles = ['全部', ...new Set(tasks.map(t => t.role?.name).filter(Boolean))]
-      const types = ['全部', '基础型', '综合型', '创新型']
       const courses = ['全部', ...new Set(tasks.map(t => t.course?.name).filter(Boolean))]
+      const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
+      if (!this.taskExpandedRoles) {
+        this.taskExpandedRoles = new Set(roleCatalog[0]?.name ? [roleCatalog[0].name] : [])
+      }
 
       const uniqueCourses = new Set(tasks.map(t => t.course?.code || t.course?.name).filter(Boolean)).size
-      const uniqueRoles = new Set(tasks.map(t => t.role?.name).filter(Boolean)).size
+      const uniqueRoles = roleCatalog.length
       const uniqueSourceTasks = new Set(tasks.map(t => t.sourceTask?.code || t.sourceTask?.title).filter(Boolean)).size
       const uniqueKps = new Set(tasks.flatMap(t => (t.knowledgePoints || []).map(k => k.name))).size
       const totalAbilities = tasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
-      const countByType = type => tasks.filter(t => t.taskType === type).length
       const filtered = this.getFilteredLearningTasks(tasks)
-      const hasFilter = this.taskRoleFilter !== '全部' || this.taskTypeFilter !== '全部' || this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+      const allExpanded = roleCatalog.length > 0 && roleCatalog.every(r => this.taskExpandedRoles.has(r.name))
 
       return `
         <div class="flc-page-wrap flc-task-page">
@@ -3474,23 +4680,23 @@
             <div>
               <span class="flc-eyebrow">RESOURCE CENTER · LEARNING WORK TASK LIBRARY</span>
               <h1>学习任务库</h1>
-              <p>汇集专业核心与方向课程中的学习型工作任务，完整呈现“关联岗位 → 岗位典型工作任务 → 教学化重构 → 所属课程与知识点”的课岗转化关系</p>
+              <p>面向专业适配岗位与学习型工作任务转化，呈现本专业可胜任的核心职业岗位、岗位典型工作任务与对应课程教学项目</p>
             </div>
             <div class="flc-search-box">
-              <input type="search" data-flc-task-search value="${esc(this.taskQuery)}" placeholder="搜索任务、课程、岗位或知识点…" aria-label="搜索学习任务库">
+              <input type="search" data-flc-task-search value="${esc(this.taskQuery)}" placeholder="搜索岗位、学习任务、课程或知识点…" aria-label="搜索学习任务库">
             </div>
           </header>
 
           <section class="flc-task-kpi-strip" aria-label="学习任务库课岗统计">
             <article class="flc-task-kpi">
-              <span>学习型工作任务</span>
-              <strong>${tasks.length}<small>项</small></strong>
-              <em>基础型 ${countByType('基础型')} · 综合型 ${countByType('综合型')} · 创新型 ${countByType('创新型')}</em>
-            </article>
-            <article class="flc-task-kpi">
-              <span>关联岗位 / 典型工作任务</span>
+              <span>专业适配岗位 / 典型任务</span>
               <strong>${uniqueRoles}<small>岗</small> / ${uniqueSourceTasks}<small>任务</small></strong>
               <em>贯穿上游元件、中游发酵、下游纯化质控与绿色智能</em>
+            </article>
+            <article class="flc-task-kpi">
+              <span>学习型工作任务</span>
+              <strong>${tasks.length}<small>项</small></strong>
+              <em>衔接岗位典型工作任务与六阶段完整行动路径</em>
             </article>
             <article class="flc-task-kpi">
               <span>覆盖专业课程</span>
@@ -3504,154 +4710,204 @@
             </article>
           </section>
 
-          <section class="flc-task-flow-banner" aria-label="岗位典型工作任务向学习型工作任务转化逻辑">
-            <div class="flc-task-flow-title">课岗转化逻辑</div>
-            <ol class="flc-task-flow-steps">
-              <li><b>01</b><span>产业环节与岗位</span></li>
-              <li class="is-arrow" aria-hidden="true">→</li>
-              <li><b>02</b><span>岗位典型工作任务<em>职业来源</em></span></li>
-              <li class="is-arrow" aria-hidden="true">→</li>
-              <li><b>03</b><span>教学化改造<em>六要素 + 核心问题</em></span></li>
-              <li class="is-arrow" aria-hidden="true">→</li>
-              <li><b>04</b><span>课程学习型工作任务<em>基础 / 综合 / 创新</em></span></li>
-              <li class="is-arrow" aria-hidden="true">→</li>
-              <li><b>05</b><span>六阶段完整行动<em>锚定知识点与能力项</em></span></li>
-            </ol>
-          </section>
+          <div class="flc-task-panorama-host" data-flc-task-panorama></div>
 
-          <section class="flc-task-filters" aria-label="学习任务多维筛选">
-            <div class="flc-task-filter-row">
-              <span class="flc-task-filter-label">关联岗位</span>
-              <div class="flc-filter-bar" role="group" aria-label="按关联岗位筛选">
-                ${roles.map(role => `
-                  <button type="button" class="flc-filter-chip ${this.taskRoleFilter === role ? 'is-active' : ''}" data-flc-task-role="${esc(role)}">
-                    ${esc(role === '全部' ? '全部岗位' : role)}
-                  </button>`).join('')}
+          <section class="flc-role-directory" aria-label="专业适配岗位与学习型工作任务">
+            <header class="flc-role-dir-head">
+              <div class="flc-role-dir-title">
+                <h2>专业适配岗位目录</h2>
+                <span>共 ${uniqueRoles} 类核心岗位方向 · 点击任意岗位抽屉展开对应学习型工作任务</span>
               </div>
-            </div>
-            <div class="flc-task-filter-row flc-task-filter-row-sub">
-              <div class="flc-task-filter-group">
-                <span class="flc-task-filter-label">任务类型</span>
-                <div class="flc-filter-bar" role="group" aria-label="按任务类型筛选">
-                  ${types.map(type => `
-                    <button type="button" class="flc-filter-chip ${this.taskTypeFilter === type ? 'is-active' : ''}" data-flc-task-type="${esc(type)}">
-                      ${esc(type === '全部' ? '全部类型' : type)}
-                    </button>`).join('')}
-                </div>
-              </div>
-              <div class="flc-task-filter-right">
+              <div class="flc-role-dir-controls">
                 <label class="flc-task-select-wrap">
                   <span>所属课程</span>
                   <select data-flc-task-course aria-label="按所属课程筛选">
                     ${courses.map(c => `<option value="${esc(c)}" ${this.taskCourseFilter === c ? 'selected' : ''}>${esc(c === '全部' ? '全部课程' : `《${c}》`)}</option>`).join('')}
                   </select>
                 </label>
-                <span class="flc-task-count" data-flc-task-count>共匹配 <b>${filtered.length}</b> / ${tasks.length} 项任务</span>
-                <button type="button" class="flc-task-reset-btn" data-flc-task-reset ${hasFilter ? '' : 'hidden'}>重置筛选</button>
+                <span class="flc-task-count" data-flc-task-count>匹配 <b>${filtered.length}</b> / ${tasks.length} 项</span>
+                <button type="button" class="flc-role-toggle-all-btn" data-flc-roles-toggle-all>
+                  ${allExpanded ? '全部收起' : '全部展开'}
+                </button>
+                <button type="button" class="flc-task-reset-btn" data-flc-task-reset ${hasSearchOrCourse ? '' : 'hidden'}>重置</button>
               </div>
+            </header>
+
+            <div class="flc-role-drawer-stack" data-flc-task-grid>
+              ${this.renderLearningTaskCards(tasks)}
             </div>
           </section>
-
-          <div class="flc-task-grid" data-flc-task-grid>
-            ${this.renderLearningTaskCards(tasks)}
-          </div>
         </div>`
     }
 
-    renderLearningTaskCards(tasks) {
-      const list = this.getFilteredLearningTasks(tasks)
-      if (!list.length) {
-        return `
-          <div class="flc-empty-box flc-task-empty">
-            <p>暂无匹配的学习型工作任务，请调整岗位、课程、任务类型或关键词条件。</p>
-            <button type="button" class="flc-filter-chip is-active" data-flc-task-reset>恢复全部任务</button>
-          </div>`
-      }
-      const typeTone = { 基础型: 'basic', 综合型: 'integrated', 创新型: 'innovative' }
-      return list.map(item => {
-        const tone = typeTone[item.taskType] || 'integrated'
-        const abilityCounts = ['知识', '技能', '素养'].map(cat => ({
-          cat,
-          count: (item.abilities || []).filter(a => a.category === cat).length,
-        }))
-        return `
-          <article class="flc-task-card" style="--task-accent:${esc(item.accent || '#38bdf8')}" role="button" tabindex="0" data-flc-task-open="${esc(item.id)}" aria-label="查看学习型工作任务：${esc(item.title)}">
-            <div class="flc-task-card-top">
-              <div class="flc-task-badges">
-                <span class="flc-task-code">${esc(item.code)}</span>
-                <span class="flc-task-type is-${tone}">${esc(item.taskType)}</span>
-                <span class="flc-task-mapping">${esc(item.mappingMode)}转化</span>
-              </div>
-              <span class="flc-task-course-pill" title="所属课程：${esc(item.course?.name || '')}（${esc(item.course?.code || '')}）">
-                《${esc(item.course?.name || '')}》· ${esc(item.course?.hours || '')}
-              </span>
+    renderSingleTaskCard(item) {
+      const abilityCounts = ['知识', '技能', '素养'].map(cat => ({
+        cat,
+        count: (item.abilities || []).filter(a => a.category === cat).length,
+      }))
+      const kps = item.knowledgePoints || []
+      const visibleKps = kps.slice(0, 3)
+      const extraKpCount = Math.max(0, kps.length - visibleKps.length)
+
+      return `
+        <article class="flc-task-card" style="--task-accent:${esc(item.accent || '#38bdf8')}" role="button" tabindex="0" data-flc-task-open="${esc(item.id)}" aria-label="查看学习型工作任务：${esc(item.title)}">
+          <div class="flc-task-card-top">
+            <div class="flc-task-card-id">
+              <span class="flc-task-code">${esc(item.code)}</span>
+              <span class="flc-task-mode">${esc(item.mappingMode)}</span>
             </div>
+            <span class="flc-task-course-meta" title="所属课程：${esc(item.course?.name || '')}（${esc(item.course?.code || '')}）">
+              《${esc(item.course?.name || '')}》<em>${esc(item.course?.hours || '')}</em>
+            </span>
+          </div>
 
-            <h3 class="flc-task-title">${esc(item.title)}</h3>
+          <h4 class="flc-task-title">${esc(item.title)}</h4>
 
-            <div class="flc-task-question">
-              <span>核心驱动问题</span>
-              <p>${esc(item.drivingQuestion)}</p>
+          <div class="flc-task-source-line" title="来源岗位典型工作任务：${esc(item.sourceTask?.title || '')}">
+            <b>${esc(item.sourceTask?.code || '')}</b>
+            <span>${esc(item.sourceTask?.title || '')}</span>
+          </div>
+
+          <p class="flc-task-question-line" title="${esc(item.drivingQuestion)}">${esc(item.drivingQuestion)}</p>
+
+          <div class="flc-task-kp-strip">
+            ${visibleKps.map(kp => `
+              <button type="button" class="flc-task-kp-tag ${this.taskQuery === kp.name ? 'is-active' : ''}" data-flc-task-kp="${esc(kp.name)}" title="按知识点筛选 · ${esc(kp.course || item.course?.name || '')}">
+                ${esc(kp.name)}
+              </button>`).join('')}
+            ${extraKpCount > 0 ? `<span class="flc-task-kp-more" title="${esc(kps.slice(3).map(k => k.name).join('、'))}">+${extraKpCount}</span>` : ''}
+          </div>
+
+          <footer class="flc-task-foot">
+            <div class="flc-task-ability-inline" aria-label="三维岗位能力支撑">
+              ${abilityCounts.map(a => `<span class="is-${a.cat === '知识' ? 'k' : a.cat === '技能' ? 's' : 'q'}"><i></i>${esc(a.cat)} ${a.count}</span>`).join('')}
             </div>
-
-            <div class="flc-task-origin" aria-label="关联岗位与岗位典型工作任务">
-              <div class="flc-task-origin-row">
-                <span class="flc-task-origin-label">关联岗位</span>
-                <strong class="flc-task-role-name">${esc(item.role?.name || '')}</strong>
-                <em class="flc-task-segment">${esc(item.role?.segment || '')}</em>
-              </div>
-              <div class="flc-task-origin-connector" aria-hidden="true">↳ 教学化转化自岗位典型工作任务</div>
-              <div class="flc-task-origin-row is-source">
-                <span class="flc-task-origin-code">${esc(item.sourceTask?.code || '')}</span>
-                <span class="flc-task-source-title">${esc(item.sourceTask?.title || '')}</span>
-              </div>
-            </div>
-
-            <div class="flc-task-anchors">
-              <div class="flc-task-kp-row">
-                <span class="flc-task-anchor-label">关联知识点</span>
-                <div class="flc-task-kp-list">
-                  ${(item.knowledgePoints || []).map(kp => `
-                    <button type="button" class="flc-task-kp-chip ${this.taskQuery === kp.name ? 'is-active' : ''}" data-flc-task-kp="${esc(kp.name)}" title="点击按知识点筛选 · 所属课程：${esc(kp.course || item.course?.name || '')}">
-                      ${esc(kp.name)}
-                    </button>`).join('')}
-                </div>
-              </div>
-              <div class="flc-task-ability-row">
-                <span class="flc-task-anchor-label">岗位能力支撑</span>
-                <div class="flc-task-ability-dots">
-                  ${abilityCounts.map(a => `<span class="is-${a.cat === '知识' ? 'k' : a.cat === '技能' ? 's' : 'q'}"><i></i>${esc(a.cat)} ${a.count} 项</span>`).join('')}
-                </div>
-              </div>
-            </div>
-
-            <footer class="flc-task-foot">
-              <div class="flc-task-foot-meta">
-                <span>完整行动 ${(item.stages || []).length} 阶段</span>
-                <span>${esc(item.course?.semester || '')}</span>
-              </div>
-              <button type="button" class="flc-cw-more-btn" data-flc-task-open="${esc(item.id)}">查看教学化方案 →</button>
-            </footer>
-          </article>`
-      }).join('')
+            <span class="flc-task-more-link">查看方案 →</span>
+          </footer>
+        </article>`
     }
 
-    updateTaskLibraryGrid() {
-      this.querySelectorAll('[data-flc-task-role]').forEach(btn => {
-        btn.classList.toggle('is-active', btn.dataset.flcTaskRole === this.taskRoleFilter)
-      })
-      this.querySelectorAll('[data-flc-task-type]').forEach(btn => {
-        btn.classList.toggle('is-active', btn.dataset.flcTaskType === this.taskTypeFilter)
-      })
-      const tasks = this.data.learningWorkTasks || []
-      const filtered = this.getFilteredLearningTasks(tasks)
-      const countEl = this.querySelector('[data-flc-task-count]')
-      if (countEl) countEl.innerHTML = `共匹配 <b>${filtered.length}</b> / ${tasks.length} 项任务`
-      const resetBtn = this.querySelector('[data-flc-task-reset]')
-      if (resetBtn) {
-        const hasFilter = this.taskRoleFilter !== '全部' || this.taskTypeFilter !== '全部' || this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
-        resetBtn.hidden = !hasFilter
+    renderLearningTaskCards(tasks) {
+      const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
+      if (!this.taskExpandedRoles) {
+        this.taskExpandedRoles = new Set(roleCatalog[0]?.name ? [roleCatalog[0].name] : [])
       }
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+      const visibleRoles =
+        this.taskRoleFilter === '全部'
+          ? roleCatalog
+          : roleCatalog.filter(r => r.name === this.taskRoleFilter)
+
+      const totalMatched = visibleRoles.reduce((sum, r) => sum + r.matchedTasks.length, 0)
+      if (!visibleRoles.length || (hasSearchOrCourse && totalMatched === 0)) {
+        return `
+          <div class="flc-empty-box flc-task-empty">
+            <p>暂无匹配的学习型工作任务，请调整所属课程或关键词条件。</p>
+            <button type="button" class="flc-task-reset-btn" data-flc-task-reset>重置筛选</button>
+          </div>`
+      }
+
+      const chevronSvg =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+
+      return visibleRoles
+        .map((role, idx) => {
+          const isOpen = this.taskExpandedRoles.has(role.name)
+          const muted = hasSearchOrCourse && role.matchedTasks.length === 0
+          const indexNo = String(idx + 1).padStart(2, '0')
+          const stageShort = String(role.stage || '').split(/[·：:]/)[0].trim()
+          const taskCountLabel = hasSearchOrCourse
+            ? `${role.matchedTasks.length}/${role.allTasks.length} 项任务`
+            : `${role.allTasks.length} 项任务`
+
+          return `
+            <article class="flc-role-drawer${isOpen ? ' is-open' : ''}${muted ? ' is-muted' : ''}" style="--role-accent:${esc(role.accent)}" data-role-id="${esc(role.id)}">
+              <div class="flc-role-drawer-bar" role="button" tabindex="0" data-flc-role-toggle="${esc(role.name)}" aria-expanded="${isOpen}">
+                <div class="flc-role-drawer-index" aria-hidden="true">
+                  <span class="flc-role-no">${indexNo}</span>
+                  <span class="flc-role-stage-code">${esc(stageShort)}</span>
+                </div>
+
+                <div class="flc-role-drawer-identity">
+                  <div class="flc-role-drawer-title-row">
+                    <h3>${esc(role.name)}</h3>
+                    <span class="flc-role-drawer-stage">${esc(role.stage)}</span>
+                    ${role.gradReq ? `<span class="flc-role-drawer-req">${esc(role.gradReq)}</span>` : ''}
+                  </div>
+                  <p class="flc-role-drawer-desc">${esc(role.summary)}</p>
+                </div>
+
+                <div class="flc-role-drawer-right">
+                  <div class="flc-role-drawer-stats">
+                    <span><b>${esc(taskCountLabel)}</b></span>
+                    <i aria-hidden="true"></i>
+                    <span>${role.courses.length} 门课程</span>
+                    <i aria-hidden="true"></i>
+                    <span>${role.abilitiesCount} 项能力</span>
+                  </div>
+                  <button type="button" class="flc-role-graph-link" data-flc-task-focus-role="${esc(role.name)}" title="在上方全课程课岗关联图谱中定位并高亮此岗位">
+                    图谱定位 ↗
+                  </button>
+                  <span class="flc-role-drawer-chevron" aria-hidden="true">${chevronSvg}</span>
+                </div>
+              </div>
+
+              <div class="flc-role-drawer-body" ${isOpen ? '' : 'inert'}>
+                <div class="flc-role-drawer-inner">
+                  <div class="flc-role-context-bar">
+                    <div class="flc-role-ctx-block">
+                      <span class="flc-role-ctx-label">典型工作任务</span>
+                      <div class="flc-role-ctx-items">
+                        ${role.sourceTasks.map(st => `<span class="flc-role-ctx-wt"><b>${esc(st.code || '')}</b>${esc(st.title || '')}</span>`).join('')}
+                      </div>
+                    </div>
+                    <div class="flc-role-ctx-block is-courses">
+                      <span class="flc-role-ctx-label">对应课程</span>
+                      <div class="flc-role-ctx-items">
+                        ${role.courses.map(c => `
+                          <button type="button" class="flc-role-ctx-course${this.taskCourseFilter === c ? ' is-active' : ''}" data-flc-task-course-chip="${esc(c)}">
+                            《${esc(c)}》
+                          </button>`).join('')}
+                      </div>
+                    </div>
+                  </div>
+
+                  ${
+                    role.matchedTasks.length
+                      ? `<div class="flc-task-grid flc-task-grid-compact">
+                          ${role.matchedTasks.map(item => this.renderSingleTaskCard(item)).join('')}
+                        </div>`
+                      : `<p class="flc-role-drawer-empty">当前筛选条件下该岗位无匹配任务。</p>`
+                  }
+                </div>
+              </div>
+            </article>`
+        })
+        .join('')
+    }
+
+    updateTaskLibraryGrid(autoExpandMatched = false) {
+      const tasks = this.data.learningWorkTasks || []
+      const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+
+      if (autoExpandMatched && hasSearchOrCourse) {
+        const matchedNames = roleCatalog.filter(r => r.matchedTasks.length > 0).map(r => r.name)
+        if (matchedNames.length) {
+          this.taskExpandedRoles = new Set(matchedNames)
+        }
+      }
+
+      const filtered = this.getFilteredLearningTasks(tasks)
+      const allExpanded = roleCatalog.length > 0 && roleCatalog.every(r => this.taskExpandedRoles?.has(r.name))
+
+      const countEl = this.querySelector('[data-flc-task-count]')
+      if (countEl) countEl.innerHTML = `匹配 <b>${filtered.length}</b> / ${tasks.length} 项`
+      const toggleAllBtn = this.querySelector('[data-flc-roles-toggle-all]')
+      if (toggleAllBtn) toggleAllBtn.textContent = allExpanded ? '全部收起' : '全部展开'
+      const resetBtn = this.querySelector('[data-flc-task-reset]')
+      if (resetBtn) resetBtn.hidden = !hasSearchOrCourse
+
       const grid = this.querySelector('[data-flc-task-grid]')
       if (grid) grid.innerHTML = this.renderLearningTaskCards(tasks)
     }
@@ -3672,7 +4928,7 @@
         `${item.code} · ${item.title}`,
         `
           <div class="flc-modal-meta">
-            <span class="flc-badge">${esc(item.taskType)}学习型工作任务</span>
+            <span class="flc-badge">学习型工作任务</span>
             <span>${esc(item.mappingMode)}转化</span>
             <span>所属课程：《${esc(item.course?.name || '')}》（${esc(item.course?.code || '')}）</span>
             <span>${esc(item.course?.semester || '')} · ${esc(item.course?.hours || '')}</span>
@@ -3771,7 +5027,7 @@
 
           <div class="flc-task-modal-grid3">
             <div class="flc-task-modal-box">
-              <strong>学习支架策略（${esc(item.taskType)}）</strong>
+              <strong>学习支架策略</strong>
               <p>${esc(item.scaffold)}</p>
             </div>
             <div class="flc-task-modal-box">
@@ -3864,14 +5120,22 @@
     }
 
     openAgentModal(id, selectedPrompt = '') {
-      const agent = (this.data.teachingAgents || []).find(a => a.id === id)
+      const proAgent = (this.data.teachingAgents || []).find(a => a.id === id)
+      const courseAgent = !proAgent ? (this.data.courseAgents || []).find(a => a.id === id) : null
+      const agent = proAgent || courseAgent
       if (!agent) return
+      const isCourse = Boolean(courseAgent)
+      const heading = isCourse
+        ? `${agent.name} · ${agent.courseName}`
+        : `${agent.name} · ${agent.role}`
+      const primaryBadge = isCourse ? agent.group : agent.category
       this.openDetailModal(
-        `${agent.name} · ${agent.role}`,
+        heading,
         `
           <div class="flc-modal-meta">
-            <span class="flc-badge">${esc(agent.category)}</span>
-            <span>${esc(agent.status)}</span>
+            <span class="flc-badge">${esc(primaryBadge)}</span>
+            ${isCourse ? `<span class="flc-badge">${esc(agent.courseName)}</span>` : ''}
+            <span>${esc(agent.status || '知识库已挂载')}</span>
           </div>
           <p class="flc-modal-block"><strong>定位与简介：</strong>${esc(agent.summary)}</p>
           <p class="flc-modal-block"><strong>挂载知识范围：</strong>${esc(agent.knowledgeScope)}</p>
@@ -3970,7 +5234,7 @@
       })
 
       try {
-        const ctx = root.KnowledgeDomainContext?.build ? root.KnowledgeDomainContext.build(new URL(root.location.href)) : null
+        const ctx = this.buildKnowledgeDomainContext('all')
         const saved = ctx?.scope ? root.localStorage?.getItem('quality-goal:v2:' + ctx.scope) : null
         if (saved && root.QualityGoalModel?.normalize) {
           const parsed = root.QualityGoalModel.normalize(JSON.parse(saved).goals)
@@ -4440,30 +5704,19 @@
       const goals = this.getLiteracyGoals()
       const stats = this.computeLiteracyStats(goals)
       const beams = Array.isArray(meta.beams) ? meta.beams : []
-      const takeaways = Array.isArray(meta.takeaways) ? meta.takeaways : []
       const goalByCode = new Map(goals.map(g => [g.code, g]))
+      const beamVerbs = ['统筹', '联结', '贯通', '融合']
 
-      const beamRibbon = beams.map(beam => {
+      const beamClauses = beams.map((beam, idx) => {
         const memberGoals = (beam.pillars || []).map(code => goalByCode.get(code)).filter(Boolean)
         const beamPoints = memberGoals.reduce((sum, g) => sum + g.pointCount, 0)
         const sharePct = stats.pointCount ? Math.round((beamPoints / stats.pointCount) * 100) : 0
-        return `
-          <article class="flc-lit-beam-col" style="--beam-color:${esc(beam.color)}">
-            <div class="flc-lit-beam-col-top">
-              <span class="flc-lit-beam-code">${esc(beam.code)}</span>
-              <span class="flc-lit-beam-pct">${sharePct}<em>%</em></span>
-            </div>
-            <h3>${esc(beam.name)}</h3>
-            <div class="flc-lit-beam-track" aria-label="占全部素质点 ${sharePct}%"><span style="width:${Math.max(10, sharePct)}%"></span></div>
-            <p>${esc(beam.summary)}</p>
-            <div class="flc-lit-beam-pillars">
-              ${memberGoals.map(g => `
-                <button type="button" class="flc-lit-beam-chip" data-flc-lit-spotlight="${esc(g.code)}" data-flc-lit-jump-explorer>
-                  <b>${esc(g.code)}</b><span>${esc(g.name)}</span>
-                </button>`).join('')}
-            </div>
-          </article>`
-      }).join('')
+        const pillarLinks = memberGoals.map(g => `
+          <button type="button" class="flc-lit-inline-pillar" style="--beam-color:${esc(beam.color)}" data-flc-lit-spotlight="${esc(g.code)}" data-flc-lit-jump-explorer><b>${esc(g.code)}</b> ${esc(g.name)}</button>`).join('与')
+        const verb = beamVerbs[idx] || '涵盖'
+        const clause = beam.clause || beam.summary || ''
+        return `以<strong class="flc-lit-inline-beam" style="--beam-color:${esc(beam.color)}">${esc(beam.name)}</strong>（占 ${sharePct}%）${verb}${pillarLinks}，${esc(clause)}`
+      }).join('；')
 
       const explorerHtml = this.literacyView === 'tree'
         ? this.renderLiteracyTreeViewMarkup(goals, stats)
@@ -4506,17 +5759,11 @@
                   </dl>
                 </div>
 
-                <div class="flc-lit-beam-ribbon">${beamRibbon}</div>
-
-                ${takeaways.length ? `
-                  <div class="flc-lit-principles">
-                    ${takeaways.map(item => `
-                      <article class="flc-lit-principle">
-                        <span>${esc(item.step)}</span>
-                        <h3>${esc(item.title)}</h3>
-                        <p>${esc(item.desc)}</p>
-                      </article>`).join('')}
-                  </div>` : ''}
+                <div class="flc-lit-briefing" aria-label="专业素养体系总结">
+                  <p>本专业素养体系以“立德树人”为根本任务、以社会主义核心价值观为引领，依托内蒙古大学国家“双一流”生物学学科与北疆绿色乳业、草原畜牧及生物医药产业基础，构建起<strong>“四梁统领、八柱协同”</strong>的育人格局——将 <strong>${stats.goalCount} 项</strong>宏观素质目标逐级拆解为 <strong>${stats.pointCount} 项</strong>可观察、可教学、可核验的树状素质点（最深至第 ${stats.maxDepth || 3} 级“异常数据如实复核”），并与 <strong>${stats.indicatorCount || 11} 项</strong>毕业要求指标点及 165 学分课程体系、49.5 学分实践环节精准映射。</p>
+                  ${beamClauses ? `<p>在育人脉络上，四大主梁各司其职、互为支撑：${beamClauses}。</p>` : ''}
+                  <p>整套体系并非脱离专业教学的抽象口号，而是将思政引领、生物安全伦理、GMP 质量责任以及“零废弃发酵”“节水型循环冷却”等区域真需求自然嵌入每一次实验记录与工艺参数决策之中，形成“目标可拆解、课程有载体、过程可观测、达成可核验”的闭环机制，持续支撑教研团队开展课程思政对标、学情诊断与人才培养质量改进。</p>
+                </div>
               </section>
 
               <section class="flc-lit-explorer-sec" data-flc-literacy-explorer-section aria-labelledby="flc-lit-explorer-title">
@@ -4942,17 +6189,18 @@
         </div>`
     }
 
-    renderDecisionCenterMarkup() {
-      const data = this.data.dataDecisionShowcase
+    renderDecisionCenterMarkup(subId = 'decision-overview') {
+      const data = this.data.dataDecisionShowcase || {}
+      const mods = data.modules || data.panels || []
       return `
-        <div class="flc-page-wrap">
+        <div class="flc-page-wrap" data-dc-fallback="${esc(subId)}">
           <header class="flc-page-head">
             <div>
               <span class="flc-eyebrow">DATA DECISION CENTER</span>
-              <h1>${esc(data.title)}</h1>
-              <p>${esc(data.subtitle)}</p>
+              <h1>${esc(data.title || '数据决策中心')}</h1>
+              <p>${esc(data.subtitle || '')}</p>
             </div>
-            <span class="flc-status-pill">${esc(data.status)}</span>
+            <span class="flc-status-pill">${esc(data.status || '')}</span>
           </header>
           <div class="flc-decision-kpis">
             ${(data.kpis || []).map(k => `
@@ -4963,16 +6211,13 @@
               </article>`).join('')}
           </div>
           <div class="flc-showcase-grid">
-            ${(data.panels || []).map(p => `
+            ${mods.map(p => `
               <article class="flc-showcase-card">
-                <span class="flc-badge">决策分析展位</span>
+                <span class="flc-badge">决策分析模块</span>
                 <h3>${esc(p.title)}</h3>
                 <p>${esc(p.desc)}</p>
-                <div class="flc-decision-placeholder">
-                  <div class="flc-chart-bars" aria-hidden="true">
-                    <span style="height:46%"></span><span style="height:72%"></span><span style="height:60%"></span><span style="height:88%"></span><span style="height:68%"></span><span style="height:94%"></span>
-                  </div>
-                  <em>${esc(p.state)}</em>
+                <div class="flc-showcase-metrics">
+                  <span>${esc(p.state)}</span>
                 </div>
               </article>`).join('')}
           </div>

@@ -145,11 +145,16 @@ test('专业问题图谱共用专业引擎和成果页组件', () => {
   }
 })
 
-test('静态专业引擎未开放的图谱栏目继续渲染统一占位状态', () => {
+test('共建课程群图谱共用专业引擎和成果页组件', () => {
   const html = renderMajorEngine('course-group-graph')
 
-  assert.match(html, /功能准备中，敬请期待~/)
-  assert.match(html, /engine-lock-scene/)
+  assert.match(html, /<course-group-graph><\/course-group-graph>/)
+  assert.doesNotMatch(html, /功能准备中，敬请期待~/)
+  assert.doesNotMatch(html, /engine-lock-scene/)
+  for (const source of [indexSource, vueSource]) {
+    assert.match(source, /<course-group-graph data-presentation="results"/)
+    assert.match(source, /<course-group-graph/)
+  }
 })
 
 test('静态专业引擎提供七个可切换栏目和两条分组线', () => {

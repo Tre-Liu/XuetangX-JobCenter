@@ -21,7 +21,7 @@ const staticDataAssets = [
 export default defineConfig({
   plugins: [
     knowledgeDomainDev(),
-    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'decision-attainment', 'decision-reports', 'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph', 'major-panorama', 'future-learning-center'].includes(tag) } } }),
+    vue({ template: { compilerOptions: { isCustomElement: tag => ['graduate-analysis', 'decision-attainment', 'decision-reports', 'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph', 'course-group-graph', 'major-panorama', 'future-learning-center'].includes(tag) } } }),
     {
       name: 'copy-static-data-assets',
       apply: 'build',

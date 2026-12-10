@@ -223,3 +223,31 @@ for (const noStorage of [false, true]) {
     } finally { dom.window.close(); }
   });
 }
+
+test('graduation analysis tab switches panels and persists toggle state alongside industry config', async () => {
+  const relation = industryDataset.relations[0];
+  const major = industryDataset.majors.find(m => m.key === relation.majorKey);
+  const dom = await openEntry({ officialMajor: identity(major), selectedChainIds: [relation.chainId] });
+  try {
+    const { document, localStorage } = dom.window;
+    assert.equal(document.querySelector('#industryPanel').hidden, false);
+    assert.equal(document.querySelector('#graduateAnalysisPanel').hidden, true);
+    click(dom, '#graduateAnalysisTab');
+    assert.equal(document.querySelector('#industryPanel').hidden, true);
+    assert.equal(document.querySelector('#graduateAnalysisPanel').hidden, false);
+    const toggle = document.querySelector('#graduateAnalysisToggle');
+    assert.equal(toggle.checked, true);
+    assert.equal(document.querySelector('#graduateAnalysisToggleText').textContent, '已开启');
+    toggle.checked = false;
+    toggle.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.equal(document.querySelector('#graduateAnalysisToggleText').textContent, '已关闭');
+    const saved = JSON.parse(localStorage.getItem(state.INDUSTRY_STATE_KEY));
+    assert.equal(saved.graduateAnalysisEnabled, false);
+    assert.deepEqual(saved.selectedChainIds, [relation.chainId]);
+    const reloaded = await openEntry(saved);
+    try {
+      assert.equal(reloaded.window.document.querySelector('#graduateAnalysisToggle').checked, false);
+      assert.equal(reloaded.window.document.querySelector('#graduateAnalysisToggleText').textContent, '已关闭');
+    } finally { reloaded.window.close(); }
+  } finally { dom.window.close(); }
+});

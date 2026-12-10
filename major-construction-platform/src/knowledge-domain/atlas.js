@@ -46,11 +46,32 @@
     })).filter(g=>g.text)
     return text.split(/\n\s*\n/).map((p,i)=>({label:'目标条目'+(i+1), text:p.trim()})).filter(g=>g.text)
   }
+  function presetFor(major) {
+    const clean = String(major || '').trim().replace(/专业$/,'')
+    if (clean === '智能建造工程') {
+      return {
+        sectors,
+        families,
+        planText: root.TalentPlanData?.existing?.goals,
+        goalTitles: constructionGoalTitles,
+      }
+    }
+    const bio = root.KnowledgeDomainBioCurriculum
+    if (bio && clean === String(bio.majorName || '').trim().replace(/专业$/,'')) {
+      return {
+        sectors: bio.sectors,
+        families: bio.families,
+        planText: bio.plan?.text,
+        goalTitles: bio.goalTitles || [],
+      }
+    }
+    return null
+  }
   function build(major, courses, plan, suggestedGoals=[], changes) {
     const goals = readGoals(plan), domains = [], byName = new Map()
-    const construction = String(major).replace(/专业$/,'') === '智能建造工程'
-    const reference = construction ? readGoals({text:root.TalentPlanData?.existing?.goals}) : []
-    const referenceTitles = new Map(reference.map((goal,i) => [goal.text,constructionGoalTitles[i]]))
+    const preset = presetFor(major)
+    const reference = preset?.planText ? readGoals({text:preset.planText}) : []
+    const referenceTitles = new Map(reference.map((goal,i) => [goal.text,preset.goalTitles[i]]))
     for (const goal of goals) {
       const phrase = goal.text.split(/[，。；、\n]/,1)[0].trim() || goal.text
       const excerpt = phrase.slice(0,18)
@@ -118,7 +139,7 @@
         const index=domains.length
         byName.set(name,index)
         const change=changes?.domains && Object.hasOwn(changes.domains,name) ? changes.domains[name] : null
-        const description = change?.description ?? (construction ? sectors.find(([key]) => key === name)?.[3] : undefined)
+        const description = change?.description ?? preset?.sectors.find(([key]) => key === name)?.[3]
         domains.push({key:name,name:change?.name || name,description,added:change?.added===true,imported:change?.imported===true,
           deleted:change?.deleted===true,color:colors[index%colors.length],
           courses:[],goals:[],terms:new Set(),members:[],pointCounts:new Map()})
@@ -127,7 +148,7 @@
     }
     const courseDomain=courses.map(c=>{
       if (c.outsideDomains) return undefined
-      const sector=construction && sectors.find(s=>s[1].includes(c.id))
+      const sector=preset?.sectors.find(s=>s[1].includes(c.id))
       const di=domainIndex(String(c.domain || sector?.[0] || c.category || c.type || '专业综合知识'))
       for(const term of [...(sector?.[2] || []),c.name,...(c.topics || []).map(t=>t.name)]) {
         if(typeof term==='string' && term.trim().length>=2)domains[di].terms.add(term.trim())
@@ -144,9 +165,9 @@
         const active=explicit.filter(index=>!domains[index].deleted)
         if(active.length) di=active[0]
         else if(path[1] !== null && item?.domain) di=domainIndex(item.domain)
-        else if(construction && !course.outsideDomains && course.source !== '模板导入' && path[1]!==null) {
-          const sector=families.findIndex(patterns=>patterns.some(pattern=>pattern.test(name)))
-          if(sector>=0)di=domainIndex(sectors[sector][0])
+        else if(preset && !course.outsideDomains && course.source !== '模板导入' && path[1]!==null) {
+          const sector=preset.families.findIndex(patterns=>patterns.some(pattern=>pattern.test(name)))
+          if(sector>=0)di=domainIndex(preset.sectors[sector][0])
         }
         const key=path.join('/')
         const isPoint=path[3]!==null
@@ -323,6 +344,7 @@
   }
 
   function geometry(atlas,radius,courseClusters=false) {
+    const preset=presetFor(atlas.major)
     const count=atlas.domains.length
     const frames=atlas.domains.map((_,i)=>frame(i*golden+.25,Math.asin(1-2*(i+.5)/count)))
     const regions=atlas.domains.map((domain,di)=>{
@@ -340,7 +362,8 @@
         if(!groups.has(key))groups.set(key,{ci,ui,si,leaves:[]})
         groups.get(key).leaves.push(member)
       }
-      const patterns=families[sectors.findIndex(s=>s[0]===domain.key)] || []
+      const sectorIndex=preset ? preset.sectors.findIndex(s=>s[0]===domain.key) : -1
+      const patterns=(sectorIndex>=0 ? preset.families[sectorIndex] : null) || []
       const parcels=[...groups.values()]
       for(const parcel of parcels) {
         const text=parcel.leaves.map(p=>p.name).join(' ')

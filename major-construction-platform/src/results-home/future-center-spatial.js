@@ -32,7 +32,17 @@
     links: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c2-6 5-10 8-10s6 4 8 10"/><circle cx="4" cy="18" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="20" cy="18" r="2"/></svg>',
     orbit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.5"/><path d="M15.5 6.5 18 8.2 15.2 9.8"/><circle cx="12" cy="12" r="2"/></svg>',
     editorial: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h8"/></svg>',
+    compass: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/></svg>',
+    macro: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
     reset: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  }
+
+  function landmarkIdForTab(tabId = '') {
+    if (!tabId || tabId === 'home' || tabId === 'hub') return 'hub'
+    if (tabId === 'resource' || tabId.startsWith('resource-')) return 'resource'
+    if (tabId === 'learning' || tabId.startsWith('learning-')) return 'learning'
+    if (tabId === 'decision' || tabId.startsWith('decision-')) return 'decision'
+    return tabId
   }
 
   function buildLandmarks(data = {}) {
@@ -235,17 +245,19 @@
         x: 74.5,
         y: 71.5,
         accent: '#2563eb',
-        targetTab: 'decision',
-        entryLabel: '教学质量与决策看板',
-        entryDesc: '查看毕业要求达成度评估与人才供需分析',
-        tagline: '教学质量监测 · 达成度评估 · 供需决策',
-        summary: decision.subtitle || '服务生物制造专业教学质量监测、毕业要求达成度评估与区域产业人才供需决策。',
+        targetTab: 'decision-overview',
+        tagline: '专业全局概览 · AI课程运行 · 个性化学习路径',
+        summary: decision.subtitle || '贯通生物制造专业全局概览、AI课程运行监测与学生个性化学习路径的数智决策驾驶舱。',
         metrics: [
           { label: '毕业指标覆盖', value: decisionKpis[0]?.value || '12 / 12' },
           { label: '实践学分占比', value: decisionKpis[1]?.value || '30.0%' },
-          { label: '方向课程规模', value: decisionKpis[2]?.value || '30 门' },
+          { label: 'AI主干课程', value: decisionKpis[2]?.value || '12 门' },
         ],
-        subLinks: [],
+        subLinks: [
+          { label: '专业全局概览', desc: '培养目标、毕业要求、课程体系与数智资源映射', tab: 'decision-overview' },
+          { label: 'AI课程运行', desc: 'AI课程调用态势、智能体筛选与课程活跃排行', tab: 'decision-ai-course' },
+          { label: '个性化学习路径', desc: '自适应学习方案、知识点热力与学生成长画像', tab: 'decision-learning-path' },
+        ],
         connections: ['hub', 'industry', 'sharing', 'talent'],
       },
     ]
@@ -350,7 +362,13 @@
       this.edges = buildEdges(this.landmarks)
       this.searchIndex = buildSearchIndex(this.landmarks, this.data)
 
-      this.mode = '3d' // switches to '2d' automatically if WebGL fails
+      this.mode = '3d' // default 3D; users can switch between 3D and 2D, or falls back to 2D if WebGL fails
+      this.canUse3d = false
+      this._backgroundPaused = false
+      this._pinsIn3D = true
+      this._modeTransitionSeq = 0
+      this._modeTransitionTimers = []
+      this._modeTransitionRaf = null
       this.engine3d = null
       this.pinEls = new Map()
 
@@ -397,6 +415,7 @@
 
     destroy() {
       this.destroyed = true
+      this.clearModeTransition()
       this._timers.forEach(clearTimeout)
       this._timers = []
       this.destroyHubPanorama()
@@ -526,7 +545,8 @@
                 <i aria-hidden="true"></i>
                 <span>${esc(school.majorEn || 'Biomanufacturing')}</span>
               </p>
-              <h1 class="flc-sp-intro-title">面向未来的新质生产力</h1>
+              <h1 class="flc-sp-intro-title">${esc(school.major || '生物制造专业')}</h1>
+              <p class="flc-sp-intro-tagline">面向未来的新质生产力</p>
               <ul class="flc-sp-intro-facts" aria-label="专业基本信息">
                 <li>${esc(school.degree || '工学学士')}</li>
                 <li>${esc(shortDuration)}</li>
@@ -557,17 +577,6 @@
             <aside class="flc-sp-aside-note" aria-label="学院底蕴与培养目标">
               <p class="flc-sp-aside-kicker">学院底蕴 · 培养脉络</p>
               <p class="flc-sp-aside-brief">${esc(school.collegeBrief || '')}</p>
-              ${goals.length ? `
-                <ol class="flc-sp-aside-goals" aria-label="核心培养目标">
-                  ${goals.map((g, idx) => `
-                    <li>
-                      <button type="button" class="flc-sp-aside-goal-btn" data-sp-open-hub="overview" title="${esc(g.description || '')}">
-                        <span>0${idx + 1}</span>
-                        <strong>${esc(g.title)}</strong>
-                      </button>
-                    </li>`).join('')}
-                </ol>` : ''}
-              <p class="flc-sp-aside-hint">拖拽旋转 · 滚轮缩放 · 点击地标进入中心</p>
             </aside>
           </div>
 
@@ -605,7 +614,7 @@
               <img class="flc-sp-brand-logo" src="${esc(logoSrc)}" alt="内蒙古大学校徽" width="38" height="38" />
               <span class="flc-sp-brand-text">
                 <strong>${esc(school.name || '内蒙古大学')} · 未来学习中心</strong>
-                <span>${esc(school.college || '生命科学学院')} · ${esc(school.major || '生物制造专业')}</span>
+                <span>${esc(school.college || '生命科学学院')}</span>
               </span>
             </button>
 
@@ -624,10 +633,16 @@
           <!-- Landmark Preview Card (right floating panel) -->
           <aside class="flc-sp-inspector" data-sp-inspector hidden aria-label="选中中心概览"></aside>
 
-          <div class="flc-sp-controls" role="group" aria-label="三维视角控制">
+          <div class="flc-sp-controls" role="group" aria-label="空间视角控制">
+            <div class="flc-sp-mode-switch" data-sp-mode-switch data-active-mode="3d" role="group" aria-label="2D/3D 视图切换">
+              <span class="flc-sp-mode-thumb" aria-hidden="true"></span>
+              <button type="button" class="flc-sp-mode-btn is-active" data-sp-view-mode="3d" aria-pressed="true" title="切换至三维校园空间">3D</button>
+              <button type="button" class="flc-sp-mode-btn" data-sp-view-mode="2d" aria-pressed="false" title="切换至二维平面总图">2D</button>
+            </div>
+            <span class="flc-sp-ctrl-sep" aria-hidden="true"></span>
             <button type="button" class="flc-sp-preset-btn is-active" data-sp-preset="aerial" title="切换 45° 鸟瞰视角">鸟瞰</button>
             <button type="button" class="flc-sp-preset-btn" data-sp-preset="low" title="切换低空建筑透视视角">低空</button>
-            <span class="flc-sp-ctrl-sep" aria-hidden="true"></span>
+            <span class="flc-sp-ctrl-sep" data-sp-3d-only aria-hidden="true"></span>
             <button type="button" class="flc-sp-ctrl-btn" data-sp-auto-orbit aria-pressed="false" title="开启/关闭环绕漫游">${ICONS.orbit}</button>
             <button type="button" class="flc-sp-ctrl-btn is-active" data-sp-toggle-links aria-pressed="true" title="显示/隐藏 3D 关联链路">${ICONS.links}</button>
             <button type="button" class="flc-sp-ctrl-btn is-active" data-sp-toggle-intro aria-pressed="true" aria-label="显示或隐藏专业简介" title="显示/隐藏专业简介">${ICONS.editorial}</button>
@@ -729,6 +744,7 @@
           engine?.destroy()
           return
         }
+        this.canUse3d = true
         this.mode = '3d'
         this.engine3d = engine
         this.engine3d.applyTheme(this.isDarkTheme())
@@ -737,31 +753,270 @@
           hoveredId: this.hoveredId,
           showLinks: this.showLinks,
         })
+        this.syncViewModeUI()
         this.finishLoading()
       } catch {
         if (!this.destroyed) this.activate2DFallback()
       }
     }
 
-    activate2DFallback() {
-      this.mode = '2d'
+    clearModeTransition() {
+      this._modeTransitionTimers.forEach(clearTimeout)
+      this._modeTransitionTimers = []
+      if (this._modeTransitionRaf) {
+        cancelAnimationFrame(this._modeTransitionRaf)
+        this._modeTransitionRaf = null
+      }
       const stage = this.container.querySelector('[data-sp-stage]')
-      const camera = this.container.querySelector('[data-sp-camera]')
+      stage?.classList.remove(
+        'is-mode-transitioning',
+        'is-to-2d',
+        'is-to-2d-active',
+        'is-to-3d',
+        'is-to-3d-active',
+        'is-pins-transitioning'
+      )
+    }
+
+    scheduleModeStep(seq, fn, delay) {
+      const id = setTimeout(() => {
+        if (this.destroyed || seq !== this._modeTransitionSeq) return
+        fn()
+      }, delay)
+      this._modeTransitionTimers.push(id)
+      return id
+    }
+
+    mountPinsTo2D() {
+      this._pinsIn3D = false
       const pins = this.container.querySelector('[data-sp-pins]')
       const world = this.container.querySelector('[data-sp-world]')
-      stage?.classList.remove('is-3d-mode')
-      stage?.classList.add('is-2d-fallback')
-      if (camera) camera.hidden = false
-      if (world && pins) world.appendChild(pins)
+      if (world && pins && pins.parentElement !== world) world.appendChild(pins)
       this.landmarks.forEach(lm => {
         const el = this.pinEls.get(lm.id)
         if (!el) return
         el.style.transform = ''
+        el.style.zIndex = ''
         el.style.left = `${lm.x}%`
         el.style.top = `${lm.y}%`
         el.hidden = false
       })
-      this.measure2D(true)
+    }
+
+    mountPinsTo3D() {
+      this._pinsIn3D = true
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const pins = this.container.querySelector('[data-sp-pins]')
+      const editorial = this.container.querySelector('[data-sp-editorial]')
+      if (stage && pins && pins.parentElement !== stage) {
+        stage.insertBefore(pins, editorial || null)
+      }
+    }
+
+    apply2DMode({ resetCenter = true } = {}) {
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const camera = this.container.querySelector('[data-sp-camera]')
+      stage?.classList.remove('is-3d-mode')
+      stage?.classList.add('is-2d-fallback')
+      if (camera) camera.hidden = false
+      this.mountPinsTo2D()
+      this.measure2D(resetCenter)
+    }
+
+    syncViewModeUI() {
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const is3D = this.mode === '3d'
+      stage?.setAttribute('aria-label', is3D ? '未来学习中心三维空间校园总图' : '未来学习中心二维平面校园总图')
+
+      const modeSwitch = this.container.querySelector('[data-sp-mode-switch]')
+      if (modeSwitch) {
+        modeSwitch.dataset.activeMode = this.mode
+      }
+
+      this.container.querySelectorAll('[data-sp-view-mode]').forEach(btn => {
+        const mode = btn.dataset.spViewMode
+        const active = mode === this.mode
+        btn.classList.toggle('is-active', active)
+        btn.setAttribute('aria-pressed', String(active))
+        if (mode === '3d') {
+          const disabled = !this.canUse3d
+          btn.disabled = disabled
+          btn.title = disabled ? '当前环境不支持三维视图' : '切换至三维校园空间'
+        }
+      })
+
+      const hint = this.container.querySelector('[data-sp-aside-hint]')
+      if (hint) {
+        hint.textContent = is3D
+          ? '拖拽旋转 · 滚轮缩放 · 点击地标进入中心'
+          : '拖拽平移 · 滚轮缩放 · 点击地标进入中心'
+      }
+
+      const linksBtn = this.container.querySelector('[data-sp-toggle-links]')
+      if (linksBtn) {
+        linksBtn.title = is3D ? '显示/隐藏 3D 关联链路' : '显示/隐藏空间关联链路'
+      }
+    }
+
+    setViewMode(nextMode) {
+      const target = nextMode === '2d' ? '2d' : '3d'
+      if (target === this.mode) return
+      if (target === '3d' && (!this.canUse3d || !this.engine3d)) return
+
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const camera = this.container.querySelector('[data-sp-camera]')
+
+      this._modeTransitionSeq += 1
+      const seq = this._modeTransitionSeq
+      this.clearModeTransition()
+      this._drag = null
+      stage?.classList.remove('is-dragging')
+
+      // Instant switch when user prefers reduced motion
+      if (reducedMotion()) {
+        if (target === '2d') {
+          this.mode = '2d'
+          if (this.autoOrbit) {
+            this.autoOrbit = false
+            const orbitBtn = this.container.querySelector('[data-sp-auto-orbit]')
+            orbitBtn?.classList.remove('is-active')
+            orbitBtn?.setAttribute('aria-pressed', 'false')
+            this.engine3d?.setAutoOrbit(false)
+          }
+          this.engine3d?.setPaused(true)
+          this.apply2DMode({ resetCenter: true })
+          if (this.selectedId) {
+            const lm = this.landmarkById.get(this.selectedId)
+            if (lm) this.focusOnLandmark2D(lm, 1.18, true)
+          }
+        } else {
+          this.mode = '3d'
+          this.mountPinsTo3D()
+          if (camera) camera.hidden = true
+          stage?.classList.remove('is-2d-fallback')
+          stage?.classList.add('is-3d-mode')
+          this.engine3d.applyTheme(this.isDarkTheme())
+          this.engine3d.resize?.()
+          this.engine3d.setPaused(this._backgroundPaused)
+          if (this.selectedId) {
+            this.engine3d.focusLandmark(this.selectedId)
+          } else {
+            this.engine3d.setPreset(this.cameraPreset)
+          }
+          const pct = this.engine3d.getZoomPercent?.() || 100
+          const readout = this.container.querySelector('[data-sp-zoom-readout]')
+          if (readout) readout.textContent = `${pct}%`
+          this.syncZoomVisibility(pct)
+        }
+        this.syncViewModeUI()
+        this.syncHighlights()
+        return
+      }
+
+      if (target === '2d') {
+        this.mode = '2d'
+        if (this.autoOrbit) {
+          this.autoOrbit = false
+          const orbitBtn = this.container.querySelector('[data-sp-auto-orbit]')
+          orbitBtn?.classList.remove('is-active')
+          orbitBtn?.setAttribute('aria-pressed', 'false')
+          this.engine3d?.setAutoOrbit(false)
+        }
+        this.syncViewModeUI()
+
+        // Phase 1 (0–420ms): lock 2D world to opacity 0 BEFORE unhiding camera so 2D never flashes
+        stage?.classList.remove('is-2d-fallback')
+        stage?.classList.add('is-3d-mode', 'is-mode-transitioning', 'is-to-2d')
+        if (camera) camera.hidden = false
+        this.measure2D(true)
+        if (this.selectedId) {
+          const lm = this.landmarkById.get(this.selectedId)
+          if (lm) {
+            const wx = (lm.x / 100) * this.baseW
+            const wy = (lm.y / 100) * this.baseH
+            const desiredX = this.stageW > 960 ? this.stageW * 0.41 : this.stageW * 0.5
+            const desiredY = this.stageH * 0.48
+            this.zoom = 1.18
+            this.tx = desiredX - wx * this.zoom
+            this.ty = desiredY - wy * this.zoom
+            this.clampCamera2D()
+            this.applyCamera2D(false)
+          }
+        }
+        this.engine3d?.transitionTo2DView?.(440)
+
+        // Phase 2 (380–760ms): once camera is leveled, softly cross-dissolve into the 2D floorplan
+        this.scheduleModeStep(seq, () => {
+          stage?.classList.add('is-to-2d-active', 'is-pins-transitioning')
+        }, 380)
+
+        // Re-anchor pins onto the 2D floorplan mid-dissolve (positions are already aligned)
+        this.scheduleModeStep(seq, () => {
+          this.mountPinsTo2D()
+          this.syncHighlights()
+          stage?.classList.remove('is-pins-transitioning')
+        }, 540)
+
+        // Settle into pure 2D mode and pause 3D GPU loop
+        this.scheduleModeStep(seq, () => {
+          stage?.classList.remove('is-3d-mode', 'is-mode-transitioning', 'is-to-2d', 'is-to-2d-active', 'is-pins-transitioning')
+          stage?.classList.add('is-2d-fallback')
+          this.engine3d?.setPaused(true)
+          this.syncHighlights()
+        }, 780)
+      } else {
+        this.mode = '3d'
+        this.syncViewModeUI()
+
+        // Phase 1: align 3D camera to the 2D floorplan framing, then cross-dissolve seamlessly
+        if (camera) camera.hidden = false
+        stage?.classList.remove('is-2d-fallback')
+        stage?.classList.add('is-3d-mode', 'is-mode-transitioning', 'is-to-3d', 'is-pins-transitioning')
+
+        this.engine3d.applyTheme(this.isDarkTheme())
+        this.engine3d.resize?.()
+        this.engine3d.setPaused(false)
+        if (this.engine3d.transitionFrom2DView) {
+          this.engine3d.transitionFrom2DView(this.cameraPreset, this.selectedId, 560, 160)
+        } else if (this.selectedId) {
+          this.engine3d.focusLandmark(this.selectedId)
+        }
+
+        const pct = this.engine3d.getZoomPercent?.() || 100
+        const readout = this.container.querySelector('[data-sp-zoom-readout]')
+        if (readout) readout.textContent = `${pct}%`
+        this.syncZoomVisibility(pct)
+
+        this._modeTransitionRaf = requestAnimationFrame(() => {
+          this._modeTransitionRaf = requestAnimationFrame(() => {
+            if (this.destroyed || seq !== this._modeTransitionSeq) return
+            this._modeTransitionRaf = null
+            stage?.classList.add('is-to-3d-active')
+          })
+        })
+
+        // Re-anchor pins back to 3D projected layer once cross-dissolve is mostly complete
+        this.scheduleModeStep(seq, () => {
+          this.mountPinsTo3D()
+          this.syncHighlights()
+          stage?.classList.remove('is-pins-transitioning')
+        }, 250)
+
+        // Hide 2D layer after cross-dissolve while 3D camera finishes its smooth orbital sweep
+        this.scheduleModeStep(seq, () => {
+          if (camera) camera.hidden = true
+          stage?.classList.remove('is-mode-transitioning', 'is-to-3d', 'is-to-3d-active', 'is-pins-transitioning')
+          if (this._backgroundPaused) this.engine3d?.setPaused(true)
+          this.syncHighlights()
+        }, 420)
+      }
+    }
+
+    activate2DFallback() {
+      this.canUse3d = false
+      this.mode = '2d'
+      this.apply2DMode({ resetCenter: true })
+      this.syncViewModeUI()
       this.updateLoadingProgress(76, '正在加载校园空间总图…')
       const mapImg = this.container.querySelector('.flc-sp-map-img')
       const complete2D = () => {
@@ -783,7 +1038,7 @@
     }
 
     applyProjectedLabels(positions) {
-      if (this.mode !== '3d') return
+      if (!this._pinsIn3D) return
       for (const [id, pos] of Object.entries(positions)) {
         const el = this.pinEls.get(id)
         if (!el) continue
@@ -946,6 +1201,12 @@
         if (hubCourseFilter) {
           this.hubCourseFilter = hubCourseFilter.dataset.spHubCourseFilter || 'all'
           this.renderHubBody()
+          return
+        }
+
+        const viewModeBtn = event.target.closest('[data-sp-view-mode]')
+        if (viewModeBtn && !viewModeBtn.disabled) {
+          this.setViewMode(viewModeBtn.dataset.spViewMode)
           return
         }
 
@@ -1299,7 +1560,142 @@
       panel.hidden = false
     }
 
+    getLandmarkOrigin(landmarkId) {
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const rect = stage?.getBoundingClientRect()
+      const w = rect?.width || this.stageW || 1280
+      const h = rect?.height || this.stageH || 760
+      const lm = this.landmarkById.get(landmarkId)
+      const accent = lm?.accent || '#38bdf8'
+      if (this.mode === '3d' && this.engine3d?.getProjectedBuildingOrigin) {
+        const pt = this.engine3d.getProjectedBuildingOrigin(landmarkId)
+        if (pt) return { x: Math.round(pt.x), y: Math.round(pt.y), accent }
+      }
+      if (lm) {
+        if (this.mode === '2d' && this.baseW && this.baseH) {
+          const px = this.tx + (lm.x / 100) * this.baseW * this.zoom
+          const py = this.ty + (lm.y / 100) * this.baseH * this.zoom
+          return {
+            x: Math.round(Math.max(w * 0.14, Math.min(w * 0.86, px))),
+            y: Math.round(Math.max(h * 0.16, Math.min(h * 0.84, py))),
+            accent,
+          }
+        }
+        return {
+          x: Math.round((lm.x / 100) * w),
+          y: Math.round((lm.y / 100) * h),
+          accent,
+        }
+      }
+      return { x: Math.round(w * 0.5), y: Math.round(h * 0.5), accent }
+    }
+
+    setBackgroundPaused(paused) {
+      this._backgroundPaused = Boolean(paused)
+      const stage = this.container.querySelector('[data-sp-stage]')
+      stage?.classList.toggle('is-interior-settled', this._backgroundPaused)
+      if (this._backgroundPaused || this.mode === '3d') {
+        this.engine3d?.setPaused?.(this._backgroundPaused)
+      }
+    }
+
+    prepareDiveTo(landmarkId) {
+      const lm = this.landmarkById.get(landmarkId)
+      const stage = this.container.querySelector('[data-sp-stage]')
+      this._backgroundPaused = false
+      if (this.mode === '3d') this.engine3d?.setPaused?.(false)
+      const origin = this.getLandmarkOrigin(landmarkId)
+      this.closeSearch()
+      this.closeHub()
+      this.hoveredId = null
+      this.selectedId = lm ? lm.id : null
+      const inspector = this.container.querySelector('[data-sp-inspector]')
+      if (inspector) {
+        inspector.hidden = true
+        inspector.innerHTML = ''
+      }
+      stage?.classList.remove('has-selection', 'is-emerging', 'is-flying-across', 'is-interior-settled')
+      stage?.classList.add('is-diving')
+      this.syncHighlights()
+      if (lm) {
+        if (this.mode === '3d' && this.engine3d) {
+          this.engine3d.diveIntoLandmark(lm.id, 540)
+        } else {
+          this.focusOnLandmark2D(lm, 1.86, false)
+        }
+      }
+      return origin
+    }
+
+    prepareFlyAcross(fromLandmarkId, toLandmarkId) {
+      const toLm = this.landmarkById.get(toLandmarkId)
+      const stage = this.container.querySelector('[data-sp-stage]')
+      this._backgroundPaused = false
+      if (this.mode === '3d') this.engine3d?.setPaused?.(false)
+      this.closeSearch()
+      this.closeHub()
+      this.hoveredId = null
+      this.selectedId = toLm ? toLm.id : null
+      const inspector = this.container.querySelector('[data-sp-inspector]')
+      if (inspector) {
+        inspector.hidden = true
+        inspector.innerHTML = ''
+      }
+      stage?.classList.remove('has-selection', 'is-emerging', 'is-interior-settled')
+      stage?.classList.add('is-diving', 'is-flying-across')
+      this.syncHighlights()
+      if (toLm) {
+        if (this.mode === '3d' && this.engine3d?.flyBetweenLandmarks) {
+          this.engine3d.flyBetweenLandmarks(fromLandmarkId, toLm.id, 680)
+        } else {
+          this.focusOnLandmark2D(toLm, 1.82, false)
+        }
+      }
+      return { accent: toLm?.accent || '#38bdf8' }
+    }
+
+    prepareEmergeFrom(landmarkId, options = {}) {
+      const stage = this.container.querySelector('[data-sp-stage]')
+      this.diving = false
+      this._backgroundPaused = false
+      if (this.mode === '3d') this.engine3d?.setPaused?.(false)
+      this.hoveredId = null
+      this.selectedId = null
+      this.renderInspector()
+      stage?.classList.remove('is-diving', 'is-flying-across', 'is-interior-settled', 'has-selection')
+      stage?.classList.add('is-emerging')
+      this.syncHighlights()
+      if (this.mode === '3d' && this.engine3d?.emergeFromLandmark) {
+        this.engine3d.emergeFromLandmark(landmarkId, this.cameraPreset, 580)
+      } else {
+        this.zoom = 1
+        this.tx = (this.stageW - this.baseW) / 2
+        this.ty = (this.stageH - this.baseH) / 2
+        this.clampCamera2D()
+        this.applyCamera2D(!reducedMotion())
+      }
+      this.schedule(() => {
+        if (!this.destroyed) stage?.classList.remove('is-emerging')
+      }, 580)
+      if (options.openHubTab) {
+        if (reducedMotion()) {
+          this.openHub(options.openHubTab)
+        } else {
+          this.schedule(() => {
+            if (!this.destroyed && this.host.activeTab === 'home') {
+              this.openHub(options.openHubTab)
+            }
+          }, 340)
+        }
+      }
+      return this.getLandmarkOrigin(landmarkId)
+    }
+
     enterCenter(tabId, landmarkId) {
+      if (typeof this.host.spatialNavigate === 'function') {
+        this.host.spatialNavigate(tabId, { landmarkId })
+        return
+      }
       if (this.diving) return
       const lm = this.landmarkById.get(landmarkId)
       const stage = this.container.querySelector('[data-sp-stage]')
@@ -1470,7 +1866,6 @@
             nodes: model.nodes,
             edges: model.edges,
             intro: false,
-            basis: model.basis,
             industryEnabled: true,
             wheelZoom: 'pinch',
           })
@@ -1538,5 +1933,7 @@
     },
     ICONS,
     buildLandmarks,
+    buildEdges,
+    landmarkIdForTab,
   }
 })(globalThis)

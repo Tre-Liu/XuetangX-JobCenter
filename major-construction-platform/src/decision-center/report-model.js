@@ -263,15 +263,16 @@
     const coverageScore = count ? Math.min(10, 4.5 + (dimsCovered / 4) * 5.0) : 0
     const frontierRatio = count ? goals.filter(g => /智能|数字|BIM|机器人|无人机|智慧工地|装配式|前沿/.test(g)).length / count : 0
 
+    const round1 = n => Math.round(n * 10) / 10
     const dimensions = [
-      { name: '定位契合度', short: '定位契合度', score: round(Math.min(9.6, 5.4 + fitRatio * 4.0)), color: '#2cb3b8' },
-      { name: '目标表述可测性', short: '目标表述可...', score: round(Math.min(9.4, 4.6 + measurableRatio * 4.2)), color: '#5894f8' },
-      { name: '目标结构合理性（数量/层级）', short: '目标结构合...', score: round(structureScore), color: '#5f6cf5' },
-      { name: '与毕业要求对齐度', short: '与毕业要求...', score: round(alignScore), color: '#38bc7e' },
-      { name: '覆盖完整性（知识-能力-素养）', short: '覆盖完整性...', score: round(coverageScore), color: '#65a5fb' },
-      { name: '特色与前沿体现', short: '特色与前沿...', score: round(Math.min(9.6, 5.0 + frontierRatio * 4.4)), color: '#9467f2' },
+      { name: '定位契合度', short: '定位契合度', score: round1(Math.min(9.6, 5.4 + fitRatio * 4.0)), color: '#2cb3b8' },
+      { name: '目标表述可测性', short: '目标表述可...', score: round1(Math.min(9.4, 4.6 + measurableRatio * 4.2)), color: '#5894f8' },
+      { name: '目标结构合理性（数量/层级）', short: '目标结构合...', score: round1(structureScore), color: '#5f6cf5' },
+      { name: '与毕业要求对齐度', short: '与毕业要求...', score: round1(alignScore), color: '#38bc7e' },
+      { name: '覆盖完整性（知识-能力-素养）', short: '覆盖完整性...', score: round1(coverageScore), color: '#65a5fb' },
+      { name: '特色与前沿体现', short: '特色与前沿...', score: round1(Math.min(9.6, 5.0 + frontierRatio * 4.4)), color: '#9467f2' },
     ]
-    const average = round(dimensions.reduce((sum, d) => sum + d.score, 0) / dimensions.length)
+    const average = round1(dimensions.reduce((sum, d) => sum + d.score, 0) / dimensions.length)
     const positioning = /智能建造/.test(plan.name)
       ? '应用型·智能建造/数字孪生·岗位胜任力导向·OBE对齐'
       : `应用型·${plan.name.replace(/专业$/, '')}·岗位胜任力导向·OBE对齐`

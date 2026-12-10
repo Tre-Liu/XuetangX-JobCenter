@@ -19,7 +19,7 @@
 .dc-report-scroller:is(.dc-runtime-scroller, .dc-learning-scroller) {
   container-type: inline-size;
   gap: 14px;
-  padding: 0 4px 14px;
+  padding: 0 4px 76px;
 }
 
 :is(.dc-runtime-scroller, .dc-learning-scroller) :is(.dc-panel, .dc-learning-overview) h3 {

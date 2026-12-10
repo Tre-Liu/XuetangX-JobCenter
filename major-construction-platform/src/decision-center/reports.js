@@ -4,7 +4,7 @@
   const { createPlan, summarize, crossAnalyze, compare, requirementColumns, deriveInitialSupport } = root.DecisionReportModel
   const { escape, str, pct, metrics, empty, panel, button, options, table, relationsChart, intersectionChart,
     courseReport, planReport, courseSections, planSections } = root.DecisionReportViews
-  const { runtime, learning, importRuntime, importLearning } = root.DecisionReportRuntime
+  const { runtime, learning, importRuntime, importLearning, deriveInitialLearning } = root.DecisionReportRuntime
   const key = 'major-construction.decision-reports.v1'
   const pages = new Set(['overview', 'plan-analysis', 'course-diagnosis', 'ai-course', 'runtime-monitor'])
   const modes = {
@@ -50,6 +50,7 @@
     #filters = defaultFilters()
     #number = 1
     #cross = null
+    #defaultLearning = null
     #visiblePairs = []
     #notice = ''
     #charts = []
@@ -58,6 +59,7 @@
     set context(value) {
       this.#context = value
       this.#cross = null
+      this.#defaultLearning = null
       this.#render()
     }
 
@@ -110,6 +112,14 @@
       const savedSupport = this.#state.support.find(item => item.version === plan.version)?.items
       const support = savedSupport?.length ? savedSupport : (plan.support?.length ? plan.support : deriveInitialSupport(plan))
       return { ...plan, support }
+    }
+
+    #learningRecords() {
+      if (this.#state.learning.length) return this.#state.learning
+      if (!this.#defaultLearning) {
+        this.#defaultLearning = deriveInitialLearning(this.#currentPlan(), root.KnowledgeDomainCurriculum)
+      }
+      return this.#defaultLearning
     }
 
     #store() {
@@ -318,7 +328,7 @@
       let body = ''
       if (this.#page === 'overview') body = root.DecisionOverviewView(plan, summary, root.KnowledgeDomainCurriculum, versions)
       else if (this.#page === 'ai-course') body = runtime(plan, this.#state.runtime, this.#filters)
-      else if (this.#page === 'runtime-monitor') body = learning(this.#state.learning, this.#filters, this.#paging)
+      else if (this.#page === 'runtime-monitor') body = learning(this.#learningRecords(), this.#filters, this.#paging)
       else body = this.#report(plan, summary, versions)
       this.#disposeCharts()
       this.innerHTML = body + (this.#notice ? `<p class="dc-notice" role="status">${escape(this.#notice)}</p>` : '') + this.#dialogHtml()
@@ -328,7 +338,7 @@
         const sectionTabs = [...this.querySelectorAll('[data-dc-action="section"]')]
         if (sectionTabs.length) {
           scroller.addEventListener('scroll', () => {
-            const baseTop = scroller.getBoundingClientRect().top + 40
+            const baseTop = scroller.getBoundingClientRect().top + 88
             let activeId = sectionTabs[0].value
             for (const tab of sectionTabs) {
               const target = scroller.querySelector(`[data-dc-section="${tab.value}"]`)
@@ -433,6 +443,8 @@
         const records = type === 'runtime' ? importRuntime(rows) : importLearning(rows)
         if (!records.length || records.length !== rows.length) throw new Error('每行须填写日期和名称，日期格式为 YYYY-MM-DD。')
         this.#state[type] = records
+        this.#filters.from = ''
+        this.#filters.to = ''
       }
       this.#notice = '数据已导入。'
       this.#store()
@@ -493,7 +505,10 @@
         return this.#openDetail(name, table(['日期', 'AI应用', '使用次数', '使用时长（小时）'], rows.map(row => [escape(row.day), escape(row.app || '—'), row.uses, row.hours]), '暂无运行记录'))
       }
       if (action === 'learning-detail') {
-        const rows = this.#state.learning.filter(row => (row.studentId || row.student) === id)
+        const rows = this.#learningRecords()
+          .filter(row => (row.studentId || row.student) === id)
+          .filter(row => (!this.#filters.from || row.day >= this.#filters.from) && (!this.#filters.to || row.day <= this.#filters.to))
+          .sort((a, b) => b.day.localeCompare(a.day))
         return this.#openDetail(rows[0]?.student || '学习明细', table(['日期', '学习方案', '知识点', '作答', '学习时长（小时）', 'AI对话次数'],
           rows.map(row => [escape(row.day), escape(row.plan || '—'), escape(row.topic || '—'), row.answered, row.hours, row.chat])))
       }

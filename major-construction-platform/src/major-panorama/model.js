@@ -1,20 +1,20 @@
 ;(function (root) {
   // Curriculum alignment proposed from the named courses and the 2026 plan.
   const coursesInView = [
-    ['B261306',[3,6],'建立 BIM 模型并验证共享坐标、构件属性和交付要求'],
-    ['B261307',[3,6],'采集和复核现场测量数据，评估测量误差'],
-    ['B261305',[3],'根据构件受力和构造条件识读并复核结构图'],
-    ['B261310',[3,7],'识别建筑结构构造和施工技术要点，复核关键节点'],
-    ['B261311',[2,7],'编制智能建造施工方案，校核作业组织和风险控制'],
-    ['B261313',[6,8],'配置工程监测方案，判读异常数据并提出复核措施'],
-    ['B261320',[4,7],'完成预制构件深化建模，复核碰撞、连接节点和生产图'],
-    ['B261322',[6,7],'标定现场作业设备并验证施工机器人的作业轨迹'],
-    ['B261324',[4,8],'部署智慧工地感知设备，验证网络接入与数据传输'],
-    ['B261317',[5,8],'编排施工任务并利用智慧管理平台追踪风险与交付成果'],
-    ['B261312',[1,2],'依据规范组织质量检查、安全巡检及整改闭环'],
-    ['B261315',[6,7],'开展多专业图模协同，完成模型检查和问题交付'],
-    ['B261327',[4,7],'编制装配式构件生产工序并复核进场质量'],
-    ['B261333',[4,8],'结合设备台账与运行数据分析建筑运维状态'],
+    ['B261306',[3,6],'建立 BIM 模型并验证共享坐标、构件属性和交付要求',['B261315','B261320']],
+    ['B261307',[3,6],'采集和复核现场测量数据，评估测量误差',['B261313','B261322']],
+    ['B261305',[3],'根据构件受力和构造条件识读并复核结构图',['B261310','B261320']],
+    ['B261310',[3,7],'识别建筑结构构造和施工技术要点，复核关键节点',['B261311','B261312']],
+    ['B261311',[2,7],'编制智能建造施工方案，校核作业组织和风险控制',['B261317','B261312']],
+    ['B261313',[6,8],'配置工程监测方案，判读异常数据并提出复核措施',['B261324','B261333']],
+    ['B261320',[4,7],'完成预制构件深化建模，复核碰撞、连接节点和生产图',['B261327','B261315']],
+    ['B261322',[6,7],'标定现场作业设备并验证施工机器人的作业轨迹',['B261311','B261324']],
+    ['B261324',[4,8],'部署智慧工地感知设备，验证网络接入与数据传输',['B261317','B261333']],
+    ['B261317',[5,8],'编排施工任务并利用智慧管理平台追踪风险与交付成果',['B261312','B261333']],
+    ['B261312',[1,2],'依据规范组织质量检查、安全巡检及整改闭环',['B261311','B261327']],
+    ['B261315',[6,7],'开展多专业图模协同，完成模型检查和问题交付',['B261306','B261320']],
+    ['B261327',[4,7],'编制装配式构件生产工序并复核进场质量',['B261320','B261312']],
+    ['B261333',[4,8],'结合设备台账与运行数据分析建筑运维状态',['B261324','B261313']],
   ]
   const goalLabels = ['理想信念与家国情怀','人文科学与数字思维','职业道德与工匠精神','国际视野与终身学习',
     '掌握智能建造基础','技术研发与工艺改造','提供智能建造技术服务','解决复杂工程问题',
@@ -68,14 +68,20 @@
       for (const goal of goalsByRequirement[Number(id)-1] || []) connect('goal:'+goal,'requirement:'+id)
     }
 
-    for (const [id,requirements,objective] of coursesInView) {
+    const activeCourses = []
+    for (const [id,requirements,objective,supportObjectives = []] of coursesInView) {
       const course = catalogueById.get(id)
       if (!course) continue
       const courseId = 'course:'+id
       const objectiveId = 'course-goal:'+id
       add(courseId,5,course.name,[course.type,course.semester,'来源：教务课程库'].filter(Boolean).join(' · '))
       add(objectiveId,6,objective,'课程目标编制建议，待审核')
+      activeCourses.push({id,course,courseId,objectiveId,requirements,supportObjectives})
+    }
+
+    for (const {id,course,courseId,objectiveId,requirements,supportObjectives} of activeCourses) {
       connect(courseId,objectiveId)
+      for (const targetId of supportObjectives) connect(courseId,'course-goal:'+targetId)
       for (const requirement of requirements) {
         connect('requirement:'+requirement,courseId)
         for (const jobId of course.jobIds || []) {
@@ -85,11 +91,13 @@
       const outline = outlineById.get(id)
       if (!outline) continue
       for (const [unitIndex,unit] of outline.topics.entries()) {
+        const crossTarget = supportObjectives.length ? 'course-goal:'+supportObjectives[unitIndex % supportObjectives.length] : ''
         for (const [sectionIndex,section] of unit.sections.entries()) {
           for (const [pointIndex,point] of section.points.entries()) {
             const pointId = 'point:'+id+':'+[unitIndex,sectionIndex,pointIndex].join('.')
             add(pointId,7,point,[course.name,unit.name,section.name,outline.source].join(' · '))
             connect(objectiveId,pointId)
+            if (crossTarget && sectionIndex === 0) connect(crossTarget,pointId)
           }
         }
       }

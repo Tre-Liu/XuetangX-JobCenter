@@ -74,17 +74,24 @@
     update() {
       if (!this.input) return
       const context = root.KnowledgeDomainContext.build(new URL(location.href),{
-        selection:'knowledge-domain',catalogAvailable:this.input.catalogAvailable
+        selection:'knowledge-domain',
+        catalogAvailable:this.input.catalogAvailable,
+        majorName:this.input.majorName,
+        schoolName:this.input.schoolName,
       })
       this.scope = context.scope
-      this.model = root.MajorPanoramaModel.build(context.ownCatalogue ? {
-        ...this.input,
-        catalogue:root.TalentPlanData,
-        outlines:context.curriculumRevision ? context.courses : []
-      } : null)
+      const isBio = String(context.major || '').trim().replace(/专业$/,'') === '生物制造'
+      const bioPanorama = isBio ? root.FutureLearningCenterData?.panoramaModel : null
+      this.model = bioPanorama
+        ? (this.input.catalogAvailable !== false ? bioPanorama : {nodes:[],edges:[]})
+        : root.MajorPanoramaModel.build(context.ownCatalogue ? {
+            ...this.input,
+            catalogue:root.TalentPlanData,
+            outlines:context.curriculumRevision ? context.courses : []
+          } : null)
       this.renderer?.destroy()
       this.renderer = null
-      this.show(selectedByScope.get(this.scope) || 'cards')
+      this.show(selectedByScope.get(this.scope) || (bioPanorama ? 'relations' : 'cards'))
     }
     show(view,animate = false) {
       this.view = view
@@ -96,7 +103,7 @@
       if (view === 'relations' && !this.renderer) {
         const intro = this.model.nodes.length > 0 && root.MajorGraphPresentation.first(this,this.scope,'relations')
         const basis = this.model.nodes.length
-          ? '节点依据专业产业链库、岗位画像、2026 级培养方案、教务课程库和课程知识建议稿。跨层支撑关系及课程目标由上述资料梳理，待审核。'
+          ? (this.model.basis || '节点依据专业产业链库、岗位画像、2026 级培养方案、教务课程库和课程知识建议稿。跨层支撑关系及课程目标由上述资料梳理，待审核。')
           : ''
         this.renderer = root.MajorPanoramaRelations.mount(this.relations,{
           ...this.model,intro,basis,industryEnabled:this.input.industryEnabled

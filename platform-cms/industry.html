@@ -48,10 +48,10 @@ if (location.protocol === 'file:') {
         </article>
         <article class="management-card" id="industryPage" hidden>
           <header class="titlebar"><button id="backToCourseList" aria-label="返回AI课管理">‹</button><span></span><div><h1>新专业建设</h1><em class="professional-name">新专业名称：<span id="cmsProfessionalName">智能建造工程专业</span></em></div></header>
-          <nav class="tabs">
-            <button>基础信息</button><button>共建课程管理</button><button>知识库管理</button><button>AI应用管理</button><button>课程模型管理</button><button>成员管理</button><button>数字人管理</button><button class="active">产业调研</button>
+          <nav class="tabs" role="tablist" aria-label="专业管理模块">
+            <button type="button">基础信息</button><button type="button">共建课程管理</button><button type="button">知识库管理</button><button type="button">AI应用管理</button><button type="button">课程模型管理</button><button type="button">成员管理</button><button type="button">数字人管理</button><button type="button" id="industryTab" class="active" role="tab" aria-selected="true" aria-controls="industryPanel" data-cms-tab="industry">产业调研</button><button type="button" id="graduateAnalysisTab" role="tab" aria-selected="false" aria-controls="graduateAnalysisPanel" data-cms-tab="graduate-analysis">毕业分析</button>
           </nav>
-          <section class="industry-panel">
+          <section class="industry-panel" id="industryPanel" role="tabpanel" aria-labelledby="industryTab">
             <header class="industry-head"><div><h2>产业调研管理</h2><p id="associatedMajorResults" hidden></p></div><button class="primary" id="topInit">数据初始化</button></header>
             <section class="init-empty" id="empty"><div><strong>待初始化</strong><p>选择一个教育部备案专业后，可关联产业链或按专业名称匹配岗位。</p></div></section>
             <section class="saved-industry-config" id="savedIndustryConfig" aria-label="已保存的产业调研配置" hidden>
@@ -71,6 +71,22 @@ if (location.protocol === 'file:') {
                 <p>岗位画像测算，待核验。</p>
               </section>
             </section>
+          </section>
+          <section class="industry-panel graduate-analysis-panel" id="graduateAnalysisPanel" role="tabpanel" aria-labelledby="graduateAnalysisTab" hidden>
+            <div class="graduate-data-status" id="graduateDataStatus">
+              <span class="graduate-data-status-dot" aria-hidden="true"></span>
+              <span>学校毕业数据已获取</span>
+            </div>
+            <header class="industry-head graduate-analysis-head">
+              <div>
+                <h2>毕业分析管理</h2>
+                <p>控制产教模型中是否展示“毕业分析”模块。</p>
+              </div>
+              <label class="job-effectiveness-control graduate-analysis-switch">
+                <input type="checkbox" role="switch" id="graduateAnalysisToggle" aria-label="产教模型是否展示毕业分析模块" checked>
+                <span id="graduateAnalysisToggleText">已开启</span>
+              </label>
+            </header>
           </section>
         </article>
       </section>

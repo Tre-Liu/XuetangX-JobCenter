@@ -9,10 +9,17 @@ import type { DecisionReportContext } from './decision-center/reports'
 import './graduate-analysis/data.js'
 import './graduate-analysis/model.js'
 import './graduate-analysis/element.js'
+import './knowledge-domain/bio-curriculum.js'
+import './quality-goal/model.js'
+import './quality-goal/practices.js'
 import './results-home/future-center-data.js'
+import './results-home/course-job-panorama.js'
+import './results-home/future-center-decision.js'
 import './results-home/future-center-spatial-3d.js'
 import './results-home/future-center-spatial.js'
+import './results-home/future-center-lumina.js'
 import './results-home/future-center.js'
+import './course-group/element.js'
 import './results-home/industry-editor.js'
 import './results-home/industry-model.js'
 import './results-home/industry-data.js'
@@ -457,7 +464,17 @@ type IndustryResearchStoredState = {
     code: string
     name: string
   }
+  graduateAnalysisEnabled?: boolean
   selectedAt?: string
+}
+const readGraduateAnalysisEnabled = () => {
+  if (typeof window === 'undefined') return true
+  try {
+    const state = globalThis.IndustryCmsBridge.read() as IndustryResearchStoredState | null
+    return state?.graduateAnalysisEnabled !== false
+  } catch {
+    return true
+  }
 }
 const readIndustryResearchDemoInitialized = () => {
   if (typeof window === 'undefined') return false
@@ -487,7 +504,7 @@ const initialJobIndustryTab = INDUSTRY_RESEARCH_TABS.some((tab) => tab.key === c
   : 'chain'
 const activeResultsPortalTab = ref('首页')
 const engineGraphViews = [
-  'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph',
+  'knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph', 'course-group-graph',
 ] as const
 const initialEngineGraph = engineGraphViews.find(view => view === currentViewParam)
 const currentModule = ref(isCourseModelView ? '课程模型' : '岗位中心')
@@ -511,6 +528,7 @@ const industryResearchStatus = ref<'idle' | 'initializing' | 'ready'>('idle')
 const selectedIndustryResearchChainIds = ref<string[]>([])
 const activeIndustryResearchChains = ref<IndustryResearchChainRecommendation[]>([])
 const industryResearchDemoInitialized = ref(readIndustryResearchDemoInitialized())
+const graduateAnalysisEnabled = ref(readGraduateAnalysisEnabled())
 const readJobNameResearchState = () => {
   try {
     const saved = (globalThis.IndustryCmsBridge.read() || {})
@@ -683,24 +701,29 @@ const courseSmartAssociationDialogOpen = ref(false)
 const courseSmartAssociationLoading = ref(false)
 const courseSmartAssociationLoadingIndex = ref(0)
 let courseSmartAssociationTimer: number | undefined
-const currentJobSection = ref(currentViewParam === 'graduate-analysis' ? '毕业分析' : '产业调研')
+const currentJobSection = ref(currentViewParam === 'graduate-analysis' && graduateAnalysisEnabled.value ? '毕业分析' : '产业调研')
 const graduatePages = [
-  { key: 'units', label: '单位排名' },
+  { key: 'employers', label: '单位分析' },
   { key: 'destinations', label: '升学去向' },
   { key: 'region', label: '区域分布' },
-  { key: 'employers', label: '单位分析' },
 ] as const
-const initialGraduatePage = new URLSearchParams(window.location.search).get('graduatePage') || 'units'
-const currentGraduatePage = ref<string>(graduatePages.some(p => p.key === initialGraduatePage) ? initialGraduatePage : 'units')
-const isGraduateAnalysis = computed(() => currentModule.value === '岗位中心' && currentJobSection.value === '毕业分析')
+const initialGraduatePage = new URLSearchParams(window.location.search).get('graduatePage') || 'employers'
+const currentGraduatePage = ref<string>(graduatePages.some(p => p.key === initialGraduatePage) ? initialGraduatePage : 'employers')
+const isGraduateAnalysis = computed(() => graduateAnalysisEnabled.value && currentModule.value === '岗位中心' && currentJobSection.value === '毕业分析')
 const graduateAnalysisPanel = ref<(HTMLElement & { showOverview: (tab?: string) => void; setTab: (tab: string) => void }) | null>(null)
 const selectGraduatePage = (page: string) => {
-  const safePage = graduatePages.some(p => p.key === page) ? page : 'units'
+  if (!graduateAnalysisEnabled.value) return
+  const safePage = graduatePages.some(p => p.key === page) ? page : 'employers'
   currentModule.value = '岗位中心'
   currentJobSection.value = '毕业分析'
   currentGraduatePage.value = safePage
   graduateAnalysisPanel.value?.setTab(safePage)
 }
+watch(graduateAnalysisEnabled, (enabled) => {
+  if (!enabled && currentJobSection.value === '毕业分析') {
+    currentJobSection.value = '产业调研'
+  }
+}, { immediate: true })
 
 const currentJobResearchTab = ref<JobResearchTabKey>(isJobResearchView ? initialJobResearchTab : 'portrait')
 const currentJobIndustryTab = ref<IndustryResearchTabKey>(isJobIndustryView ? initialJobIndustryTab : 'chain')
@@ -764,6 +787,14 @@ const reportForm = ref<ReportForm>({
 const currentEngineContentMode = computed(() =>
   getMajorEngineContentMode(engineActiveSection.value),
 )
+const engineMajorOptions = computed(() =>
+  cmsProfessionalNameParam
+    ? {}
+    : { schoolName: '内蒙古大学', majorName: '生物制造专业' },
+)
+const engineBrandProfessionalName = computed(() =>
+  cmsProfessionalNameParam || '生物制造专业',
+)
 const domainContext = computed(() => {
   // Read the current talent-plan draft again whenever the module opens.
   const isDomainOpen = isResultsPortal
@@ -773,6 +804,7 @@ const domainContext = computed(() => {
   return globalThis.KnowledgeDomainContext.build(new URL(window.location.href), {
     selection: 'knowledge-domain',
     catalogAvailable: talentPlanCreated.value && talentPlanModules.value.courses,
+    ...engineMajorOptions.value,
   })
 })
 const abilityContext = computed(() => {
@@ -780,8 +812,32 @@ const abilityContext = computed(() => {
     ? ['能力维度图谱', '专业问题图谱'].includes(activeResultsPortalTab.value)
     : currentModule.value === '专业引擎' && ['ability', 'problem'].includes(currentEngineContentMode.value)
   return usesAbilityContext
-    ? globalThis.AbilityDimensionModel.context(new URL(window.location.href), {catalogAvailable: talentPlanCreated.value && talentPlanModules.value.courses})
+    ? globalThis.AbilityDimensionModel.context(new URL(window.location.href), {
+        catalogAvailable: talentPlanCreated.value && talentPlanModules.value.courses,
+        ...engineMajorOptions.value,
+      })
     : null
+})
+const qualityContext = computed(() => {
+  const isQualityOpen = isResultsPortal
+    ? activeResultsPortalTab.value === '素质目标图谱'
+    : currentModule.value === '专业引擎' && currentEngineContentMode.value === 'quality'
+  if (!isQualityOpen) return null
+  return globalThis.KnowledgeDomainContext.build(new URL(window.location.href), {
+    selection: 'all',
+    catalogAvailable: talentPlanCreated.value && talentPlanModules.value.courses,
+    ...engineMajorOptions.value,
+  })
+})
+const engineQualityRequirementItems = computed(() => {
+  const activeMajor = (cmsProfessionalNameParam || '生物制造专业').trim().replace(/专业$/, '')
+  if (activeMajor === '生物制造') {
+    const bioBuilder = (globalThis as Record<string, unknown>).QualityGoalBioRequirements
+    if (typeof bioBuilder === 'function') return bioBuilder()
+    const flcItems = (globalThis as Record<string, any>).FutureLearningCenterData?.qualityRequirementItems
+    if (Array.isArray(flcItems) && flcItems.length) return flcItems
+  }
+  return graduationRequirementSourceItems
 })
 watch([currentModule, engineActiveSection], ([module, section]) => {
   const url = new URL(window.location.href)
@@ -1671,7 +1727,8 @@ const panoramaContext = computed(() => ({
   segments: industryNodesForBuild.value,
   jobs: templateJobsImported.value || addedJobCards.value.length ? jobCardsForBuild.value : JOB_CARDS,
   industryLinks: industryChainRelationsForBuild.value,
-  jobLinks: jobIndustryRelationsForBuild.value
+  jobLinks: jobIndustryRelationsForBuild.value,
+  ...engineMajorOptions.value,
 }))
 const activeDetailTab = ref('basic')
 const selectedPortraitJobId = ref('')
@@ -4813,6 +4870,7 @@ const persistIndustryResearchSelection = () => {
     matchedJobs: matchedMajorJobs.value,
     disabledJobIds: disabledMajorJobIds.value,
     selectedChainIds: confirmedSelectedChainIds,
+    graduateAnalysisEnabled: graduateAnalysisEnabled.value,
     officialMajors: confirmedCmsIndustryMajors.value.map(major => ({ level: major.level, sourceLevel: major.sourceLevel, code: major.code, name: major.name })),
     officialMajor: confirmedCmsIndustryMajor.value
       ? {
@@ -4830,6 +4888,7 @@ const persistIndustryResearchSelection = () => {
 const refreshIndustryResearchDemoInitialized = () => {
   jobNameResearchState.value = readJobNameResearchState()
   industryResearchDemoInitialized.value = readIndustryResearchDemoInitialized()
+  graduateAnalysisEnabled.value = readGraduateAnalysisEnabled()
 }
 const resetIndustryResearchDemoInitialization = () => {
   cancelJobMatching()
@@ -5081,12 +5140,14 @@ const selectModule = (label: string) => {
   }
   closeCourseMemberDialog()
   courseModelOpen.value = false
-  currentModule.value = label
   activeTalentSubsystem.value = label === '人才方案管理' ? 'ai' : ''
-  closePortraitJobDialog()
-  if (label !== '岗位中心') {
-    selectedJobId.value = ''
+  if (label === '岗位中心') {
+    selectJobIndustryTab('chain')
+    return
   }
+  currentModule.value = label
+  closePortraitJobDialog()
+  selectedJobId.value = ''
 }
 const resultsPortalUrl = computed(() => {
   return buildStandaloneViewUrl('results-portal')
@@ -5114,7 +5175,7 @@ const selectJobSection = (item: string) => {
   closePortraitJobDialog()
 }
 const openGraduateOverview = () => {
-  selectGraduatePage('units')
+  selectGraduatePage('employers')
 }
 const selectJobIndustryTab = (tabKey: IndustryResearchTabKey) => {
   currentModule.value = '岗位中心'
@@ -6807,11 +6868,15 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else-if="activeResultsPortalTab === '素质目标图谱'" class="results-quality-goal">
-      <quality-goal-graph data-presentation="results" :requirements.prop="graduationRequirementSourceItems"></quality-goal-graph>
+      <quality-goal-graph data-presentation="results" :context.prop="qualityContext" :requirements.prop="engineQualityRequirementItems"></quality-goal-graph>
     </section>
 
     <section v-else-if="activeResultsPortalTab === '专业问题图谱'" class="results-professional-problem">
       <professional-problem-graph data-presentation="results" :context.prop="abilityContext"></professional-problem-graph>
+    </section>
+
+    <section v-else-if="activeResultsPortalTab === '共建课程群图谱'" class="results-course-group">
+      <course-group-graph data-presentation="results"></course-group-graph>
     </section>
 
     <section
@@ -7505,7 +7570,7 @@ onBeforeUnmount(() => {
       <header class="topbar" :class="{ 'graduate-topbar': isGraduateAnalysis }">
         <div class="brand">
           <span class="ai-mark">AI</span>
-          <strong>{{ courseModelOpen ? courseModelTitle : isGraduateAnalysis ? '数据科学与大数据技术' : cmsProfessionalName }}</strong>
+          <strong>{{ courseModelOpen ? courseModelTitle : isGraduateAnalysis ? '数据科学与大数据技术' : currentModule === '专业引擎' ? engineBrandProfessionalName : cmsProfessionalName }}</strong>
         </div>
 
         <nav v-if="courseModelOpen" class="module-nav course-top-nav" aria-label="课程导航">
@@ -8959,7 +9024,7 @@ onBeforeUnmount(() => {
             class="engine-board"
             :class="{
               'is-graph': currentEngineContentMode === 'graph',
-              'is-domain': ['domain', 'ability', 'quality', 'problem'].includes(currentEngineContentMode),
+              'is-domain': ['domain', 'ability', 'quality', 'problem', 'course-group'].includes(currentEngineContentMode),
               'is-placeholder': currentEngineContentMode === 'placeholder'
             }"
           >
@@ -8989,12 +9054,16 @@ onBeforeUnmount(() => {
             ></ability-dimension-graph>
             <quality-goal-graph
               v-else-if="currentEngineContentMode === 'quality'"
-              :requirements.prop="graduationRequirementSourceItems"
+              :context.prop="qualityContext"
+              :requirements.prop="engineQualityRequirementItems"
             ></quality-goal-graph>
             <professional-problem-graph
               v-else-if="currentEngineContentMode === 'problem'"
               :context.prop="abilityContext"
             ></professional-problem-graph>
+            <course-group-graph
+              v-else-if="currentEngineContentMode === 'course-group'"
+            ></course-group-graph>
 
             <template v-else-if="currentEngineContentMode === 'knowledge'">
               <section class="engine-knowledge-summary" aria-label="知识库统计">
@@ -9131,7 +9200,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
               </div>
-              <div v-else-if="item === '毕业分析'" class="job-menu-group">
+              <div v-else-if="item === '毕业分析' && graduateAnalysisEnabled" class="job-menu-group">
                 <button class="job-research-heading job-graduate-heading" type="button" :class="{ selected: isGraduateAnalysis }" @click="openGraduateOverview">
                   <span class="job-research-icon job-employment-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 3 7 3 10 0v-5m4-3v7"/></svg></span>
                   <strong>毕业分析</strong>
@@ -10620,7 +10689,7 @@ onBeforeUnmount(() => {
               </template>
             </div>
 
-            <graduate-analysis v-else-if="isGraduateAnalysis" ref="graduateAnalysisPanel" :graduate-tab="currentGraduatePage" @graduate-page-change="currentGraduatePage = ($event as CustomEvent)?.detail?.page || 'units'" />
+            <graduate-analysis v-else-if="isGraduateAnalysis" ref="graduateAnalysisPanel" :graduate-tab="currentGraduatePage" @graduate-page-change="currentGraduatePage = ($event as CustomEvent)?.detail?.page || 'employers'" />
 
             <div v-else-if="currentJobSection === '报告生成'" class="job-research-page report-generate-page">
               <template v-if="currentReportView === 'library'">

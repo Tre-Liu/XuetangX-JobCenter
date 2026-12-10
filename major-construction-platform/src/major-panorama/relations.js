@@ -98,7 +98,7 @@
           const end = sameLayer ? b.x + b.w : b.x
           const bend = sameLayer ? Math.max(start, end) + 9 : (start + end) / 2
           const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2
-          paths.push('<path class="mpr-path mpr-tone-'+a.layer+(b.layer===7?' mpr-point-path':'')+
+          paths.push('<path class="mpr-path mpr-tone-'+a.layer+(b.layer===7 && !b.group?' mpr-point-path':'')+
             '" d="M'+start+' '+y1+'C'+bend+' '+y1+' '+bend+' '+y2+' '+end+' '+y2+'"/>')
         }
       }

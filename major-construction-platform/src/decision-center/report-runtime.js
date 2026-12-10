@@ -170,7 +170,104 @@
     </div>`
   }
 
+  const defaultLearningDays = [
+    '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30',
+    '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07',
+  ]
+  const defaultLearningPlans = [
+    'BIM参数化建模与协同进阶方案',
+    '装配式建筑深化设计专项方案',
+    '建筑机器人路径规划实操方案',
+    '智慧工地物联网感知与运维方案',
+    '三维激光扫描与点云建模方案',
+    '数字工程计量与清单组价方案',
+    '工程结构智能检测与监测方案',
+    '智能施工组织与进度管控方案',
+    '钢筋混凝土结构力学夯实方案',
+    '工程项目管理与数字交付方案',
+    '机电管线综合排布碰撞检查方案',
+    '既有建筑实测与改造建模方案',
+    'BIM+GIS场地与施工策划方案',
+    '结构变形监测与预警分析方案',
+    '预制构件连接节点深化方案',
+    '智能建造毕业综合实践进阶方案',
+  ]
+  const defaultLearningTopics = [
+    '碰撞检测集', '灌浆套筒', '四维进度模拟', '点云坐标统一', '构件唯一标识',
+    '参数公式依赖', '设备物模型', '模型取量', '叠合板受力', '沉降时间序列',
+    '覆盖路径', '挣值分析',
+  ]
+  const defaultLearningStudents = [
+    ['20240801', '陈思远', 0.92, 1.32],
+    ['20240802', '林雨桐', 0.90, 1.24],
+    ['20240803', '周明轩', 0.88, 1.18],
+    ['20240804', '张嘉宁', 0.87, 1.15],
+    ['20240805', '王梓涵', 0.86, 1.10],
+    ['20240806', '刘浩然', 0.84, 1.06],
+    ['20240807', '赵欣怡', 0.89, 1.02],
+    ['20240808', '杨宇航', 0.82, 0.98],
+    ['20240809', '黄晨曦', 0.85, 0.95],
+    ['20240810', '吴佩珊', 0.83, 0.92],
+    ['20240811', '徐子墨', 0.80, 0.88],
+    ['20240812', '孙若琳', 0.86, 0.86],
+    ['20240813', '胡景铄', 0.78, 0.82],
+    ['20240814', '高婉清', 0.84, 0.80],
+    ['20240815', '郑柏言', 0.79, 0.76],
+    ['20240816', '马诗琪', 0.81, 0.74],
+    ['20240817', '朱俊杰', 0.76, 0.70],
+    ['20240818', '何语嫣', 0.83, 0.68],
+  ]
+
+  function deriveInitialLearning(plan, curriculum) {
+    const curriculumPoints = (curriculum?.courses || []).flatMap(course =>
+      (course.topics || []).flatMap(topic =>
+        (topic.sections || []).flatMap(section => section.points || [])
+      )
+    )
+    const topics = defaultLearningTopics.map((topic, index) =>
+      curriculumPoints.includes(topic) ? topic : (curriculumPoints[index * 7] || topic)
+    )
+    const topicSchedule = [0, 1, 2, 0, 3, 4, 1, 5, 0, 2, 6, 3, 7, 1, 8, 4, 9, 2, 0, 5, 6, 10, 3, 7, 11]
+    const dayWeights = [0.92, 1.04, 1.15, 1.08, 0.82, 0.66, 0.98, 1.12, 1.22, 1.18, 1.26, 0.86, 0.74, 1.16]
+    const records = []
+    defaultLearningStudents.forEach(([studentId, student, baseAccuracy, pace], studentIndex) => {
+      const sessions = studentIndex < 6 ? 6 : (studentIndex < 14 ? 5 : 4)
+      const planCount = (studentIndex % 3) + 1
+      for (let step = 0; step < sessions; step += 1) {
+        const dayIndex = (studentIndex * 3 + step * 2 + (step > 2 ? 1 : 0)) % defaultLearningDays.length
+        const topicIndex = topicSchedule[(studentIndex * 5 + step * 3) % topicSchedule.length]
+        const planIndex = (studentIndex + step % planCount) % defaultLearningPlans.length
+        const weight = dayWeights[dayIndex]
+        const hours = Math.round((2.1 + ((studentIndex + step * 2) % 5) * 0.45) * pace * weight * 10) / 10
+        const answered = Math.round((11 + ((studentIndex * 3 + step * 5) % 13)) * (0.85 + pace * 0.2))
+        const accuracy = Math.min(0.96, Math.max(0.71, baseAccuracy + ((step % 3) - 1) * 0.025))
+        const correct = Math.min(answered, Math.round(answered * accuracy))
+        const chat = Math.max(3, Math.round(hours * 2.4 + ((studentIndex + step) % 4)))
+        const topicBonus = topicIndex < 3 ? 2 : (topicIndex < 7 ? 1 : 0)
+        const points = Math.max(1, 2 + ((studentIndex + step) % 3) + topicBonus)
+        records.push({
+          day: defaultLearningDays[dayIndex],
+          studentId,
+          student,
+          plan: defaultLearningPlans[planIndex],
+          hours,
+          chat,
+          answered,
+          correct,
+          points,
+          topic: topics[topicIndex],
+        })
+      }
+    })
+    return records
+  }
+
   function learning(records, state, paging) {
+    const days = records.map(row => row.day).filter(Boolean).sort()
+    const range = {
+      from: state.from || days[0] || '',
+      to: state.to || days.at(-1) || '',
+    }
     const rows = filterDates(records, state.from, state.to)
     const students = new Map()
     for (const row of rows) {
@@ -185,7 +282,7 @@
     const answered = total(rows, 'answered')
     const daily = sumBy(rows, 'day', ['hours']).sort((a, b) => a.name.localeCompare(b.name))
     const frequent = sumBy(rows, 'topic', ['points']).sort((a, b) => b.points - a.points).slice(0, 10)
-    const entries = [...students.values()]
+    const entries = [...students.values()].sort((a, b) => b.hours - a.hours || b.points - a.points || a.id.localeCompare(b.id))
     const shown = paging(entries)
     const overview = [
       ['学习方案数', verified ? unique(rows, 'plan') : null, '份', 'layers'],
@@ -202,7 +299,7 @@
       ${learningSummary(overview)}
       <div class="dc-learning-dashboard">
         ${panel('应用概况', learningUsage(usage), 'learning-usage')}
-        ${panel('使用趋势', `<div class="dc-panel-toolbar">${dateFilters(state)}</div>
+        ${panel('使用趋势', `<div class="dc-panel-toolbar">${dateFilters(range)}</div>
           ${usageTrend(daily, 'hours', '学习时长（小时）', '暂无使用趋势记录')}`, 'learning-trend')}
         ${panel('高频知识点', learningTopics(frequent), 'learning-topics')}
       </div>
@@ -238,5 +335,5 @@
     })
   }
 
-  root.DecisionReportRuntime = { runtime, learning, importRuntime, importLearning }
+  root.DecisionReportRuntime = { runtime, learning, importRuntime, importLearning, deriveInitialLearning }
 })(globalThis)

@@ -618,7 +618,7 @@
       series: [{
         type: 'pie', radius: ['50%', '74%'], center: ['50%', '43%'],
         padAngle: 2, itemStyle: { borderRadius: 5, borderColor: '#fff', borderWidth: 2 },
-        label: { show: true, position: 'inside', formatter: p => p.percent >= 5 ? `${p.percent}%` : '', color: '#fff', fontSize: 11, fontWeight: 600 },
+        label: { show: true, position: 'inside', formatter: '{d}%', color: '#fff', fontSize: 11, fontWeight: 600 },
         labelLine: { show: false },
         data: rows.map((r, i) => ({
           name: r.name, value: Math.round(r.credits * 100) / 100,

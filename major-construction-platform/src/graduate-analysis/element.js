@@ -7,12 +7,13 @@
   const years = Object.keys(cohorts).sort()
 
   const tabs = [
-    ['units', '单位排名'],
+    ['employers', '单位分析'],
     ['destinations', '升学去向'],
     ['region', '区域分布'],
-    ['employers', '单位分析'],
   ]
   globalThis.GraduateAnalysisPages = tabs
+
+  const normalizeTab = tab => (tabs.some(([k]) => k === tab) ? tab : 'employers')
 
   const icons = {
     school: 'm3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 3 7 3 10 0v-5m4-3v7',
@@ -49,8 +50,8 @@
   }
 
   const scopeBadge = scope => {
-    if (scope === 'inner_mongolia') return '<span class="grad-badge is-inner">区内</span>'
-    if (scope === 'outside') return '<span class="grad-badge is-outside">区外</span>'
+    if (scope === 'inner_mongolia') return '<span class="grad-badge is-inner">省内</span>'
+    if (scope === 'outside') return '<span class="grad-badge is-outside">省外</span>'
     return '<span class="grad-badge is-unknown">待确认</span>'
   }
 
@@ -91,10 +92,23 @@
     iconName = 'chart',
     tone = 'blue',
     jumpTab = '',
+    action = '',
+    actionAttrs = '',
+    actionLabel = '',
     segments = null,
   }) {
-    const jumpAttr = jumpTab ? `data-grad-action="switch-tab" data-tab="${escape(jumpTab)}" role="button" tabindex="0"` : ''
-    return `<article class="grad-kpi-card tone-${escape(tone)} ${jumpTab ? 'is-clickable' : ''}" ${jumpAttr}>
+    const clickable = Boolean(jumpTab || action)
+    const interactAttr = jumpTab
+      ? `data-grad-action="switch-tab" data-tab="${escape(jumpTab)}" role="button" tabindex="0"`
+      : action
+        ? `data-grad-action="${escape(action)}" ${actionAttrs} role="button" tabindex="0"`
+        : ''
+    const footLink = jumpTab
+      ? `<em class="grad-kpi-link">详情 ${icon('arrow', 12)}</em>`
+      : actionLabel
+        ? `<em class="grad-kpi-link">${escape(actionLabel)} ${icon('arrow', 12)}</em>`
+        : ''
+    return `<article class="grad-kpi-card tone-${escape(tone)} ${clickable ? 'is-clickable' : ''}" ${interactAttr}>
       <div class="grad-kpi-top">
         <span class="grad-kpi-label">${escape(label)}</span>
         <span class="ea-kpi-icon ${escape(tone)}">${icon(iconName, 17)}</span>
@@ -107,8 +121,8 @@
         ${segments.map(seg => `<span style="width:${Math.max(2, seg.share)}%;background:${seg.color}"></span>`).join('')}
       </div>` : ''}
       <div class="grad-kpi-foot">
-        <span>${escape(sub)}</span>
-        ${jumpTab ? `<em class="grad-kpi-link">详情 ${icon('arrow', 12)}</em>` : ''}
+        <span title="${escape(sub)}">${escape(sub)}</span>
+        ${footLink}
       </div>
     </article>`
   }
@@ -167,7 +181,7 @@
           return `<g class="ea-map-city ${active ? 'active' : ''}" role="button" tabindex="0"
             aria-label="${escape(g.name)}，${count}人" data-grad-action="city" data-city="${escape(shortName)}">
             <path d="${escape(g.d)}" fill="${fill}" stroke="#fff" stroke-width="1.6"/>
-            <title>${escape(g.name)}：${count} 人${row?.rate != null ? `（占区内 ${Model.fmtPct(row.rate)}）` : ''}</title>
+            <title>${escape(g.name)}：${count} 人${row?.rate != null ? `（占省内 ${Model.fmtPct(row.rate)}）` : ''}</title>
             <text x="${g.x}" y="${g.y}" text-anchor="middle" class="${darkText ? 'is-dark-label' : 'is-light-label'}" fill="${darkText ? '#3e587d' : '#ffffff'}">${escape(labelName)}</text>
           </g>`
         }).join('')}
@@ -189,7 +203,7 @@
     }
     const linePoints = rows.map((r, i) => `${xs[i]},${rateY(r.innerRate)}`).join(' ')
     return `<div class="grad-trend-svg-wrap">
-      <svg viewBox="0 0 390 184" role="img" aria-label="2024至2026届区内与区外就业人数及留蒙比例趋势">
+      <svg viewBox="0 0 390 184" role="img" aria-label="2024至2026届省内与省外就业人数及留蒙比例趋势">
         ${[0, 25, 50, 75, 100].map(pct => {
           const y = baseY - (pct / 100) * chartH
           return `<line x1="28" y1="${y}" x2="364" y2="${y}" stroke="#edf2fa" stroke-dasharray="3 4"/>`
@@ -215,8 +229,8 @@
         }).join('')}
       </svg>
       <div class="grad-trend-legend">
-        <span><i style="background:#3478f6"></i>内蒙古区内</span>
-        <span><i style="background:#22b8a8"></i>区外省市</span>
+        <span><i style="background:#3478f6"></i>省内</span>
+        <span><i style="background:#22b8a8"></i>省外</span>
         <span><i class="is-line" style="background:#6c4ee5"></i>留蒙比例</span>
       </div>
     </div>`
@@ -276,26 +290,25 @@
           <button type="button" class="ea-icon-button" data-grad-action="close-method" aria-label="关闭口径说明">${icon('close', 20)}</button>
         </header>
         <div class="ea-drawer-body">
-          <div class="ea-method-state">${icon('info', 16)}台账汇编口径 · 缺失项如实留空</div>
-          <p>本模块严格基于学院2024—2026届毕业与升研原始台账汇总计算，不虚构薪资收入、专业相关度及未核定的院校等级标签。</p>
+          <div class="ea-method-state">${icon('info', 16)}业务统计口径 · 缺失项如实留空</div>
+          <p>本模块基于学院 2024—2026 届毕业生就业与升研统计台账汇总计算，指标与明细保持一致。</p>
           <dl>
-            <dt>原始数据档案</dt>
-            <dd>1. 《升研一览表》与《升研统计表》（2024—2026届）：汇总考入高校/科研院所人数（当前范围共 ${study.admitted} 人、${study.schoolCount} 所院校）。<br>
-            2. 《就业岗位（24-26届）》Sheet1：跳过空白单元格，完整保留各届原始记录顺序及重复项（当前范围共 ${summary.totalRaw} 条记录）。<br>
-            3. 《重点研究方向及导师》：计算机应用技术方向 ${model.mentorSummary.total} 位导师、职称及研究方向。</dd>
-            <dt>去向分类与归一化规则</dt>
-            <dd>从原表 ${summary.totalRaw} 条记录中自动分离高校及科研院所升学（${summary.furtherStudyCount} 条）、自主及灵活就业（${summary.flexibleCount} 条）、军队国防（${summary.militaryCount} 条），仅对明确就业单位（${summary.employmentCount} 条）纳入用人单位与就业区域统计。同名异写简称（如“比亚迪”与“比亚迪股份有限公司”、“东软集团”与“东软集团股份有限公司”等）在单位聚合排行中合并统计，同时支持切换查看原表逐条明细。</dd>
+            <dt>统计数据范围</dt>
+            <dd>1. 升学深造数据：汇总 2024—2026 届毕业生考入高校及科研院所的录取记录（当前范围共 ${study.admitted} 人、${study.schoolCount} 所院校）。<br>
+            2. 毕业去向台账：完整保留各届毕业生就业单位及其他去向记录（当前范围共 ${summary.totalRaw} 条记录）。<br>
+            3. 导师与研究方向：收录计算机应用技术方向 ${model.mentorSummary.total} 位导师的职称及重点研究方向。</dd>
+            <dt>去向分类与单位汇总规则</dt>
+            <dd>系统将全部去向记录自动划分为明确用人单位（${summary.employmentCount} 条）、高校及科研院所升学（${summary.furtherStudyCount} 条）、自主与灵活就业（${summary.flexibleCount} 条）及军队国防（${summary.militaryCount} 条），仅明确用人单位纳入用人单位排行与区域分布统计。同一单位的不同简称在聚合排行中自动合并统计，同时支持切换查看去向逐条明细。</dd>
             <dt>属地判定优先级</dt>
-            <dd>1. 外地企业驻内蒙古分支机构（如霍林郭勒分公司、乌兰浩特卷烟厂、呼和浩特分公司等）优先按实际工作地判为区内对应盟市。<br>
+            <dd>1. 企业驻内蒙古分支机构（如霍林郭勒分公司、乌兰浩特卷烟厂、呼和浩特分公司等）优先按实际工作地归属省内对应盟市。<br>
             2. 自治区直属及省级分行（如国有商业银行内蒙古自治区分行等，当前共 ${summary.provinceLevelCount} 人）归入首府呼和浩特统计并显式标注。<br>
-            3. 未标明具体分行的全国性简称（当前共 ${summary.unknownCount} 人）归为“属地待确认”，不强行猜测省市且不计入留蒙比例分母。</dd>
-            <dt>待补齐与样本保护规则</dt>
-            <dd>1. 2026届《升研统计表》原件汇总行标注为2025届，毕业总人数暂缺，故页面仅展示升研录取人数与流向结构，不展示毕业升研比例。<br>
+            3. 未标明具体分行的全国性单位（当前共 ${summary.unknownCount} 人）归为“属地待确认”，不计入留蒙比例分母。</dd>
+            <dt>指标展示规则</dt>
+            <dd>1. 2026 届毕业总人数核定中，故当前仅展示升研录取人数与流向结构，不展示毕业升研比例。<br>
             2. 单一盟市、省份或细分类型人数少于 10 人时，占比统一显示为 “—”。</dd>
           </dl>
         </div>
         <footer>
-          <button type="button" class="ea-button" data-grad-action="export-csv">${icon('download', 15)}导出当前台账</button>
           <button type="button" class="ea-button primary" data-grad-action="close-method">我已了解</button>
         </footer>
       </section>
@@ -309,7 +322,7 @@
 
     attributeChangedCallback(name, _oldValue, newValue) {
       if (name !== 'graduate-tab' || !this._connected) return
-      const next = tabs.some(([k]) => k === newValue) ? newValue : 'units'
+      const next = normalizeTab(newValue)
       if (next !== this.tab) {
         this.tab = next
         this.render()
@@ -320,11 +333,7 @@
       this._connected = true
       this.year = years[years.length - 1]
       const initialTab = this.getAttribute('graduate-tab')
-      this.tab = tabs.some(([k]) => k === initialTab) ? initialTab : 'units'
-
-      // Units tab filters
-      this.unitsTypeFilter = 'all'
-      this.unitsQuery = ''
+      this.tab = normalizeTab(initialTab)
 
       // Destinations tab filters
       this.destTypeFilter = 'all'
@@ -333,10 +342,12 @@
       this.mentorClusterFilter = 'all'
       this.mentorQuery = ''
 
-      // Region & Employers tab filters
+      // Region & unified Employers tab filters
       this.selectedCity = ''
       this.selectedProvince = ''
+      this.structureView = 'category'
       this.categoryScope = 'all'
+      this.rawTypeFilter = 'all'
       this.tableScope = 'all'
       this.tableCategory = 'all'
       this.tableQuery = ''
@@ -385,7 +396,7 @@
     }
 
     setTab(tab) {
-      const next = tabs.some(([k]) => k === tab) ? tab : 'units'
+      const next = normalizeTab(tab)
       if (next === this.tab) return
       this.tab = next
       this.render()
@@ -399,7 +410,7 @@
       }))
     }
 
-    showOverview(tab = 'units') {
+    showOverview(tab = 'employers') {
       this.setTab(tab)
     }
 
@@ -411,21 +422,7 @@
       let headers = []
       let rows = []
 
-      if (this.tab === 'units') {
-        filename = `毕业生单位排名_${scopeTag}.csv`
-        headers = ['原表序号', '届别', '单位或去向名称', '去向类型', '行业或方向', '区域归属', '盟市或省份', '同届人数', '备注']
-        rows = this.getFilteredUnits(summary).map(r => [
-          r.rawIndex,
-          `${r.cohort}届`,
-          r.rawName,
-          { employment: '就业单位', further_study: '升学深造', flexible: '灵活就业', military: '军队国防' }[r.destinationType] || '其他',
-          r.employerCategory,
-          { inner_mongolia: '内蒙古区内', outside: '区外省市', unknown: '待确认或不适用' }[r.regionScope] || '',
-          r.destinationType === 'employment' ? `${r.province}${r.city && r.city !== r.province ? ' ' + r.city : ''}` : '—',
-          r.sameUnitCount,
-          r.remark || '',
-        ])
-      } else if (this.tab === 'destinations') {
+      if (this.tab === 'destinations') {
         filename = `升学去向汇总_${scopeTag}.csv`
         headers = ['排名', '录取院校或科研院所', '流向类型', '升研人数', '占升研总数比例']
         rows = this.getFilteredDestinations(study).map(d => [
@@ -440,14 +437,14 @@
         headers = ['区域类别', '盟市或省份', '就业人数', '区域内占比', '代表用人单位']
         rows = [
           ...summary.cities.filter(c => c.count > 0).map(c => [
-            '内蒙古区内',
+            '省内',
             c.name,
             c.count,
             Model.fmtPct(c.rate),
             c.topEmployers.map(e => `${e.name}(${e.count})`).join('；'),
           ]),
           ...summary.outsideProvinces.map(p => [
-            '区外省市',
+            '省外',
             p.name,
             p.count,
             Model.fmtPct(p.rate),
@@ -455,18 +452,35 @@
           ]),
         ]
       } else {
-        filename = `用人单位排行_${scopeTag}.csv`
-        headers = ['排名', '用人单位名称', '区域归属', '省份', '城市或盟市', '单位类型', '录用人数', '涉及届别']
-        rows = summary.employerGroups.map((g, idx) => [
-          idx + 1,
-          g.name,
-          { inner_mongolia: '内蒙古区内', outside: '区外', unknown: '属地待确认' }[g.regionScope] || '',
-          g.province,
-          g.city,
-          g.category,
-          g.count,
-          g.cohorts.map(c => `${c}届`).join('/'),
-        ])
+        const filtered = this.getFilteredTableData(summary)
+        if (filtered.mode === 'raw') {
+          filename = `毕业生去向台账_${scopeTag}.csv`
+          headers = ['序号', '届别', '单位或去向名称', '去向类型', '行业或领域', '区域归属', '盟市或省份', '同届人数', '备注']
+          rows = filtered.rows.map(r => [
+            r.rawIndex,
+            `${r.cohort}届`,
+            r.rawName,
+            { employment: '就业单位', further_study: '升学深造', flexible: '灵活就业', military: '军队国防' }[r.destinationType] || '其他',
+            r.employerCategory,
+            { inner_mongolia: '省内', outside: '省外', unknown: '待确认或不适用' }[r.regionScope] || '',
+            r.destinationType === 'employment' ? `${r.province}${r.city && r.city !== r.province ? ' ' + r.city : ''}` : '—',
+            r.sameUnitCount,
+            r.remark || '',
+          ])
+        } else {
+          filename = `用人单位排行_${scopeTag}.csv`
+          headers = ['排名', '用人单位名称', '区域归属', '省份', '城市或盟市', '单位类型', '录用人数', '涉及届别']
+          rows = filtered.rows.map((g, idx) => [
+            idx + 1,
+            g.name,
+            { inner_mongolia: '省内', outside: '省外', unknown: '属地待确认' }[g.regionScope] || '',
+            g.province,
+            g.city,
+            g.category,
+            g.count,
+            g.cohorts.map(c => `${c}届`).join('/'),
+          ])
+        }
       }
 
       const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -517,26 +531,6 @@
       }
       if (action === 'export-csv') {
         this.exportCurrentCsv()
-        return
-      }
-
-      // Units tab interactions
-      if (action === 'units-type') {
-        const next = actionEl.dataset.type || 'all'
-        this.unitsTypeFilter = this.unitsTypeFilter === next && next !== 'all' ? 'all' : next
-        this.render()
-        return
-      }
-      if (action === 'units-pick-name') {
-        const name = actionEl.dataset.name || ''
-        this.unitsQuery = this.unitsQuery === name ? '' : name
-        this.render()
-        return
-      }
-      if (action === 'units-reset') {
-        this.unitsTypeFilter = 'all'
-        this.unitsQuery = ''
-        this.render()
         return
       }
 
@@ -614,9 +608,38 @@
           this.tableScope = 'outside'
         }
         this.tableCategory = 'all'
+        this.rawTypeFilter = 'all'
         this.tableQuery = ''
         this.tableMode = 'grouped'
         this.navigateToTab('employers')
+        return
+      }
+      if (action === 'structure-view') {
+        const nextView = actionEl.dataset.view === 'destination' ? 'destination' : 'category'
+        if (nextView !== this.structureView) {
+          this.structureView = nextView
+          this.render()
+        }
+        return
+      }
+      if (action === 'pick-category') {
+        const cat = actionEl.dataset.category || 'all'
+        this.tableCategory = this.tableCategory === cat ? 'all' : cat
+        this.tableMode = 'grouped'
+        this.render()
+        return
+      }
+      if (action === 'pick-destination-type') {
+        const next = actionEl.dataset.type || 'all'
+        this.rawTypeFilter = this.rawTypeFilter === next && next !== 'all' ? 'all' : next
+        this.tableMode = 'raw'
+        this.render()
+        return
+      }
+      if (action === 'raw-type') {
+        const next = actionEl.dataset.type || 'all'
+        this.rawTypeFilter = this.rawTypeFilter === next && next !== 'all' ? 'all' : next
+        this.render()
         return
       }
       if (action === 'pick-employer') {
@@ -645,7 +668,7 @@
         return
       }
       if (action === 'table-mode') {
-        this.tableMode = actionEl.dataset.mode
+        this.tableMode = actionEl.dataset.mode === 'raw' ? 'raw' : 'grouped'
         this.render()
         return
       }
@@ -654,6 +677,7 @@
         this.selectedProvince = ''
         this.tableScope = 'all'
         this.tableCategory = 'all'
+        this.rawTypeFilter = 'all'
         this.tableQuery = ''
         this.render()
       }
@@ -667,17 +691,12 @@
       }
       if (target.matches('[data-grad-category-select]')) {
         this.tableCategory = target.value
-        this.renderTableArea()
+        this.render()
       }
     }
 
     handleInput(event) {
       const target = event.target
-      if (target.matches('[data-units-search]')) {
-        this.unitsQuery = target.value
-        this.renderUnitsTableBody()
-        return
-      }
       if (target.matches('[data-dest-search]')) {
         this.destQuery = target.value
         this.renderDestinationsTableBody()
@@ -701,240 +720,10 @@
         return
       }
       if (event.key !== 'Enter' && event.key !== ' ') return
-      const actionEl = event.target.closest('[data-grad-action="city"], [data-grad-action="year"], [data-grad-action="switch-tab"]')
+      const actionEl = event.target.closest('[data-grad-action="city"], [data-grad-action="year"], [data-grad-action="switch-tab"], [data-grad-action="pick-category"], [data-grad-action="pick-employer"]')
       if (!actionEl) return
       event.preventDefault()
       actionEl.click()
-    }
-
-    /* ================= 1. 单位排名 (units) ================= */
-    getFilteredUnits(summary) {
-      const q = this.unitsQuery.trim().toLowerCase()
-      return summary.records.filter(r => {
-        if (this.unitsTypeFilter !== 'all' && r.destinationType !== this.unitsTypeFilter) return false
-        if (q) {
-          const hay = `${r.rawName} ${r.normalizedName} ${r.employerCategory} ${r.province} ${r.city} ${r.remark}`.toLowerCase()
-          if (!hay.includes(q)) return false
-        }
-        return true
-      })
-    }
-
-    renderUnitsTableBody() {
-      const container = this.querySelector('[data-units-table-body]')
-      const countEl = this.querySelector('[data-units-count]')
-      if (!container) return
-      const summary = model.summarize(this.year)
-      const rows = this.getFilteredUnits(summary)
-
-      if (countEl) {
-        countEl.textContent = rows.length === summary.totalRaw
-          ? `共 ${rows.length} 条记录`
-          : `筛选 ${rows.length} / ${summary.totalRaw} 条`
-      }
-
-      if (!rows.length) {
-        container.innerHTML = `<div class="grad-empty">
-          <p>未找到匹配的单位或去向记录。</p>
-          <button type="button" class="ea-text-button" data-grad-action="units-reset">恢复全部记录</button>
-        </div>`
-        return
-      }
-
-      const showCohortCol = this.year === 'all'
-      container.innerHTML = `<table class="graduate-table grad-rich-units-table" aria-labelledby="graduate-units-title">
-        <thead>
-          <tr>
-            <th scope="col" class="col-rank">排名</th>
-            ${showCohortCol ? '<th scope="col" class="col-cohort">届别</th>' : ''}
-            <th scope="col">单位／去向名称</th>
-            <th scope="col" class="col-type">去向类型</th>
-            <th scope="col" class="col-cat">行业／领域</th>
-            <th scope="col" class="col-loc">属地归属</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.map(r => {
-            const inst = r.destinationType === 'further_study' ? Model.classifyInstitutionType(r.cleanedName) : null
-            const catColor = categoryPalette[r.employerCategory] || '#64748b'
-            let locHtml = '<span class="grad-muted">—</span>'
-            if (r.destinationType === 'employment') {
-              const locText = r.regionScope === 'inner_mongolia'
-                ? `${r.city}${r.cityPrecision === 'province_level' ? '·自治区级' : ''}`
-                : r.regionScope === 'outside'
-                  ? (r.city && r.city !== r.province ? `${r.province}·${r.city}` : r.province)
-                  : '待确认'
-              locHtml = `${scopeBadge(r.regionScope)} <span class="grad-loc-text">${escape(locText)}</span>`
-            } else if (inst) {
-              locHtml = instBadge(inst.key)
-            }
-            return `<tr>
-              <th scope="row" class="col-rank">${rankBadge(showCohortCol ? r.displayRank : r.rawIndex)}</th>
-              ${showCohortCol ? `<td class="col-cohort"><span class="grad-cohort-tag">${escape(r.cohort)}届</span></td>` : ''}
-              <td>
-                <div class="grad-unit-cell">
-                  <span class="grad-unit-primary">${escape(r.cleanedName || r.rawName)}</span>
-                  ${r.remark ? `<span class="grad-inline-remark">${escape(r.remark)}</span>` : ''}
-                  ${r.sameUnitCount > 1 ? `<span class="grad-freq-chip" title="当前统计范围内共出现 ${r.sameUnitCount} 次">同届 ×${r.sameUnitCount}</span>` : ''}
-                </div>
-              </td>
-              <td class="col-type">${destBadge(r.destinationType)}</td>
-              <td class="col-cat"><span class="grad-cat-dot" style="background:${catColor}"></span>${escape(r.employerCategory)}</td>
-              <td class="col-loc">${locHtml}</td>
-            </tr>`
-          }).join('')}
-        </tbody>
-      </table>`
-    }
-
-    renderUnitsView() {
-      const summary = model.summarize(this.year)
-      const study = model.summarizeStudy(this.year)
-      const topRepeated = summary.topRepeatedUnits.slice(0, 6)
-      const maxRepeat = Math.max(...topRepeated.map(u => u.count), 1)
-
-      const typeFilters = [
-        ['all', '全部', summary.totalRaw],
-        ['employment', '就业单位', summary.employmentCount],
-        ['further_study', '升学深造', summary.furtherStudyCount],
-        ['flexible', '灵活就业', summary.flexibleCount],
-        ...(summary.militaryCount ? [['military', '军队国防', summary.militaryCount]] : []),
-      ]
-
-      return `
-        <div class="grad-page-stack">
-
-          <div class="grad-kpi-grid" aria-label="毕业去向核心指标">
-            ${renderKpiCard({
-              label: '台账去向记录',
-              value: summary.totalRaw,
-              unit: '条',
-              badge: this.year === 'all' ? '三届合计' : `${this.year}届原表`,
-              sub: `就业 ${summary.employmentCount} · 升学 ${summary.furtherStudyCount} · 其他 ${summary.flexibleCount + summary.militaryCount}`,
-              iconName: 'layers',
-              tone: 'blue',
-              segments: summary.destinationBreakdown,
-            })}
-            ${renderKpiCard({
-              label: '明确就业单位',
-              value: summary.employmentCount,
-              unit: '人',
-              badge: `${summary.uniqueEmployers.total} 家单位`,
-              sub: `区内 ${summary.uniqueEmployers.inner} 家 · 区外 ${summary.uniqueEmployers.outside} 家`,
-              iconName: 'brief',
-              tone: 'cyan',
-              jumpTab: 'employers',
-            })}
-            ${renderKpiCard({
-              label: '升学深造录取',
-              value: study.admitted,
-              unit: '人',
-              badge: `${study.schoolCount} 所院校`,
-              sub: `按《升研一览表》统计 · 本校 ${study.homeCount} 人`,
-              iconName: 'school',
-              tone: 'purple',
-              jumpTab: 'destinations',
-            })}
-            ${renderKpiCard({
-              label: '留蒙就业承接',
-              value: summary.innerCount,
-              unit: '人',
-              badge: `占比 ${Model.fmtPct(summary.innerRate)}`,
-              sub: `覆盖内蒙古 ${summary.cities.filter(c => c.count > 0).length} / 12 个盟市`,
-              iconName: 'pin',
-              tone: 'orange',
-              jumpTab: 'region',
-            })}
-          </div>
-
-          <div class="grad-units-workspace">
-            <section class="graduate-results ea-card grad-ledger-card grad-units-ledger">
-              <header class="graduate-section grad-ledger-head">
-                <div class="graduate-section-copy">
-                  <h2 id="graduate-units-title">毕业生单位排名台账</h2>
-                  <p>按《就业岗位（24-26届）》原表顺序列示，保留重复单位及其他去向，补充类型与属地标识。</p>
-                </div>
-                <div class="graduate-section-actions">
-                  <span class="graduate-count" data-units-count>共 ${summary.totalRaw} 条记录</span>
-                </div>
-              </header>
-
-              <div class="grad-inline-filterbar">
-                <div class="grad-mini-pills" role="group" aria-label="去向类型筛选">
-                  ${typeFilters.map(([k, label, cnt]) =>
-                    `<button type="button" data-grad-action="units-type" data-type="${k}" aria-pressed="${this.unitsTypeFilter === k}">
-                      ${escape(label)} <em>${cnt}</em>
-                    </button>`
-                  ).join('')}
-                </div>
-                <label class="grad-search-box">
-                  ${icon('search', 14)}
-                  <input type="search" data-units-search placeholder="搜索单位、院校、城市或行业…" value="${escape(this.unitsQuery)}">
-                </label>
-              </div>
-
-              <div class="graduate-scroll" role="region" aria-labelledby="graduate-units-title" data-graduate-table="units" data-units-table-body tabindex="0"></div>
-            </section>
-
-            <aside class="grad-side-stack" aria-label="去向结构与高频单位">
-              <section class="ea-card grad-side-card">
-                <header class="ea-card-head grad-compact-head">
-                  <div>
-                    <h3>台账去向构成</h3>
-                    <p>点击类别可联动筛选左侧排名台账</p>
-                  </div>
-                  ${this.unitsTypeFilter !== 'all' ? `<button type="button" class="ea-text-button" data-grad-action="units-reset">重置</button>` : ''}
-                </header>
-                <div class="grad-donut-row">
-                  ${renderDonutSvg(summary.destinationBreakdown, summary.totalRaw, '台账记录', 124)}
-                  <div class="grad-donut-list">
-                    ${summary.destinationBreakdown.map(item => `
-                      <button type="button" class="grad-donut-item ${this.unitsTypeFilter === item.key ? 'is-active' : ''}"
-                        data-grad-action="units-type" data-type="${item.key}">
-                        <span class="grad-donut-dot" style="background:${item.color}"></span>
-                        <span class="grad-donut-name">${escape(item.label)}</span>
-                        <strong>${item.count}<small>条</small></strong>
-                        <em>${item.share.toFixed(1)}%</em>
-                      </button>
-                    `).join('')}
-                  </div>
-                </div>
-              </section>
-
-              <section class="ea-card grad-side-card grad-side-grow">
-                <header class="ea-card-head grad-compact-head">
-                  <div>
-                    <h3>高频去向单位与院校 TOP 6</h3>
-                    <p>按原表出现频次聚合 · 点击可定位明细</p>
-                  </div>
-                  <span class="graduate-count">高频承接</span>
-                </header>
-                <div class="grad-freq-list">
-                  ${topRepeated.map((u, idx) => {
-                    const widthPct = Math.max(8, (u.count / maxRepeat) * 100)
-                    const isSelected = this.unitsQuery && this.unitsQuery === u.name
-                    const barColor = u.destinationType === 'further_study'
-                      ? 'linear-gradient(90deg, #6c5ce7, #9b8afb)'
-                      : u.regionScope === 'inner_mongolia'
-                        ? 'linear-gradient(90deg, #2563eb, #60a5fa)'
-                        : 'linear-gradient(90deg, #0d9488, #34d399)'
-                    return `<button type="button" class="grad-freq-row ${isSelected ? 'is-active' : ''}"
-                      data-grad-action="units-pick-name" data-name="${escape(u.name)}">
-                      ${rankBadge(idx + 1)}
-                      <div class="grad-freq-main">
-                        <div class="grad-freq-top">
-                          <span class="grad-freq-title" title="${escape(u.name)}">${escape(u.name)}</span>
-                          <strong>${u.count}<small>人</small></strong>
-                        </div>
-                        <div class="grad-freq-bar"><i style="width:${widthPct}%;background:${barColor}"></i></div>
-                      </div>
-                    </button>`
-                  }).join('')}
-                </div>
-              </section>
-            </aside>
-          </div>
-        </div>`
     }
 
     /* ================= 2. 升学去向 (destinations) ================= */
@@ -1070,7 +859,7 @@
               value: study.admitted,
               unit: '人',
               badge: deltaBadge,
-              sub: `按${study.label}《升研一览表》统计`,
+              sub: `${study.label} · 覆盖 ${study.schoolCount} 所高校与院所`,
               iconName: 'school',
               tone: 'blue',
             })}
@@ -1152,7 +941,7 @@
               <header class="graduate-section grad-ledger-head">
                 <div class="graduate-section-copy">
                   <h2 id="graduate-destinations-title">升学去向院校排行</h2>
-                  <p>按${escape(study.label)}《升研一览表》考入单位汇总，标注深造流向类别与占比。</p>
+                  <p>汇总${escape(study.label)}录取高校与科研院所，展示深造流向类别与占比。</p>
                 </div>
                 <span class="graduate-count" data-dest-count>${study.schoolCount} 所 · ${study.admitted} 人</span>
               </header>
@@ -1177,7 +966,7 @@
               <header class="graduate-section grad-ledger-head">
                 <div class="graduate-section-copy">
                   <h2 id="graduate-mentors-title">研究方向与导师团队</h2>
-                  <p>${escape(mentorField)} · 来源《重点研究方向及导师》，支持按职称与关键词检索。</p>
+                  <p>${escape(mentorField)}方向导师名录，支持按职称与研究方向关键词检索。</p>
                 </div>
                 <span class="graduate-count" data-mentor-count>${ms.total} 位导师</span>
               </header>
@@ -1210,7 +999,6 @@
 
       const innerPctBar = summary.employmentCount ? Model.pct(summary.innerCount, summary.employmentCount) : 0
       const outPctBar = summary.employmentCount ? Model.pct(summary.outsideCount, summary.employmentCount) : 0
-      const unkPctBar = summary.employmentCount ? Model.pct(summary.unknownCount, summary.employmentCount) : 0
 
       return `
         <div class="grad-page-stack">
@@ -1221,7 +1009,7 @@
               value: summary.innerCount,
               unit: '人',
               badge: '服务自治区',
-              sub: `已判定属地就业 ${summary.determinedCount} 人`,
+              sub: `明确就业单位 ${summary.employmentCount} 人`,
               iconName: 'pin',
               tone: 'blue',
             })}
@@ -1230,12 +1018,12 @@
               value: summary.innerRate == null ? '—' : summary.innerRate.toFixed(1),
               unit: summary.innerRate == null ? '' : '%',
               badge: `自治区级 ${summary.provinceLevelCount} 人`,
-              sub: '区内就业 / 已判定属地就业人数',
+              sub: '省内就业 / 明确就业单位人数',
               iconName: 'chart',
               tone: 'purple',
             })}
             ${renderKpiCard({
-              label: '区外就业人数',
+              label: '省外就业人数',
               value: summary.outsideCount,
               unit: '人',
               badge: `占 ${Model.fmtPct(summary.outsideRate)}`,
@@ -1247,20 +1035,19 @@
               label: '覆盖区域广度',
               value: `${activeCities.length} / ${summary.outsideProvinces.length}`,
               unit: '盟市·省市',
-              badge: `待确认 ${summary.unknownCount} 人`,
-              sub: `区内覆盖 ${activeCities.length}/12 盟市 · 区外 ${summary.outsideProvinces.length} 省市`,
+              badge: `共 ${activeCities.length + summary.outsideProvinces.length} 个区域`,
+              sub: `省内覆盖 ${activeCities.length}/12 盟市 · 省外 ${summary.outsideProvinces.length} 省市`,
               iconName: 'brief',
               tone: 'orange',
             })}
           </div>
 
           <div class="grad-coverage-strip">
-            <span>原表记录 <b>${summary.totalRaw}</b> 条</span>
+            <span>去向记录 <b>${summary.totalRaw}</b> 条</span>
             <span>明确就业单位 <b>${summary.employmentCount}</b> 人</span>
             <span>升学深造 <b>${summary.furtherStudyCount}</b> 人</span>
             <span>灵活就业 <b>${summary.flexibleCount}</b> 人</span>
             <span>军队国防 <b>${summary.militaryCount}</b> 人</span>
-            <span>属地待确认 <b>${summary.unknownCount}</b> 人</span>
           </div>
 
           <div class="ea-grid map-grid grad-equal-row">
@@ -1268,33 +1055,20 @@
               <header class="ea-card-head">
                 <div>
                   <h3>内蒙古 12 盟市就业分布</h3>
-                  <p>按分支机构实际工作地优先归属 · 点击地图盟市查看代表录用单位</p>
+                  <p>按分支机构实际工作地优先归属</p>
                 </div>
                 ${this.selectedCity ? `<button type="button" class="ea-text-button" data-grad-action="clear-city">查看全区</button>` : '<span class="ea-tag">内蒙古自治区</span>'}
               </header>
               <div class="grad-map-stage">
                 ${renderInnerMap(summary, this.selectedCity)}
               </div>
-              ${selectedCityRow ? `<div class="ea-city-detail grad-drill-bar">
-                <div><span>当前盟市</span><h4>${escape(selectedCityRow.name)}</h4></div>
-                <div><b>${selectedCityRow.count} 人</b><span>就业人数</span></div>
-                <div><b>${Model.fmtPct(selectedCityRow.rate)}</b><span>占区内比例</span></div>
-                <div class="grad-city-top-emp">
-                  <span>代表单位</span>
-                  <p>${escape(selectedCityRow.topEmployers.map(e => `${e.name}（${e.count}）`).join('、') || '暂无')}</p>
-                </div>
-                <div class="grad-drill-actions">
-                  <button type="button" class="grad-jump-btn" data-grad-action="jump-employers" data-city="${escape(selectedCityRow.name)}">查看全部单位 ${icon('arrow', 13)}</button>
-                  <button type="button" class="ea-text-button" data-grad-action="clear-city">清除</button>
-                </div>
-              </div>` : ''}
             </section>
 
             <section class="ea-card grad-panel-card grad-city-rank-card">
               <header class="ea-card-head">
                 <div>
-                  <h3>区内主要就业盟市排行</h3>
-                  <p>占区内就业人数的比例 · 少于 10 人隐藏占比</p>
+                  <h3>省内主要就业盟市排行</h3>
+                  <p>占省内就业人数的比例 · 少于 10 人隐藏占比</p>
                 </div>
                 <span class="graduate-count">覆盖 ${activeCities.length} / 12 盟市</span>
               </header>
@@ -1317,20 +1091,18 @@
             <section class="ea-card grad-panel-card">
               <header class="ea-card-head">
                 <div>
-                  <h3>区内外就业结构与近三届趋势</h3>
-                  <p>区内与区外就业人数对比及 2024—2026 届留蒙比例变化</p>
+                  <h3>省内外就业结构与近三届趋势</h3>
+                  <p>省内与省外就业人数对比及 2024—2026 届留蒙比例变化</p>
                 </div>
               </header>
               <div class="grad-split-bar-wrap">
-                <div class="grad-split-bar" role="img" aria-label="区内${summary.innerCount}人，区外${summary.outsideCount}人，属地待确认${summary.unknownCount}人">
-                  <span style="width:${innerPctBar}%;background:#3478f6" title="内蒙古区内 ${summary.innerCount}人"></span>
-                  <span style="width:${outPctBar}%;background:#22b8a8" title="区外省市 ${summary.outsideCount}人"></span>
-                  ${summary.unknownCount ? `<span style="width:${unkPctBar}%;background:#cbd5e1" title="属地待确认 ${summary.unknownCount}人"></span>` : ''}
+                <div class="grad-split-bar" role="img" aria-label="省内${summary.innerCount}人，省外${summary.outsideCount}人">
+                  <span style="width:${innerPctBar}%;background:#3478f6" title="省内 ${summary.innerCount}人"></span>
+                  <span style="width:${outPctBar}%;background:#22b8a8" title="省外 ${summary.outsideCount}人"></span>
                 </div>
                 <div class="grad-split-stats">
-                  <div><i style="background:#3478f6"></i><span>内蒙古区内</span><strong>${summary.innerCount} 人</strong><em>${Model.fmtPct(summary.innerRate)}</em></div>
-                  <div><i style="background:#22b8a8"></i><span>区外省市</span><strong>${summary.outsideCount} 人</strong><em>${Model.fmtPct(summary.outsideRate)}</em></div>
-                  <div><i style="background:#cbd5e1"></i><span>属地待确认</span><strong>${summary.unknownCount} 人</strong><em>不计入分母</em></div>
+                  <div><i style="background:#3478f6"></i><span>省内</span><strong>${summary.innerCount} 人</strong><em>${Model.fmtPct(summary.innerRate)}</em></div>
+                  <div><i style="background:#22b8a8"></i><span>省外</span><strong>${summary.outsideCount} 人</strong><em>${Model.fmtPct(summary.outsideRate)}</em></div>
                 </div>
               </div>
               ${renderCohortRegionTrend(this.year)}
@@ -1339,7 +1111,7 @@
             <section class="ea-card grad-panel-card grad-city-rank-card">
               <header class="ea-card-head">
                 <div>
-                  <h3>区外主要就业省份</h3>
+                  <h3>省外主要就业省份</h3>
                   <p>按实际工作地省份统计 · 点击省份可下钻查看对应单位</p>
                 </div>
                 <span class="graduate-count">${summary.outsideProvinces.length} 个省市</span>
@@ -1357,7 +1129,7 @@
               </div>
               ${selectedProvRow ? `<div class="ea-city-detail grad-drill-bar">
                 <div><span>已选省份</span><h4>${escape(selectedProvRow.name)}</h4></div>
-                <div><b>${selectedProvRow.count} 人</b><span>区外就业</span></div>
+                <div><b>${selectedProvRow.count} 人</b><span>省外就业</span></div>
                 <div class="grad-drill-actions">
                   <button type="button" class="grad-jump-btn" data-grad-action="jump-employers" data-province="${escape(selectedProvRow.name)}">查看该省单位 ${icon('arrow', 13)}</button>
                   <button type="button" class="ea-text-button" data-grad-action="clear-province">清除</button>
@@ -1369,15 +1141,14 @@
         </div>`
     }
 
-    /* ================= 4. 单位分析 (employers) ================= */
+    /* ================= 1. 单位分析 (employers，融合原单位排名与单位分析) ================= */
     getFilteredTableData(summary) {
       const query = this.tableQuery.trim().toLowerCase()
       if (this.tableMode === 'raw') {
         const rows = summary.records.filter(r => {
-          if (this.tableScope !== 'all' && r.regionScope !== this.tableScope) return false
+          if (this.rawTypeFilter !== 'all' && r.destinationType !== this.rawTypeFilter) return false
           if (this.selectedCity && r.city !== this.selectedCity) return false
           if (this.selectedProvince && r.province !== this.selectedProvince) return false
-          if (this.tableCategory !== 'all' && r.employerCategory !== this.tableCategory) return false
           if (query) {
             const hay = `${r.rawName} ${r.normalizedName} ${r.province} ${r.city} ${r.employerCategory} ${r.remark}`.toLowerCase()
             if (!hay.includes(query)) return false
@@ -1413,24 +1184,26 @@
           const totalPeople = rows.reduce((s, r) => s + r.count, 0)
           countBadge.textContent = `${rows.length} 家单位 · ${totalPeople} 人`
         } else {
-          countBadge.textContent = `${rows.length} 条记录`
+          countBadge.textContent = rows.length === summary.totalRaw
+            ? `共 ${rows.length} 条记录`
+            : `筛选 ${rows.length} / ${summary.totalRaw} 条`
         }
       }
 
       if (!rows.length) {
         container.innerHTML = `<div class="grad-empty">
-          <p>当前筛选条件下暂无匹配的就业单位记录。</p>
+          <p>当前筛选条件下暂无匹配的单位或去向记录。</p>
           <button type="button" class="ea-text-button" data-grad-action="reset-filters">清空筛选条件</button>
         </div>`
         return
       }
 
       if (mode === 'grouped') {
-        container.innerHTML = `<table class="graduate-table grad-unit-table">
+        container.innerHTML = `<table class="graduate-table grad-unit-table" aria-labelledby="graduate-region-table-title">
           <thead>
             <tr>
               <th scope="col" class="col-rank">排名</th>
-              <th scope="col">就业单位名称</th>
+              <th scope="col">用人单位名称</th>
               <th scope="col" class="col-scope">区域</th>
               <th scope="col" class="col-loc">盟市 / 省份</th>
               <th scope="col" class="col-cat">单位类型</th>
@@ -1458,28 +1231,48 @@
           </tbody>
         </table>`
       } else {
-        container.innerHTML = `<table class="graduate-table grad-unit-table">
+        const showCohortCol = this.year === 'all'
+        container.innerHTML = `<table class="graduate-table grad-rich-units-table" aria-labelledby="graduate-region-table-title">
           <thead>
             <tr>
               <th scope="col" class="col-rank">序号</th>
-              <th scope="col" class="col-cohort">届别</th>
-              <th scope="col">原表去向名称</th>
-              <th scope="col" class="col-scope">去向分类</th>
-              <th scope="col" class="col-loc">区域与省市</th>
-              <th scope="col">备注</th>
+              ${showCohortCol ? '<th scope="col" class="col-cohort">届别</th>' : ''}
+              <th scope="col">单位／去向名称</th>
+              <th scope="col" class="col-type">去向类型</th>
+              <th scope="col" class="col-cat">行业／领域</th>
+              <th scope="col" class="col-loc">属地归属</th>
             </tr>
           </thead>
           <tbody>
-            ${rows.map(r => `<tr>
-              <th scope="row" class="col-rank">${rankBadge(r.rawIndex)}</th>
-              <td class="col-cohort"><span class="grad-cohort-tag">${escape(r.cohort)}届</span></td>
-              <td>${escape(r.rawName)}</td>
-              <td class="col-scope">${destBadge(r.destinationType)}</td>
-              <td class="col-loc">${r.destinationType === 'employment'
-                ? `${scopeBadge(r.regionScope)} <span>${escape(r.regionScope === 'inner_mongolia' ? `内蒙古 · ${r.city}` : r.regionScope === 'outside' ? `${r.province}${r.city && r.city !== r.province ? ' · ' + r.city : ''}` : '待确认')}</span>`
-                : '<span class="grad-muted">—</span>'}</td>
-              <td>${r.remark ? escape(r.remark) : '<span class="grad-muted">—</span>'}</td>
-            </tr>`).join('')}
+            ${rows.map(r => {
+              const inst = r.destinationType === 'further_study' ? Model.classifyInstitutionType(r.cleanedName) : null
+              const catColor = categoryPalette[r.employerCategory] || '#64748b'
+              let locHtml = '<span class="grad-muted">—</span>'
+              if (r.destinationType === 'employment') {
+                const locText = r.regionScope === 'inner_mongolia'
+                  ? `${r.city}${r.cityPrecision === 'province_level' ? '·自治区级' : ''}`
+                  : r.regionScope === 'outside'
+                    ? (r.city && r.city !== r.province ? `${r.province}·${r.city}` : r.province)
+                    : '待确认'
+                locHtml = `${scopeBadge(r.regionScope)} <span class="grad-loc-text">${escape(locText)}</span>`
+              } else if (inst) {
+                locHtml = instBadge(inst.key)
+              }
+              return `<tr>
+                <th scope="row" class="col-rank">${rankBadge(showCohortCol ? r.displayRank : r.rawIndex)}</th>
+                ${showCohortCol ? `<td class="col-cohort"><span class="grad-cohort-tag">${escape(r.cohort)}届</span></td>` : ''}
+                <td>
+                  <div class="grad-unit-cell">
+                    <span class="grad-unit-primary">${escape(r.cleanedName || r.rawName)}</span>
+                    ${r.remark ? `<span class="grad-inline-remark">${escape(r.remark)}</span>` : ''}
+                    ${r.sameUnitCount > 1 ? `<span class="grad-freq-chip" title="当前统计范围内共出现 ${r.sameUnitCount} 次">同届 ×${r.sameUnitCount}</span>` : ''}
+                  </div>
+                </td>
+                <td class="col-type">${destBadge(r.destinationType)}</td>
+                <td class="col-cat"><span class="grad-cat-dot" style="background:${catColor}"></span>${escape(r.employerCategory)}</td>
+                <td class="col-loc">${locHtml}</td>
+              </tr>`
+            }).join('')}
           </tbody>
         </table>`
       }
@@ -1490,6 +1283,7 @@
       const topCat = summary.categories[0]
       const topEmp = summary.topEmployers[0]
       const maxTopEmp = Math.max(...summary.topEmployers.map(u => u.count), 1)
+      const coveredCities = summary.cities.filter(c => c.count > 0).length
 
       const catRows = summary.categories
         .map(c => {
@@ -1508,84 +1302,136 @@
         .sort((a, b) => b.count - a.count)
       const catTotal = catRows.reduce((s, r) => s + r.count, 0)
 
+      const rawTypeFilters = [
+        ['all', '全部', summary.totalRaw],
+        ['employment', '就业单位', summary.employmentCount],
+        ['further_study', '升学深造', summary.furtherStudyCount],
+        ['flexible', '灵活就业', summary.flexibleCount],
+        ...(summary.militaryCount ? [['military', '军队国防', summary.militaryCount]] : []),
+      ]
+
+      const hasActiveFilters = Boolean(
+        this.selectedCity || this.selectedProvince || this.tableQuery.trim()
+        || (this.tableMode === 'grouped' && (this.tableScope !== 'all' || this.tableCategory !== 'all'))
+        || (this.tableMode === 'raw' && this.rawTypeFilter !== 'all')
+      )
+
       return `
         <div class="grad-page-stack">
 
           <div class="grad-kpi-grid" aria-label="就业单位分析核心指标">
             ${renderKpiCard({
-              label: '明确就业人数',
+              label: '明确就业单位',
               value: summary.employmentCount,
               unit: '人',
-              badge: `原表 ${summary.totalRaw} 条`,
-              sub: '已剔除高校升学与灵活就业记录',
-              iconName: 'users',
-              tone: 'blue',
-            })}
-            ${renderKpiCard({
-              label: '覆盖用人单位',
-              value: summary.uniqueEmployers.total,
-              unit: '家',
-              badge: '简称已归一化',
-              sub: `区内 ${summary.uniqueEmployers.inner} 家 · 区外 ${summary.uniqueEmployers.outside} 家`,
+              badge: `${summary.uniqueEmployers.total} 家单位`,
+              sub: `去向台账 ${summary.totalRaw} 条 · 省内 ${summary.uniqueEmployers.inner} 家 · 省外 ${summary.uniqueEmployers.outside} 家`,
               iconName: 'brief',
-              tone: 'cyan',
+              tone: 'blue',
+              segments: summary.destinationBreakdown,
             })}
             ${renderKpiCard({
               label: '主力吸纳类型',
               value: topCat ? topCat.name.replace('与事业单位', '').replace('企业', '') : '—',
               unit: '',
               badge: topCat ? `${topCat.count} 人` : '',
-              sub: topCat ? `区内 ${topCat.innerCount} 人 · 区外 ${topCat.outsideCount} 人` : '暂无数据',
+              sub: topCat ? `省内 ${topCat.innerCount} 人 · 省外 ${topCat.outsideCount} 人` : '暂无数据',
               iconName: 'chart',
               tone: 'purple',
+              action: topCat ? 'pick-category' : '',
+              actionAttrs: topCat ? `data-category="${escape(topCat.name)}"` : '',
+              actionLabel: topCat ? '筛选' : '',
             })}
             ${renderKpiCard({
               label: '榜首吸纳单位',
               value: topEmp ? `${topEmp.count}` : '—',
               unit: topEmp ? '人' : '',
-              badge: topEmp ? (topEmp.regionScope === 'inner_mongolia' ? '内蒙古区内' : '区外单位') : '',
+              badge: topEmp ? (topEmp.regionScope === 'inner_mongolia' ? '省内单位' : '省外单位') : '',
               sub: topEmp ? topEmp.name : '暂无数据',
               iconName: 'award',
+              tone: 'cyan',
+              action: topEmp ? 'pick-employer' : '',
+              actionAttrs: topEmp ? `data-name="${escape(topEmp.name)}"` : '',
+              actionLabel: topEmp ? '定位' : '',
+            })}
+            ${renderKpiCard({
+              label: '留蒙就业承接',
+              value: summary.innerCount,
+              unit: '人',
+              badge: `占比 ${Model.fmtPct(summary.innerRate)}`,
+              sub: `覆盖内蒙古 ${coveredCities} / 12 个盟市`,
+              iconName: 'pin',
               tone: 'orange',
+              jumpTab: 'region',
             })}
           </div>
 
           <div class="ea-grid two grad-equal-row">
             <section class="ea-card grad-panel-card">
-              <header class="ea-card-head">
+              <header class="ea-card-head grad-structure-head">
                 <div>
-                  <h3>就业单位类型分布</h3>
-                  <p>按行业与单位性质归类 · 支持对比区内与区外结构差异</p>
+                  <h3>${this.structureView === 'category' ? '就业单位类型分布' : '台账去向构成'}</h3>
+                  <p>${this.structureView === 'category'
+                    ? '按行业与单位性质归类 · 点击类型联动下方台账'
+                    : '覆盖全部毕业去向记录 · 点击类别联动下方去向明细'}</p>
                 </div>
-                <div class="grad-mini-pills" role="group" aria-label="单位类型区域切换">
-                  ${[['all', '全部'], ['inner_mongolia', '仅区内'], ['outside', '仅区外']].map(([k, label]) =>
-                    `<button type="button" data-grad-action="cat-scope" data-scope="${k}" aria-pressed="${this.categoryScope === k}">${label}</button>`
-                  ).join('')}
+                <div class="grad-structure-controls">
+                  <div class="grad-mini-pills" role="group" aria-label="结构分析视角切换">
+                    <button type="button" data-grad-action="structure-view" data-view="category" aria-pressed="${this.structureView === 'category'}">行业类型</button>
+                    <button type="button" data-grad-action="structure-view" data-view="destination" aria-pressed="${this.structureView === 'destination'}">去向构成</button>
+                  </div>
                 </div>
               </header>
-              <div class="grad-emp-cat-body">
-                ${renderDonutSvg(catRows, catTotal, '就业人数', 136)}
-                <div class="ea-bars grad-cat-bars">
-                  ${catRows.map(r => {
-                    const pctVal = catTotal ? Model.pct(r.count, catTotal) : 0
-                    const rateStr = r.count >= 10 && catTotal ? `${pctVal.toFixed(1)}%` : '—'
-                    return `<div class="ea-bar-row">
-                      <div class="ea-bar-caption">
-                        <span><i class="grad-cat-dot" style="background:${r.color}"></i>${escape(r.name)}</span>
-                        <strong>${r.count} 人 <small>${rateStr}</small></strong>
-                      </div>
-                      <div class="ea-bar-track"><i style="width:${pctVal}%;background:${r.color}"></i></div>
-                    </div>`
-                  }).join('')}
+              ${this.structureView === 'category' ? `
+                <div class="grad-sub-controls">
+                  <div class="grad-mini-pills" role="group" aria-label="单位类型区域切换">
+                    ${[['all', '全部区域'], ['inner_mongolia', '仅省内'], ['outside', '仅省外']].map(([k, label]) =>
+                      `<button type="button" data-grad-action="cat-scope" data-scope="${k}" aria-pressed="${this.categoryScope === k}">${label}</button>`
+                    ).join('')}
+                  </div>
+                  ${this.tableCategory !== 'all' ? `<button type="button" class="ea-text-button" data-grad-action="pick-category" data-category="all">清除类型筛选</button>` : ''}
                 </div>
-              </div>
+                <div class="grad-emp-cat-body">
+                  ${renderDonutSvg(catRows, catTotal, '就业人数', 134)}
+                  <div class="ea-bars grad-cat-bars">
+                    ${catRows.map(r => {
+                      const pctVal = catTotal ? Model.pct(r.count, catTotal) : 0
+                      const rateStr = r.count >= 10 && catTotal ? `${pctVal.toFixed(1)}%` : '—'
+                      const isSelected = this.tableMode === 'grouped' && this.tableCategory === r.name
+                      return `<button type="button" class="ea-bar-row grad-cat-bar-btn ${isSelected ? 'is-active' : ''}"
+                        data-grad-action="pick-category" data-category="${escape(r.name)}">
+                        <div class="ea-bar-caption">
+                          <span><i class="grad-cat-dot" style="background:${r.color}"></i>${escape(r.name)}</span>
+                          <strong>${r.count} 人 <small>${rateStr}</small></strong>
+                        </div>
+                        <div class="ea-bar-track"><i style="width:${pctVal}%;background:${r.color}"></i></div>
+                      </button>`
+                    }).join('')}
+                  </div>
+                </div>
+              ` : `
+                <div class="grad-emp-cat-body grad-dest-structure-body">
+                  ${renderDonutSvg(summary.destinationBreakdown, summary.totalRaw, '台账记录', 134)}
+                  <div class="grad-donut-list">
+                    ${summary.destinationBreakdown.map(item => `
+                      <button type="button" class="grad-donut-item ${this.tableMode === 'raw' && this.rawTypeFilter === item.key ? 'is-active' : ''}"
+                        data-grad-action="pick-destination-type" data-type="${item.key}">
+                        <span class="grad-donut-dot" style="background:${item.color}"></span>
+                        <span class="grad-donut-name">${escape(item.label)}</span>
+                        <strong>${item.count}<small>条</small></strong>
+                        <em>${item.share.toFixed(1)}%</em>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              `}
             </section>
 
             <section class="ea-card grad-panel-card">
               <header class="ea-card-head">
                 <div>
-                  <h3>重点吸纳就业单位 TOP 10</h3>
-                  <p>同类简称已合并归一化 · 点击单位可在下方台账定位</p>
+                  <h3>重点吸纳用人单位 TOP 10</h3>
+                  <p>按录用人数排序 · 点击单位可在下方台账快速定位</p>
                 </div>
                 <span class="graduate-count">前 10 位</span>
               </header>
@@ -1610,39 +1456,55 @@
           <section class="ea-card grad-table-card">
             <header class="graduate-section grad-table-header">
               <div class="graduate-section-copy">
-                <h2 id="graduate-region-table-title">就业单位排行与明细检索</h2>
-                <p>默认按归一化单位聚合排行，可切换“原表逐条明细”核对全部原始去向记录。</p>
+                <h2 id="graduate-region-table-title">用人单位排行与去向台账</h2>
+                <p>${this.tableMode === 'grouped'
+                  ? '按用人单位录用规模聚合排行，支持按区域与行业类型联合筛选。'
+                  : '展示毕业生去向逐条明细，支持按去向类型与关键词快速检索。'}</p>
               </div>
               <div class="grad-table-header-right">
                 <div class="grad-mini-pills" role="group" aria-label="列表视图切换">
                   <button type="button" data-grad-action="table-mode" data-mode="grouped" aria-pressed="${this.tableMode === 'grouped'}">单位聚合排行</button>
-                  <button type="button" data-grad-action="table-mode" data-mode="raw" aria-pressed="${this.tableMode === 'raw'}">原表逐条明细</button>
+                  <button type="button" data-grad-action="table-mode" data-mode="raw" aria-pressed="${this.tableMode === 'raw'}">去向逐条明细</button>
                 </div>
                 <span class="graduate-count" data-grad-table-count></span>
               </div>
             </header>
 
             <div class="grad-table-filters">
-              <div class="grad-mini-pills" role="group" aria-label="区域筛选">
-                ${[['all', '全部'], ['inner_mongolia', '内蒙古区内'], ['outside', '区外'], ['unknown', '属地待确认']].map(([k, label]) =>
-                  `<button type="button" data-grad-action="table-scope" data-scope="${k}" aria-pressed="${this.tableScope === k}">${label}</button>`
-                ).join('')}
-              </div>
+              ${this.tableMode === 'grouped' ? `
+                <div class="grad-mini-pills" role="group" aria-label="区域筛选">
+                  ${[['all', '全部'], ['inner_mongolia', '省内'], ['outside', '省外']].map(([k, label]) =>
+                    `<button type="button" data-grad-action="table-scope" data-scope="${k}" aria-pressed="${this.tableScope === k}">${label}</button>`
+                  ).join('')}
+                </div>
+              ` : `
+                <div class="grad-mini-pills" role="group" aria-label="去向类型筛选">
+                  ${rawTypeFilters.map(([k, label, cnt]) =>
+                    `<button type="button" data-grad-action="raw-type" data-type="${k}" aria-pressed="${this.rawTypeFilter === k}">
+                      ${escape(label)} <em>${cnt}</em>
+                    </button>`
+                  ).join('')}
+                </div>
+              `}
 
               ${this.selectedCity || this.selectedProvince ? `<span class="grad-active-chip">
                 ${this.selectedCity ? `盟市：${escape(this.selectedCity)}` : `省份：${escape(this.selectedProvince)}`}
                 <button type="button" data-grad-action="clear-drilldown" aria-label="清除区域联动">×</button>
               </span>` : ''}
 
-              <select class="grad-select" data-grad-category-select aria-label="单位类型筛选">
-                <option value="all" ${this.tableCategory === 'all' ? 'selected' : ''}>全部单位类型</option>
-                ${summary.categories.map(c => `<option value="${escape(c.name)}" ${this.tableCategory === c.name ? 'selected' : ''}>${escape(c.name)}</option>`).join('')}
-              </select>
+              ${this.tableMode === 'grouped' ? `
+                <select class="grad-select" data-grad-category-select aria-label="单位类型筛选">
+                  <option value="all" ${this.tableCategory === 'all' ? 'selected' : ''}>全部单位类型</option>
+                  ${summary.categories.map(c => `<option value="${escape(c.name)}" ${this.tableCategory === c.name ? 'selected' : ''}>${escape(c.name)}</option>`).join('')}
+                </select>
+              ` : ''}
 
               <label class="grad-search-box">
                 ${icon('search', 14)}
-                <input type="search" data-grad-search placeholder="搜索单位、盟市或省份…" value="${escape(this.tableQuery)}">
+                <input type="search" data-grad-search placeholder="${this.tableMode === 'grouped' ? '搜索单位、盟市或省份…' : '搜索单位、院校、城市或行业…'}" value="${escape(this.tableQuery)}">
               </label>
+
+              ${hasActiveFilters ? `<button type="button" class="ea-text-button" data-grad-action="reset-filters">重置</button>` : ''}
             </div>
 
             <div class="grad-table-scroll" data-grad-table-body tabindex="0"></div>
@@ -1676,38 +1538,21 @@
               ).join('')}
               <button type="button" data-grad-action="year" data-year="all" aria-pressed="${this.year === 'all'}">三届汇总</button>
             </div>
-            <div class="grad-toolbar-meta" aria-hidden="true">
-              <span>去向台账 <b>${summary.totalRaw}</b> 条</span>
-              <span>明确就业 <b>${summary.employmentCount}</b> 人</span>
-              <span>升研录取 <b>${study.admitted}</b> 人</span>
-            </div>
-          </div>
-          <div class="grad-toolbar-right">
-            <button type="button" class="grad-method-btn" data-grad-action="toggle-method" aria-expanded="${this.showMethodology}">
-              ${icon('info', 14)} 统计口径
-            </button>
-            <button type="button" class="grad-export-btn" data-grad-action="export-csv">
-              ${icon('download', 14)} 导出台账
-            </button>
           </div>
         </div>
 
         <div class="grad-tab-body is-scrollable" data-grad-scroll-root ${this.showMethodology ? 'inert' : ''}>
-          ${this.tab === 'units'
-            ? this.renderUnitsView()
-            : this.tab === 'destinations'
-              ? this.renderDestinationsView()
-              : this.tab === 'region'
-                ? this.renderRegionView()
-                : this.renderEmployersView()}
+          ${this.tab === 'destinations'
+            ? this.renderDestinationsView()
+            : this.tab === 'region'
+              ? this.renderRegionView()
+              : this.renderEmployersView()}
         </div>
 
         <div class="ea-toast" data-grad-toast role="status" aria-live="polite" ${this.toastMessage ? '' : 'hidden'}>${escape(this.toastMessage)}</div>
         ${renderMethodDrawer(this.showMethodology, summary, study)}`
 
-      if (this.tab === 'units') {
-        this.renderUnitsTableBody()
-      } else if (this.tab === 'destinations') {
+      if (this.tab === 'destinations') {
         this.renderDestinationsTableBody()
         this.renderMentorsTableBody()
       } else if (this.tab === 'employers') {

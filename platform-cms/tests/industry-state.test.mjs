@@ -70,3 +70,12 @@ test('job matching bridge recomputes trusted jobs but does not mark an in-progre
   assert.ok(ready.matchedJobs.every(job => job.id !== 'fake'));
   assert.deepEqual(ready.disabledJobIds, []);
 });
+
+test('graduateAnalysisEnabled defaults to true and roundtrips false through bridge URLs', async () => {
+  const { normalizeIndustryState, createIndustryReturnUrl, readIndustryCmsState } = await load();
+  assert.equal(normalizeIndustryState({ officialMajor: first }, data).graduateAnalysisEnabled, true);
+  const disabled = normalizeIndustryState({ officialMajor: first, graduateAnalysisEnabled: false }, data);
+  assert.equal(disabled.graduateAnalysisEnabled, false);
+  const returned = createIndustryReturnUrl('file:///tmp/专业/index.html', disabled, 'file:///tmp/cms/industry.html', data);
+  assert.equal(readIndustryCmsState(new URL(returned).hash, data).graduateAnalysisEnabled, false);
+});

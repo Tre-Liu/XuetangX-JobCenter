@@ -12,7 +12,7 @@
     decision: { x: 11.8, z: 12.2, labelY: 5.2, focusRadius: 20, focusAngle: 0.55 },
     sharing: { x: 0, z: 16.0, labelY: 4.2, focusRadius: 21, focusAngle: 0.32 },
     literacy: { x: -12.0, z: 12.0, labelY: 4.6, focusRadius: 20, focusAngle: -0.42 },
-    learning: { x: -16.4, z: 0.8, labelY: 5.4, focusRadius: 21, focusAngle: -0.92 },
+    learning: { x: -16.4, z: 0.8, labelY: 6.8, focusRadius: 21, focusAngle: -0.92 },
     talent: { x: -12.0, z: -11.4, labelY: 5.2, focusRadius: 21, focusAngle: -0.58 },
   }
 
@@ -181,6 +181,140 @@
     return tex
   }
 
+  function createStarTexture(T) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 64
+    canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+    grad.addColorStop(0.28, 'rgba(224, 242, 254, 0.85)')
+    grad.addColorStop(0.58, 'rgba(191, 219, 254, 0.25)')
+    grad.addColorStop(1, 'rgba(191, 219, 254, 0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, 64, 64)
+    const tex = new T.CanvasTexture(canvas)
+    tex.colorSpace = T.SRGBColorSpace
+    return tex
+  }
+
+  function createKnowledgePlanetTexture(T) {
+    const w = 512
+    const h = 256
+    const canvas = document.createElement('canvas')
+    canvas.width = w
+    canvas.height = h
+    const ctx = canvas.getContext('2d')
+
+    // Deep cosmic ocean-to-emerald planetary base
+    const baseGrad = ctx.createLinearGradient(0, 0, 0, h)
+    baseGrad.addColorStop(0, '#0f335c')
+    baseGrad.addColorStop(0.32, '#0c4a6e')
+    baseGrad.addColorStop(0.55, '#0b5c67')
+    baseGrad.addColorStop(0.8, '#103b66')
+    baseGrad.addColorStop(1, '#12264d')
+    ctx.fillStyle = baseGrad
+    ctx.fillRect(0, 0, w, h)
+
+    // Luminous knowledge-domain nebula bands across the globe
+    const clusters = [
+      { x: 82, y: 92, r: 78, color: 'rgba(16, 185, 129, 0.52)' },
+      { x: 185, y: 146, r: 86, color: 'rgba(56, 189, 248, 0.56)' },
+      { x: 292, y: 84, r: 74, color: 'rgba(129, 140, 248, 0.48)' },
+      { x: 396, y: 152, r: 84, color: 'rgba(52, 211, 153, 0.52)' },
+      { x: 468, y: 96, r: 68, color: 'rgba(192, 132, 252, 0.42)' },
+      { x: 242, y: 186, r: 64, color: 'rgba(251, 191, 36, 0.34)' },
+    ]
+    for (const c of clusters) {
+      const g = ctx.createRadialGradient(c.x, c.y, 4, c.x, c.y, c.r)
+      g.addColorStop(0, c.color)
+      g.addColorStop(1, 'rgba(12, 74, 110, 0)')
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Subtle latitude & longitude celestial grid
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.2)'
+    ctx.lineWidth = 1.2
+    for (let y = 32; y < h; y += 32) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(w, y)
+      ctx.stroke()
+    }
+    for (let x = 32; x < w; x += 48) {
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, h)
+      ctx.stroke()
+    }
+
+    // Knowledge-domain constellation nodes & connecting edges
+    const palette = ['#6ee7b7', '#7dd3fc', '#c4b5fd', '#fde68a', '#f9a8d4', '#5eead4']
+    const stars = []
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 89 + 29) % (w - 28)) + 14
+      const sy = ((i * 53 + 31) % (h - 56)) + 28
+      const sr = 2.6 + (i % 4) * 1.15
+      stars.push({ x: sx, y: sy, r: sr, color: palette[i % palette.length] })
+    }
+
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.48)'
+    ctx.lineWidth = 1.15
+    for (let i = 0; i < stars.length; i++) {
+      for (let j = i + 1; j < stars.length; j++) {
+        const dx = stars[i].x - stars[j].x
+        const dy = stars[i].y - stars[j].y
+        if (dx * dx + dy * dy < 5400) {
+          ctx.beginPath()
+          ctx.moveTo(stars[i].x, stars[i].y)
+          ctx.lineTo(stars[j].x, stars[j].y)
+          ctx.stroke()
+        }
+      }
+    }
+
+    for (const st of stars) {
+      const halo = ctx.createRadialGradient(st.x, st.y, 0.5, st.x, st.y, st.r * 3.1)
+      halo.addColorStop(0, '#ffffff')
+      halo.addColorStop(0.38, st.color)
+      halo.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = halo
+      ctx.beginPath()
+      ctx.arc(st.x, st.y, st.r * 3.1, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    const tex = new T.CanvasTexture(canvas)
+    tex.colorSpace = T.SRGBColorSpace
+    return tex
+  }
+
+  function createPlanetaryRingTexture(T) {
+    const size = 512
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    const c = size / 2
+    const grad = ctx.createRadialGradient(c, c, size * 0.34, c, c, size * 0.5)
+    grad.addColorStop(0.0, 'rgba(16, 185, 129, 0)')
+    grad.addColorStop(0.14, 'rgba(52, 211, 153, 0.72)')
+    grad.addColorStop(0.32, 'rgba(125, 211, 252, 0.32)')
+    grad.addColorStop(0.52, 'rgba(56, 189, 248, 0.78)')
+    grad.addColorStop(0.68, 'rgba(167, 139, 250, 0.28)')
+    grad.addColorStop(0.84, 'rgba(110, 231, 183, 0.62)')
+    grad.addColorStop(1.0, 'rgba(16, 185, 129, 0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+
+    const tex = new T.CanvasTexture(canvas)
+    tex.colorSpace = T.SRGBColorSpace
+    return tex
+  }
+
   function createMaterials(T) {
     const winCool = createWindowTexture(T, '#89dcff', false)
     const winWarm = createWindowTexture(T, '#ffdfb0', true)
@@ -248,8 +382,10 @@
     obj.traverse(child => {
       if (child.isMesh) {
         child.userData.landmarkId = landmarkId
-        child.castShadow = true
-        child.receiveShadow = true
+        if (!child.userData.noShadow) {
+          child.castShadow = true
+          child.receiveShadow = true
+        }
       }
     })
   }
@@ -513,62 +649,227 @@
       })
       group.rotation.y = -0.45
     } else if (id === 'learning') {
-      beaconRadius = 4.5
-      // Sweeping crescent learning commons over reflecting pool (星环学习坊)
-      const pool = new T.Mesh(new T.CylinderGeometry(3.8, 3.9, 0.16, 40), mats.glassBlue)
+      beaconRadius = 4.6
+      // Sweeping crescent learning commons cradling a prominent knowledge-domain planet (星环学习坊)
+      const pool = new T.Mesh(new T.CylinderGeometry(3.85, 3.95, 0.16, 44), mats.glassBlue)
       pool.position.y = 0.08
       group.add(pool)
-      const rim = new T.Mesh(new T.TorusGeometry(3.85, 0.14, 10, 48), mats.plaza)
+      const rim = new T.Mesh(new T.TorusGeometry(3.9, 0.14, 10, 52), mats.plaza)
       rim.rotation.x = Math.PI / 2
       rim.position.y = 0.16
       group.add(rim)
 
-      // Curved crescent building wings built from radial architectural bays
+      // Curved crescent building wings framing the planet from behind
       const segs = 9
       for (let i = 0; i < segs; i++) {
-        const a = -1.35 + (i / (segs - 1)) * 2.7
-        const r = 3.05
+        const a = -1.28 + (i / (segs - 1)) * 2.56
+        const r = 3.18
         const bay = new T.Group()
         bay.position.set(Math.cos(a) * r, 0.16, Math.sin(a) * r)
         bay.rotation.y = -a
 
-        const core = new T.Mesh(new T.BoxGeometry(1.15, 2.35, 1.15), mats.windowCool)
-        core.position.y = 1.18
+        const core = new T.Mesh(new T.BoxGeometry(1.08, 2.15, 1.08), mats.windowCool)
+        core.position.y = 1.08
         bay.add(core)
 
-        for (const fy of [0.1, 1.18, 2.38]) {
-          const deck = new T.Mesh(new T.BoxGeometry(1.32, 0.12, 1.32), mats.white)
+        for (const fy of [0.1, 1.08, 2.18]) {
+          const deck = new T.Mesh(new T.BoxGeometry(1.24, 0.11, 1.24), mats.white)
           deck.position.y = fy
           bay.add(deck)
         }
         group.add(bay)
       }
 
-      // Elevated transparent skybridge crossing the pool
-      const bridge = new T.Mesh(new T.BoxGeometry(5.6, 0.58, 0.85), mats.glassClear)
-      bridge.position.set(0.3, 1.65, 0)
-      group.add(bridge)
-      const bridgeTop = new T.Mesh(new T.BoxGeometry(5.7, 0.09, 0.94), mats.white)
-      bridgeTop.position.set(0.3, 1.98, 0)
-      group.add(bridgeTop)
+      // Celestial projection pedestal at the open heart of the reflecting pool
+      const planetCenterX = -0.35
+      const pedestalBase = new T.Mesh(new T.CylinderGeometry(1.38, 1.56, 0.24, 36), mats.white)
+      pedestalBase.position.set(planetCenterX, 0.26, 0)
+      group.add(pedestalBase)
+      const pedestalDeck = new T.Mesh(new T.CylinderGeometry(1.06, 1.18, 0.16, 36), mats.darkSlate)
+      pedestalDeck.position.set(planetCenterX, 0.44, 0)
+      group.add(pedestalDeck)
+      const emitterRing = new T.Mesh(new T.TorusGeometry(0.92, 0.065, 10, 44), accentGlowMat)
+      emitterRing.rotation.x = Math.PI / 2
+      emitterRing.position.set(planetCenterX, 0.54, 0)
+      group.add(emitterRing)
 
-      // Rotating 3D knowledge-orbit sculpture hovering above pool
-      const atom = new T.Group()
-      atom.position.set(0.2, 3.65, 0)
-      const orb = new T.Mesh(new T.SphereGeometry(0.38, 16, 16), accentGlowMat)
-      atom.add(orb)
-      for (let k = 0; k < 2; k++) {
-        const rMesh = new T.Mesh(
-          new T.TorusGeometry(1.05, 0.045, 8, 40),
-          new T.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.8 })
-        )
-        rMesh.rotation.set(k === 0 ? 1.0 : -1.0, k * 0.8, 0)
-        atom.add(rMesh)
+      // Sleek walkway linking the crescent commons to the central planet pedestal
+      const walkway = new T.Mesh(new T.BoxGeometry(2.4, 0.14, 0.72), mats.white)
+      walkway.position.set(1.45, 0.28, 0)
+      group.add(walkway)
+
+      // Subtle holographic projection beam rising from pedestal to planet
+      const beam = new T.Mesh(
+        new T.CylinderGeometry(1.25, 0.78, 2.4, 28, 1, true),
+        new T.MeshBasicMaterial({
+          color: 0x34d399,
+          transparent: true,
+          opacity: 0.14,
+          side: T.DoubleSide,
+          blending: T.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+      beam.position.set(planetCenterX, 1.75, 0)
+      beam.userData.noShadow = true
+      group.add(beam)
+
+      // Hero 3D Knowledge-Domain Planet sculpture (知识领域星球)
+      const planetGroup = new T.Group()
+      planetGroup.position.set(planetCenterX, 3.65, 0)
+
+      const planetTex = createKnowledgePlanetTexture(T)
+      const planetMat = new T.MeshStandardMaterial({
+        map: planetTex,
+        emissive: new T.Color(0xffffff),
+        emissiveMap: planetTex,
+        emissiveIntensity: 0.92,
+        roughness: 0.26,
+        metalness: 0.14,
+      })
+
+      // Tilted axial assembly for the planet globe + star-chart lattice
+      const planetAxis = new T.Group()
+      planetAxis.rotation.z = 0.24
+      planetAxis.rotation.x = 0.14
+
+      const planetCore = new T.Mesh(new T.SphereGeometry(1.42, 36, 28), planetMat)
+      planetAxis.add(planetCore)
+
+      // Luminous atmosphere halo shell
+      const atmosphere = new T.Mesh(
+        new T.SphereGeometry(1.56, 32, 24),
+        new T.MeshBasicMaterial({
+          color: 0x38e8c6,
+          transparent: true,
+          opacity: 0.2,
+          blending: T.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+      atmosphere.userData.noShadow = true
+      planetAxis.add(atmosphere)
+
+      // Geodesic constellation wireframe echoing the knowledge-domain star chart
+      const starGeo = new T.IcosahedronGeometry(1.6, 1)
+      const starLattice = new T.LineSegments(
+        new T.EdgesGeometry(starGeo, 1),
+        new T.LineBasicMaterial({ color: 0x99f6e4, transparent: true, opacity: 0.52 })
+      )
+      planetAxis.add(starLattice)
+      planetGroup.add(planetAxis)
+
+      // Primary tilted planetary ring disc + crisp glowing orbital tracks (星环)
+      const ringSystem = new T.Group()
+      ringSystem.rotation.set(0.38, 0.18, -0.26)
+
+      const ringDisc = new T.Mesh(
+        new T.RingGeometry(1.9, 2.78, 72),
+        new T.MeshBasicMaterial({
+          map: createPlanetaryRingTexture(T),
+          transparent: true,
+          opacity: 0.88,
+          side: T.DoubleSide,
+          blending: T.AdditiveBlending,
+          depthWrite: false,
+        })
+      )
+      ringDisc.rotation.x = Math.PI / 2
+      ringDisc.userData.noShadow = true
+      ringSystem.add(ringDisc)
+
+      const innerTrack = new T.Mesh(
+        new T.TorusGeometry(2.04, 0.045, 10, 64),
+        new T.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.88 })
+      )
+      innerTrack.rotation.x = Math.PI / 2
+      innerTrack.userData.noShadow = true
+      ringSystem.add(innerTrack)
+
+      const outerTrack = new T.Mesh(
+        new T.TorusGeometry(2.64, 0.038, 10, 64),
+        new T.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.82 })
+      )
+      outerTrack.rotation.x = Math.PI / 2
+      outerTrack.userData.noShadow = true
+      ringSystem.add(outerTrack)
+
+      // Orbiting multi-color knowledge-domain satellites along the planetary ring
+      const ringSatellites = []
+      const satSpecs = [
+        { radius: 2.28, size: 0.21, color: 0x34d399, speed: 0.62, phase: 0.2, ringed: true },
+        { radius: 2.52, size: 0.17, color: 0x38bdf8, speed: 0.48, phase: 1.9, ringed: false },
+        { radius: 2.12, size: 0.15, color: 0xfbbf24, speed: 0.78, phase: 3.4, ringed: false },
+        { radius: 2.68, size: 0.18, color: 0xa78bfa, speed: 0.42, phase: 4.9, ringed: false },
+      ]
+      for (const spec of satSpecs) {
+        const satGroup = new T.Group()
+        const satMat = new T.MeshStandardMaterial({
+          color: spec.color,
+          emissive: new T.Color(spec.color),
+          emissiveIntensity: 0.95,
+          roughness: 0.2,
+          metalness: 0.1,
+        })
+        const satMesh = new T.Mesh(new T.SphereGeometry(spec.size, 14, 12), satMat)
+        satGroup.add(satMesh)
+        if (spec.ringed) {
+          const miniRing = new T.Mesh(
+            new T.TorusGeometry(spec.size * 1.75, 0.024, 8, 28),
+            new T.MeshBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0.85 })
+          )
+          miniRing.rotation.set(Math.PI / 2 - 0.35, 0.2, 0)
+          miniRing.userData.noShadow = true
+          satGroup.add(miniRing)
+        }
+        ringSystem.add(satGroup)
+        ringSatellites.push({ group: satGroup, ...spec })
       }
-      group.add(atom)
+      planetGroup.add(ringSystem)
+
+      // Secondary inclined cross-orbit with twin knowledge-point nodes
+      const crossOrbit = new T.Group()
+      crossOrbit.rotation.set(-0.62, 0.4, 0.52)
+      const crossTrack = new T.Mesh(
+        new T.TorusGeometry(2.2, 0.036, 10, 60),
+        new T.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.72 })
+      )
+      crossTrack.rotation.x = Math.PI / 2
+      crossTrack.userData.noShadow = true
+      crossOrbit.add(crossTrack)
+
+      const crossNodes = [
+        { color: 0xf472b6, size: 0.14, phase: 0.6 },
+        { color: 0x67e8f9, size: 0.15, phase: 3.74 },
+      ].map(item => {
+        const mesh = new T.Mesh(
+          new T.SphereGeometry(item.size, 12, 10),
+          new T.MeshStandardMaterial({
+            color: item.color,
+            emissive: new T.Color(item.color),
+            emissiveIntensity: 0.95,
+            roughness: 0.2,
+          })
+        )
+        crossOrbit.add(mesh)
+        return { mesh, phase: item.phase }
+      })
+      planetGroup.add(crossOrbit)
+
+      group.add(planetGroup)
       animators.push(t => {
-        atom.rotation.y = t * 0.75
-        atom.position.y = 3.65 + Math.sin(t * 2.0) * 0.15
+        planetCore.rotation.y = t * 0.42
+        starLattice.rotation.y = -t * 0.2
+        planetGroup.position.y = 3.65 + Math.sin(t * 1.65) * 0.14
+        ringSystem.rotation.y = 0.18 + Math.sin(t * 0.45) * 0.08
+        for (const sat of ringSatellites) {
+          const ang = t * sat.speed + sat.phase
+          sat.group.position.set(Math.cos(ang) * sat.radius, 0, Math.sin(ang) * sat.radius)
+        }
+        for (const node of crossNodes) {
+          const ang = -t * 0.66 + node.phase
+          node.mesh.position.set(Math.cos(ang) * 2.2, 0, Math.sin(ang) * 2.2)
+        }
       })
       group.rotation.y = Math.PI
     } else if (id === 'industry') {
@@ -1081,8 +1382,10 @@
       this.showLinks = true
       this.selectedId = null
       this.hoveredId = null
+      this.paused = false
       this.destroyed = false
       this._firstFrameRendered = false
+      this._flight = null
 
       // Spherical orbit camera state (current + smoothly damped target)
       this.cam = { theta: 0.38, phi: 0.84, radius: 60, tx: 0, ty: 1.8, tz: -2.2 }
@@ -1099,15 +1402,29 @@
     }
 
     start() {
-      if (this.destroyed || this._raf) return
+      if (this.destroyed || this.paused || this._raf) return
       this.lastTime = performance.now()
       this.loop()
+    }
+
+    setPaused(paused) {
+      const next = Boolean(paused)
+      if (this.paused === next) return
+      this.paused = next
+      if (next) {
+        if (this._raf) {
+          cancelAnimationFrame(this._raf)
+          this._raf = null
+        }
+      } else {
+        this.start()
+      }
     }
 
     initScene() {
       const T = this.T
       this.scene = new T.Scene()
-      this.camera = new T.PerspectiveCamera(40, 16 / 9, 0.5, 220)
+      this.camera = new T.PerspectiveCamera(40, 16 / 9, 0.5, 360)
 
       this.renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
       this.renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2))
@@ -1146,18 +1463,35 @@
       this.hubLight.position.set(0, 4.5, 0)
       this.scene.add(this.hubLight)
 
-      // Twilight starfield (visible in dark theme)
+      // Distant twilight celestial starfield (visible in dark theme; follows camera so stars never pass near lens)
       const starPts = []
-      for (let i = 0; i < 280; i++) {
-        const a = Math.random() * Math.PI * 2
-        const r = 46 + Math.random() * 55
-        const y = 8 + Math.random() * 44
-        starPts.push(Math.cos(a) * r, y, Math.sin(a) * r)
+      for (let i = 0; i < 320; i++) {
+        const u = Math.random() * 2 - 1
+        const theta = Math.random() * Math.PI * 2
+        const sinTheta = Math.sqrt(Math.max(0, 1 - u * u))
+        const r = 165 + Math.random() * 55
+        starPts.push(
+          r * sinTheta * Math.cos(theta),
+          r * u,
+          r * sinTheta * Math.sin(theta)
+        )
       }
       const starGeo = new T.BufferGeometry()
       starGeo.setAttribute('position', new T.Float32BufferAttribute(starPts, 3))
-      this.starMat = new T.PointsMaterial({ color: 0xbfdbfe, size: 0.45, transparent: true, opacity: 0.55 })
+      this.starTex = createStarTexture(T)
+      this.starMat = new T.PointsMaterial({
+        color: 0xcbe3ff,
+        map: this.starTex,
+        size: 1.55,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        fog: false,
+        blending: T.AdditiveBlending,
+      })
       this.stars = new T.Points(starGeo, this.starMat)
+      this.stars.frustumCulled = false
       this.scene.add(this.stars)
 
       // Materials & world terrain
@@ -1228,6 +1562,7 @@
       dom.addEventListener('pointerdown', e => {
         if (e.button !== 0 && e.button !== 2) return
         this.autoOrbit = false
+        this._flight = null
         this._drag = {
           mode: e.button === 2 || e.shiftKey ? 'pan' : 'orbit',
           startX: e.clientX,
@@ -1293,6 +1628,7 @@
 
       dom.addEventListener('wheel', e => {
         e.preventDefault()
+        this._flight = null
         const factor = e.deltaY > 0 ? 1.09 : 0.91
         this.setRadius(this.goal.radius * factor)
       }, { passive: false })
@@ -1342,6 +1678,7 @@
 
     setPreset(preset) {
       this.autoOrbit = false
+      this._flight = null
       if (preset === 'low') {
         this.goal.theta = 0.28
         this.goal.phi = 1.14
@@ -1380,9 +1717,10 @@
       const entry = this.models.get(id)
       if (!entry) return
       this.autoOrbit = false
+      this._flight = null
       const { x, z, focusRadius, focusAngle } = entry.coord
       // Offset focus slightly rightward in camera view so the right inspector card doesn't cover the building
-      const theta = focusAngle
+      const theta = this._nearestAngle(this.cam.theta, focusAngle)
       const offsetX = Math.cos(theta) * 2.2
       const offsetZ = -Math.sin(theta) * 2.2
       this.goal.theta = theta
@@ -1394,15 +1732,205 @@
       this.onZoomChange(this.getZoomPercent())
     }
 
-    diveIntoLandmark(id) {
+    _nearestAngle(from, to) {
+      const twoPi = Math.PI * 2
+      let diff = ((to - from + Math.PI) % twoPi + twoPi) % twoPi - Math.PI
+      return from + diff
+    }
+
+    getProjectedBuildingOrigin(id) {
+      const entry = this.models.get(id)
+      if (!entry || !this.width || !this.height) return null
+      const v = new this.T.Vector3(entry.coord.x, Math.min(entry.coord.labelY * 0.52, 2.6), entry.coord.z)
+      v.project(this.camera)
+      if (v.z < -1 || v.z > 1) return null
+      const rawX = (v.x * 0.5 + 0.5) * this.width
+      const rawY = (-v.y * 0.5 + 0.5) * this.height
+      return {
+        x: Math.max(this.width * 0.14, Math.min(this.width * 0.86, rawX)),
+        y: Math.max(this.height * 0.16, Math.min(this.height * 0.84, rawY)),
+      }
+    }
+
+    transitionTo2DView(durationMs = 440) {
+      this.setPaused(false)
+      this.autoOrbit = false
+      // Align 3D camera to match the exact framing, heading (north-up), and aerial angle of the 2D campus map
+      const to = {
+        theta: this._nearestAngle(this.cam.theta, 0),
+        phi: 0.82,
+        radius: 49.5,
+        tx: 0,
+        ty: 1.2,
+        tz: -0.8,
+      }
+      this._flight = {
+        startAt: performance.now(),
+        duration: Math.max(220, durationMs),
+        from: { ...this.cam },
+        to,
+        arcRadiusLift: 0,
+        arcPhiLift: 0,
+        ease: 'apple',
+      }
+      Object.assign(this.goal, to)
+    }
+
+    transitionFrom2DView(preset = 'aerial', focusLandmarkId = null, durationMs = 560, delayMs = 160) {
+      this.setPaused(false)
+      this.autoOrbit = false
+      // Start aligned with the 2D campus map so cross-dissolve has zero perspective jump
+      const start = {
+        theta: 0,
+        phi: 0.82,
+        radius: 49.5,
+        tx: 0,
+        ty: 1.2,
+        tz: -0.8,
+      }
+      Object.assign(this.cam, start)
+
+      let to
+      const entry = focusLandmarkId ? this.models.get(focusLandmarkId) : null
+      if (entry) {
+        const { x, z, focusRadius, focusAngle } = entry.coord
+        const theta = this._nearestAngle(start.theta, focusAngle)
+        const offsetX = Math.cos(theta) * 2.2
+        const offsetZ = -Math.sin(theta) * 2.2
+        to = {
+          theta,
+          phi: 1.02,
+          radius: focusRadius,
+          tx: x + offsetX,
+          ty: 1.4,
+          tz: z + offsetZ,
+        }
+      } else {
+        const baseGoal = preset === 'low'
+          ? { theta: 0.28, phi: 1.14, radius: 42, tx: 0, ty: 2.2, tz: -1.6 }
+          : { theta: 0.28, phi: 0.80, radius: 52, tx: 0, ty: 1.8, tz: -2.2 }
+        to = {
+          ...baseGoal,
+          theta: this._nearestAngle(start.theta, baseGoal.theta),
+        }
+      }
+
+      this._flight = {
+        startAt: performance.now() + Math.max(0, delayMs),
+        duration: Math.max(240, durationMs),
+        from: { ...start },
+        to,
+        arcRadiusLift: 0,
+        arcPhiLift: 0,
+        ease: 'emerge',
+      }
+      Object.assign(this.goal, to)
+
+      // Render aligned starting frame immediately so cross-dissolve begins seamlessly
+      const sinPhi = Math.sin(this.cam.phi)
+      this.camera.position.set(
+        this.cam.tx + this.cam.radius * sinPhi * Math.sin(this.cam.theta),
+        this.cam.ty + this.cam.radius * Math.cos(this.cam.phi),
+        this.cam.tz + this.cam.radius * sinPhi * Math.cos(this.cam.theta)
+      )
+      this.camera.lookAt(this.cam.tx, this.cam.ty, this.cam.tz)
+      this.renderer.render(this.scene, this.camera)
+      this.onZoomChange(this.getZoomPercent())
+    }
+
+    diveIntoLandmark(id, durationMs = 540) {
       const entry = this.models.get(id)
       if (!entry) return
+      this.setPaused(false)
       this.autoOrbit = false
-      this.goal.tx = entry.coord.x
-      this.goal.ty = 2.0
-      this.goal.tz = entry.coord.z
-      this.goal.phi = 1.14
-      this.goal.radius = 9.5
+      const targetTheta = this._nearestAngle(this.cam.theta, entry.coord.focusAngle)
+      const to = {
+        theta: targetTheta,
+        phi: 1.15,
+        radius: 7.6,
+        tx: entry.coord.x,
+        ty: 2.0,
+        tz: entry.coord.z,
+      }
+      this._flight = {
+        startAt: performance.now(),
+        duration: Math.max(180, durationMs),
+        from: { ...this.cam },
+        to,
+        arcRadiusLift: 0,
+        arcPhiLift: 0,
+        ease: 'dive',
+      }
+      Object.assign(this.goal, to)
+    }
+
+    emergeFromLandmark(id, preset = 'aerial', durationMs = 580) {
+      this.setPaused(false)
+      this.autoOrbit = false
+      const entry = id ? this.models.get(id) : null
+      if (entry && Math.hypot(this.cam.tx - entry.coord.x, this.cam.tz - entry.coord.z) > 6) {
+        this.cam.tx = entry.coord.x
+        this.cam.ty = 2.0
+        this.cam.tz = entry.coord.z
+        this.cam.radius = 8.4
+        this.cam.phi = 1.14
+        this.cam.theta = entry.coord.focusAngle
+      }
+      const baseGoal = preset === 'low'
+        ? { theta: 0.28, phi: 1.14, radius: 42, tx: 0, ty: 2.2, tz: -1.6 }
+        : { theta: 0.28, phi: 0.80, radius: 52, tx: 0, ty: 1.8, tz: -2.2 }
+      const to = {
+        ...baseGoal,
+        theta: this._nearestAngle(this.cam.theta, baseGoal.theta),
+      }
+      this._flight = {
+        startAt: performance.now(),
+        duration: Math.max(220, durationMs),
+        from: { ...this.cam },
+        to,
+        arcRadiusLift: 0,
+        arcPhiLift: 0,
+        ease: 'emerge',
+      }
+      Object.assign(this.goal, to)
+      this.onZoomChange(this.getZoomPercent())
+    }
+
+    flyBetweenLandmarks(fromId, toId, durationMs = 680) {
+      const toEntry = this.models.get(toId)
+      if (!toEntry) return
+      const fromEntry = fromId ? this.models.get(fromId) : null
+      this.setPaused(false)
+      this.autoOrbit = false
+      if (fromEntry) {
+        this.cam.tx = fromEntry.coord.x
+        this.cam.ty = 2.0
+        this.cam.tz = fromEntry.coord.z
+        this.cam.radius = 10.5
+        this.cam.phi = 1.10
+        this.cam.theta = fromEntry.coord.focusAngle
+      }
+      const to = {
+        theta: this._nearestAngle(this.cam.theta, toEntry.coord.focusAngle),
+        phi: 1.15,
+        radius: 7.6,
+        tx: toEntry.coord.x,
+        ty: 2.0,
+        tz: toEntry.coord.z,
+      }
+      const dist = fromEntry
+        ? Math.hypot(toEntry.coord.x - fromEntry.coord.x, toEntry.coord.z - fromEntry.coord.z)
+        : 20
+      this._flight = {
+        startAt: performance.now(),
+        duration: Math.max(300, durationMs),
+        from: { ...this.cam },
+        to,
+        arcRadiusLift: Math.min(24, 13 + dist * 0.34),
+        arcPhiLift: -0.26,
+        ease: 'arc',
+      }
+      Object.assign(this.goal, to)
     }
 
     projectAllLabels() {
@@ -1424,24 +1952,57 @@
     }
 
     loop() {
-      if (this.destroyed) return
+      if (this.destroyed || this.paused) {
+        this._raf = null
+        return
+      }
       this._raf = requestAnimationFrame(() => this.loop())
       const now = performance.now()
       const dt = Math.min(0.05, (now - this.lastTime) / 1000)
       this.lastTime = now
       const t = now * 0.001
 
-      if (this.autoOrbit && !this._drag) {
-        this.goal.theta += dt * 0.16
-      }
+      if (this._flight) {
+        const rawU = Math.min(1, Math.max(0, (now - this._flight.startAt) / this._flight.duration))
+        let e = rawU
+        if (this._flight.ease === 'dive') {
+          // Gentle acceleration then crisp optical arrival into the building
+          e = rawU < 0.5 ? 4 * rawU * rawU * rawU : 1 - Math.pow(-2 * rawU + 2, 3) / 2
+        } else if (this._flight.ease === 'emerge') {
+          // Immediate pullback / pitch-up tilt, settling smoothly with Apple-style damping
+          e = 1 - Math.pow(1 - rawU, 3)
+        } else if (this._flight.ease === 'apple') {
+          // Smooth pitch-flatten curve for 3D -> 2D transition
+          e = 1 - Math.pow(1 - rawU, 3.2)
+        } else {
+          // Smooth S-curve across campus island
+          e = rawU < 0.5 ? 4 * rawU * rawU * rawU : 1 - Math.pow(-2 * rawU + 2, 3) / 2
+        }
+        const arc = Math.sin(Math.PI * e)
+        const { from, to, arcRadiusLift, arcPhiLift, minPhi = 0.38 } = this._flight
+        this.cam.theta = from.theta + (to.theta - from.theta) * e
+        this.cam.phi = Math.max(minPhi, Math.min(1.24, from.phi + (to.phi - from.phi) * e + arcPhiLift * arc))
+        this.cam.radius = from.radius + (to.radius - from.radius) * e + arcRadiusLift * arc
+        this.cam.tx = from.tx + (to.tx - from.tx) * e
+        this.cam.ty = from.ty + (to.ty - from.ty) * e + (arcRadiusLift > 0 ? arc * 1.4 : 0)
+        this.cam.tz = from.tz + (to.tz - from.tz) * e
+        if (rawU >= 1) {
+          this._flight = null
+        }
+      } else {
+        if (this.autoOrbit && !this._drag) {
+          this.goal.theta += dt * 0.16
+        }
 
+        const damp = 1 - Math.exp(-7.5 * dt)
+        this.cam.theta += (this.goal.theta - this.cam.theta) * damp
+        this.cam.phi += (this.goal.phi - this.cam.phi) * damp
+        this.cam.radius += (this.goal.radius - this.cam.radius) * damp
+        this.cam.tx += (this.goal.tx - this.cam.tx) * damp
+        this.cam.ty += (this.goal.ty - this.cam.ty) * damp
+        this.cam.tz += (this.goal.tz - this.cam.tz) * damp
+      }
       const damp = 1 - Math.exp(-7.5 * dt)
-      this.cam.theta += (this.goal.theta - this.cam.theta) * damp
-      this.cam.phi += (this.goal.phi - this.cam.phi) * damp
-      this.cam.radius += (this.goal.radius - this.cam.radius) * damp
-      this.cam.tx += (this.goal.tx - this.cam.tx) * damp
-      this.cam.ty += (this.goal.ty - this.cam.ty) * damp
-      this.cam.tz += (this.goal.tz - this.cam.tz) * damp
 
       const sinPhi = Math.sin(this.cam.phi)
       this.camera.position.set(
@@ -1450,6 +2011,9 @@
         this.cam.tz + this.cam.radius * sinPhi * Math.cos(this.cam.theta)
       )
       this.camera.lookAt(this.cam.tx, this.cam.ty, this.cam.tz)
+      if (this.stars) {
+        this.stars.position.copy(this.camera.position)
+      }
 
       this.island.animate(t)
       this.arcs.animate(t)
@@ -1474,6 +2038,9 @@
       this.destroyed = true
       if (this._raf) cancelAnimationFrame(this._raf)
       if (this._ro) this._ro.disconnect()
+      this.starTex?.dispose()
+      this.starMat?.dispose()
+      this.stars?.geometry?.dispose()
       this.renderer?.dispose()
       this.renderer?.domElement?.remove()
     }

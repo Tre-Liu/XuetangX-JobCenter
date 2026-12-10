@@ -13,7 +13,7 @@
     const raw=value && typeof value==='object' && !Array.isArray(value) ? value : {}
     const s=copy(defaults)
     for(const key of ['title','titleEn','description','descriptionEn','logo','crest','guideName','welcome']) if(typeof raw[key]==='string') s[key]=raw[key]
-    s.theme=raw.theme==='light'?'light':'dark';s.layout=['launch','explore','future','future2'].includes(raw.layout)?raw.layout:'launch';s.dataSource=raw.dataSource==='training'?'training':'construction'
+    s.theme=raw.theme==='light'?'light':'dark';s.layout=['launch','explore','future','future2','future3'].includes(raw.layout)?raw.layout:'launch';s.dataSource=raw.dataSource==='training'?'training':'construction'
     if (Array.isArray(raw.nav)) {
       s.nav = raw.nav
         .filter(n => n && typeof n.id === 'string' && n.id !== '课程群图谱' && typeof n.label === 'string' && n.label.trim())
@@ -37,7 +37,7 @@
     const edit = urlParams.get('edit') === '1'
     const initialState = read()
     const urlLayout = urlParams.get('layout')
-    if (['launch', 'explore', 'future', 'future2'].includes(urlLayout)) initialState.layout = urlLayout
+    if (['launch', 'explore', 'future', 'future2', 'future3'].includes(urlLayout)) initialState.layout = urlLayout
     const controller = {shell,edit,state:initialState,apply,open}
     shell.resultsEditor = controller
     let viewTheme
@@ -168,8 +168,8 @@
       applyTheme(); shell.dataset.layout=s.layout
       const base=home?.getAttribute('asset-base') || (root.location.protocol==='file:'?'./public/results-assets/':'./results-assets/')
       const existingFuture = shell.querySelector('future-learning-center')
-      const isFutureLayout = s.layout === 'future' || s.layout === 'future2'
-      const desiredVariant = s.layout === 'future2' ? 'spatial' : 'classic'
+      const isFutureLayout = s.layout === 'future' || s.layout === 'future2' || s.layout === 'future3'
+      const desiredVariant = s.layout === 'future2' ? 'spatial' : s.layout === 'future3' ? 'lumina' : 'classic'
       if (isFutureLayout) {
         if (existingFuture && (existingFuture.getAttribute('variant') || 'classic') !== desiredVariant) {
           existingFuture.remove()
@@ -237,7 +237,7 @@
       const body=overlay.querySelector('.results-settings-body')
       const field=(name,label,multiline=false,required=false)=>`<label class="results-settings-field"><span>${required?'<em>*</em> ':''}${label}</span>${multiline?`<textarea name="${name}" ${required?'required':''}>${esc(draft[name])}</textarea>`:`<input name="${name}" value="${esc(draft[name])}" ${required?'required':''} maxlength="100">`}</label>`
       if(kind==='style') {
-        body.innerHTML=`<div class="results-layout-options">${[['launch','启航版','展示专业基本信息、智能助手、核心数据，可轻松、快速上手'],['explore','探索版','展示专业基本信息、专业特色结构等自定义内容，全面体现专业特色'],['future','未来学习中心','一体化智慧学习大门户，集成专业全景、问题中心、资源中心、学习中心、素养中心与产教中心'],['future2','未来学习中心2','3D 智慧校园空间门户，支持 360° 环绕鸟瞰、地标飞镜交互与八大中心全景串联']].map(([v,t,d])=>`<label><input type="radio" name="layout" value="${v}" ${draft.layout===v?'checked':''}><strong>${t}</strong><p>${d}</p></label>`).join('')}</div><label class="results-settings-field"><span>主题</span><select name="theme"><option value="dark" ${draft.theme==='dark'?'selected':''}>深色</option><option value="light" ${draft.theme==='light'?'selected':''}>浅色</option></select></label>${['logo','crest'].map((key,i)=>`<label class="results-settings-field"><span>${i?'学校logo（校徽）':'<em>*</em> 学校logo'}</span><span class="results-image-upload"><img alt="${i?'校徽':'学校标识'}预览" src="${esc(draft[key]||((home?.getAttribute('asset-base')||'./results-assets/')+(i?'school-crest.jpg':'school-logo.png')))}"><span>⟳ 上传图片</span><input type="file" accept="image/png,image/jpeg,image/webp" data-image="${key}" aria-label="上传${i?'校徽':'学校logo'}"></span></label>`).join('')}${field('title','页面标题',false,true)}${field('titleEn','页面标题（英文）')}${field('description','页面描述',true,true)}${field('descriptionEn','页面描述（英文）',true)}`
+        body.innerHTML=`<div class="results-layout-options">${[['launch','启航版','展示专业基本信息、智能助手、核心数据，可轻松、快速上手'],['explore','探索版','展示专业基本信息、专业特色结构等自定义内容，全面体现专业特色'],['future','未来学习中心','一体化智慧学习大门户，集成专业全景、问题中心、资源中心、学习中心、素养中心与产教中心'],['future2','未来学习中心2','3D 智慧校园空间门户，支持 360° 环绕鸟瞰、地标飞镜交互与八大中心全景串联'],['future3','未来学习中心3','光点星图智慧校园门户，支持滚轮漫游导览、3D 建筑飞镜交互与九大中心沉浸式串联']].map(([v,t,d])=>`<label><input type="radio" name="layout" value="${v}" ${draft.layout===v?'checked':''}><strong>${t}</strong><p>${d}</p></label>`).join('')}</div><label class="results-settings-field"><span>主题</span><select name="theme"><option value="dark" ${draft.theme==='dark'?'selected':''}>深色</option><option value="light" ${draft.theme==='light'?'selected':''}>浅色</option></select></label>${['logo','crest'].map((key,i)=>`<label class="results-settings-field"><span>${i?'学校logo（校徽）':'<em>*</em> 学校logo'}</span><span class="results-image-upload"><img alt="${i?'校徽':'学校标识'}预览" src="${esc(draft[key]||((home?.getAttribute('asset-base')||'./results-assets/')+(i?'school-crest.jpg':'school-logo.png')))}"><span>⟳ 上传图片</span><input type="file" accept="image/png,image/jpeg,image/webp" data-image="${key}" aria-label="上传${i?'校徽':'学校logo'}"></span></label>`).join('')}${field('title','页面标题',false,true)}${field('titleEn','页面标题（英文）')}${field('description','页面描述',true,true)}${field('descriptionEn','页面描述（英文）',true)}`
       } else if(kind==='description') body.innerHTML=field('description','页面描述',true,true)+field('descriptionEn','页面描述（英文）',true)
       else if(kind==='guide') body.innerHTML=field('guideName','智能体名称',false,true)+field('welcome','开场白',true,true)+draft.questions.map((q,i)=>`<label class="results-settings-field"><span>推荐问题 ${i+1}</span><input name="question${i}" value="${esc(q)}" required maxlength="100"></label>`).join('')
       else renderList()

@@ -124,10 +124,9 @@ test('job center sidebar matches the Figma secondary navigation position', () =>
     '新岗位新技术',
     '岗培优化建议',
     '毕业分析',
-    '单位排名',
+    '单位分析',
     '升学去向',
     '区域分布',
-    '单位分析',
     '报告生成',
     '产教调研报告'
   ]) {

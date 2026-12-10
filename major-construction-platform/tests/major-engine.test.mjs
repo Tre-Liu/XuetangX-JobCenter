@@ -26,7 +26,7 @@ test('专业引擎为专业全景图谱和知识库返回各自内容模式', ()
   assert.equal(getMajorEngineContentMode('ability-dimension-graph'), 'ability')
   assert.equal(getMajorEngineContentMode('quality-goal-graph'), 'quality')
   assert.equal(getMajorEngineContentMode('professional-problem-graph'), 'problem')
-  assert.equal(getMajorEngineContentMode('course-group-graph'), 'placeholder')
+  assert.equal(getMajorEngineContentMode('course-group-graph'), 'course-group')
 })
 
 test('专业全景图谱地址强制锁定浅色主题', () => {

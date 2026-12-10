@@ -47,8 +47,11 @@
     <script src="./src/results-home/motion.js"></script>
     <script src="./src/results-home/element.js"></script>
     <script src="./src/results-home/future-center-data.js"></script>
+    <script src="./src/results-home/course-job-panorama.js"></script>
+    <script src="./src/results-home/future-center-decision.js"></script>
     <script src="./src/results-home/future-center-spatial-3d.js"></script>
     <script src="./src/results-home/future-center-spatial.js"></script>
+    <script src="./src/results-home/future-center-lumina.js"></script>
     <script src="./src/results-home/future-center.js"></script>
     <script src="./src/results-home/editor.js"></script>
     <script src="./src/results-home/industry-editor.js"></script>
@@ -63,6 +66,7 @@
     <script src="./src/talent-plan/files.js"></script>
     <script src="./src/knowledge-domain/outlines.js"></script>
     <script src="./src/knowledge-domain/curriculum.js"></script>
+    <script src="./src/knowledge-domain/bio-curriculum.js"></script>
     <script src="./src/knowledge-domain/context.js"></script>
     <script src="./src/knowledge-domain/atlas.js"></script>
     <script src="./src/knowledge-domain/loader.js"></script>
@@ -81,6 +85,7 @@
     <script src="./src/professional-problem/fishbone.js"></script>
     <script src="./src/professional-problem/wings.js"></script>
     <script src="./src/professional-problem/element.js"></script>
+    <script src="./src/course-group/element.js"></script>
     <script src="./src/major-panorama/model.js"></script>
     <script src="./src/major-panorama/relations.js"></script>
     <script src="./src/major-panorama/element.js"></script>
@@ -396,6 +401,10 @@
         const staticJobGroupsEnabled = () => {
           try { return IndustryDomainAvailability.hasJobGroups(globalThis.INDUSTRY_MAJOR_CHAIN_DATA, (IndustryCmsBridge.read() || {})) }
           catch { return false }
+        }
+        const staticGraduateAnalysisEnabled = () => {
+          try { return IndustryCmsBridge.read()?.graduateAnalysisEnabled !== false }
+          catch { return true }
         }
         const industryResearchCmsInitializationUrl = () => IndustryCmsBridge.cmsUrl('智能建造工程专业')
         const staticDockHtml = () => `<aside class="dock">
@@ -1567,7 +1576,8 @@
             ${activeStaticResultsTab === '能力维度图谱' ? '<section class="results-ability-dimension" data-results-panel="能力维度图谱"><ability-dimension-graph data-presentation="results"></ability-dimension-graph></section>' : ''}
             ${activeStaticResultsTab === '素质目标图谱' ? '<section class="results-quality-goal" data-results-panel="素质目标图谱"><quality-goal-graph data-presentation="results"></quality-goal-graph></section>' : ''}
             ${activeStaticResultsTab === '专业问题图谱' ? '<section class="results-professional-problem" data-results-panel="专业问题图谱"><professional-problem-graph data-presentation="results"></professional-problem-graph></section>' : ''}
-            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
+            ${activeStaticResultsTab === '共建课程群图谱' ? '<section class="results-course-group" data-results-panel="共建课程群图谱"><course-group-graph data-presentation="results"></course-group-graph></section>' : ''}
+            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
           </main>`
         }
         const resultsMenuHtml = `
@@ -1648,15 +1658,15 @@
                       ${activeJobButtons}
                     </div>
                   </div>
-                  <div class="job-menu-group">
+                  ${staticGraduateAnalysisEnabled() ? `<div class="job-menu-group">
                     <button class="job-research-heading job-graduate-heading ${activeSection === 'graduate' ? 'selected' : ''}" type="button" data-job-section="graduate">
                       <span class="job-research-icon job-employment-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 3 7 3 10 0v-5m4-3v7"/></svg></span>
                       <strong>毕业分析</strong>
                     </button>
                     <div class="job-sub-menu job-research-menu-card job-graduate-overview-menu open">
-                      ${(window.GraduateAnalysisPages || [['units', '单位排名'], ['destinations', '升学去向'], ['region', '区域分布'], ['employers', '单位分析']]).map(([key, label]) => `<button class="job-sub-button job-graduate-overview" type="button" data-graduate-page="${key}">${label}</button>`).join('')}
+                      ${(window.GraduateAnalysisPages || [['employers', '单位分析'], ['destinations', '升学去向'], ['region', '区域分布']]).map(([key, label]) => `<button class="job-sub-button job-graduate-overview" type="button" data-graduate-page="${key}">${label}</button>`).join('')}
                     </div>
-                  </div>
+                  </div>` : ''}
                   <div class="job-menu-group">
                     <button class="job-research-heading job-report-heading ${activeSection === 'report' ? 'selected' : ''}" type="button" data-job-primary="report" data-job-section="report">
                       <span class="job-research-icon job-report-icon" aria-hidden="true"></span>
@@ -1778,7 +1788,7 @@
               </section>`}
             </div>` + shellEnd
         }
-        const engineGraphViews = ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph']
+        const engineGraphViews = ['knowledge-domain-graph', 'ability-dimension-graph', 'quality-goal-graph', 'professional-problem-graph', 'course-group-graph']
         const engineHtml = (section = 'major-graph') => {
           const sections = [
             ['major-graph', '专业全景图谱', false],
@@ -1859,7 +1869,7 @@
               ${staticDockHtml()}
               <section class="workspace">
                 <header class="topbar">
-                  <div class="brand"><span class="ai-mark">AI</span><strong>智能建造工程专业</strong></div>
+                  <div class="brand"><span class="ai-mark">AI</span><strong>${typeof window !== 'undefined' && window.location ? (new URLSearchParams(window.location.search).get('majorName')?.trim() || '生物制造专业') : '生物制造专业'}</strong></div>
                   ${topNavHtml('engine')}
                 </header>
                 <div class="content-area engine-content-area">
@@ -1876,7 +1886,22 @@
               </section>
             </main>`
         }
+        const staticEngineMajorOptions = () => {
+          const explicitMajor = typeof window !== 'undefined' && window.location
+            ? new URLSearchParams(window.location.search).get('majorName')?.trim()
+            : ''
+          return explicitMajor ? {} : { schoolName: '内蒙古大学', majorName: '生物制造专业' }
+        }
+        const staticEngineQualityRequirements = (majorName = '') => {
+          const cleanMajor = String(majorName || '').trim().replace(/专业$/, '')
+          if (cleanMajor === '生物制造') {
+            if (typeof globalThis.QualityGoalBioRequirements === 'function') return globalThis.QualityGoalBioRequirements()
+            if (Array.isArray(globalThis.FutureLearningCenterData?.qualityRequirementItems)) return globalThis.FutureLearningCenterData.qualityRequirementItems
+          }
+          return staticQualityRequirements()
+        }
         const bindDomainContext = (catalogAvailable = true) => {
+          const majorOpts = staticEngineMajorOptions()
           const panorama = app.querySelector('major-panorama')
           if (panorama) {
             panorama.context = {
@@ -1886,22 +1911,26 @@
               segments: staticIndustriesForView(),
               jobs: staticTemplateImported || staticAddedJobs.length ? getStaticBuildJobs() : staticJobs,
               industryLinks: staticIndustryChainRelationsForView(),
-              jobLinks: staticJobIndustryRelationsForView()
+              jobLinks: staticJobIndustryRelationsForView(),
+              ...majorOpts
             }
+            const brandEl = app.querySelector('.topbar .brand strong')
+            if (brandEl) brandEl.textContent = majorOpts.majorName || new URLSearchParams(window.location.search).get('majorName')?.trim() || '生物制造专业'
             return
           }
+          const url = new URL(window.location.href)
           const quality = app.querySelector('.engine-board quality-goal-graph')
           if (quality) {
-            quality.requirements = staticQualityRequirements()
+            quality.context = KnowledgeDomainContext.build(url, { catalogAvailable, ...majorOpts })
+            quality.requirements = staticEngineQualityRequirements(quality.context.major)
             app.querySelector('.topbar .brand strong').textContent = quality.context.major
             return
           }
           const graph = app.querySelector('knowledge-domain-graph, ability-dimension-graph, professional-problem-graph')
           if (!graph) return
-          const url = new URL(window.location.href)
           graph.context = graph.localName !== 'knowledge-domain-graph'
-            ? AbilityDimensionModel.context(url, {catalogAvailable})
-            : KnowledgeDomainContext.build(url, {catalogAvailable, selection: 'knowledge-domain'})
+            ? AbilityDimensionModel.context(url, { catalogAvailable, ...majorOpts })
+            : KnowledgeDomainContext.build(url, { catalogAvailable, selection: 'knowledge-domain', ...majorOpts })
           app.querySelector('.topbar .brand strong').textContent = graph.context.major
         }
         let renderEngine = (section = staticEngineSection) => {
@@ -2018,12 +2047,17 @@
         const renderStandalonePortal = (shouldAnimateGraphMode = false) => {
           app.innerHTML = resultsPortalHtml()
           if (activeStaticResultsTab === '岗位中心') renderResultsGraph(shouldAnimateGraphMode)
+          const majorOpts = staticEngineMajorOptions()
+          const portalUrl = new URL(window.location.href)
           const graph = app.querySelector('.results-knowledge-domain knowledge-domain-graph')
-          if (graph) graph.context = KnowledgeDomainContext.build(new URL(window.location.href), { selection: 'knowledge-domain' })
+          if (graph) graph.context = KnowledgeDomainContext.build(portalUrl, { selection: 'knowledge-domain', ...majorOpts })
           const abilityGraph = app.querySelector('.results-ability-dimension ability-dimension-graph, .results-professional-problem professional-problem-graph')
-          if (abilityGraph) abilityGraph.context = AbilityDimensionModel.context(new URL(window.location.href))
+          if (abilityGraph) abilityGraph.context = AbilityDimensionModel.context(portalUrl, majorOpts)
           const quality = app.querySelector('.results-quality-goal quality-goal-graph')
-          if (quality) quality.requirements = staticQualityRequirements()
+          if (quality) {
+            quality.context = KnowledgeDomainContext.build(portalUrl, majorOpts)
+            quality.requirements = staticEngineQualityRequirements(quality.context.major)
+          }
           document.body.classList.remove('competency-map-body')
         }
         if (window.location.protocol === 'file:' && fileModeView === 'results-portal') {
@@ -2043,7 +2077,7 @@
               return
             }
             if (target.closest('[data-module="job"]')) {
-              renderStandaloneHome()
+              renderIndustry('chain')
               return
             }
             if (target.closest('[data-module="engine"]')) {
@@ -6261,7 +6295,12 @@ ${advice}`
             : 0
           const previousWindowScroll = options.preserveScroll ? window.scrollY : 0
           if (tab !== 'major') staticCurrentProfessionalTab = 'map'
-          syncStaticViewUrl('job-industry', tab === 'major' ? { tab: 'major', professionalTab: staticCurrentProfessionalTab } : { tab })
+          syncStaticViewUrl(
+            'job-industry',
+            tab === 'major'
+              ? { tab: 'major', professionalTab: staticCurrentProfessionalTab, graduatePage: null, reportView: null }
+              : { tab, professionalTab: null, graduatePage: null, reportView: null }
+          )
           app.innerHTML = industryHtml(tab)
           if (tab === 'policy') announceStaticPolicyResults()
           if (options.preserveScroll) {
@@ -6303,9 +6342,14 @@ ${advice}`
           staticIndustryChainViewMode = mode === 'sankey' ? 'sankey' : 'treemap'
           renderIndustry('chain', { preserveScroll: true })
         }
-        const renderGraduateAnalysis = (page = 'units') => {
-          const pages = window.GraduateAnalysisPages || [['units', '单位排名'], ['destinations', '升学去向'], ['region', '区域分布'], ['employers', '单位分析']]
-          const safePage = pages.some(([key]) => key === page) ? page : 'units'
+        const renderGraduateAnalysis = (page = 'employers') => {
+          if (!staticGraduateAnalysisEnabled()) {
+            if (readStaticJobNameState()) renderResearch('portrait')
+            else renderIndustry('chain')
+            return
+          }
+          const pages = window.GraduateAnalysisPages || [['employers', '单位分析'], ['destinations', '升学去向'], ['region', '区域分布']]
+          const safePage = pages.some(([key]) => key === page) ? page : 'employers'
           const existing = app.querySelector('graduate-analysis')
           if (existing) {
             existing.setAttribute('graduate-tab', safePage)
@@ -6326,7 +6370,7 @@ ${advice}`
           document.title = '毕业分析 · 内蒙古大学计算机学院'
         }
         app.addEventListener('graduate-page-change', event => {
-          const nextPage = event.detail?.page || 'units'
+          const nextPage = event.detail?.page || 'employers'
           syncStaticViewUrl('graduate-analysis', { tab: null, professionalTab: null, reportView: null, graduatePage: nextPage })
           app.querySelectorAll('[data-graduate-page]').forEach(button => {
             const active = button.dataset.graduatePage === nextPage
@@ -8234,7 +8278,7 @@ ${advice}`
         }
         let staticInitialViewRendered = false
         if (staticPageView === 'graduate-analysis') {
-          renderGraduateAnalysis(staticUrlParams.get('graduatePage') || 'units')
+          renderGraduateAnalysis(staticUrlParams.get('graduatePage') || 'employers')
           staticInitialViewRendered = true
         } else if (staticPageView === 'employment-analysis') {
           renderEmployment(staticUrlParams.get('employmentPage') || 'overview')
@@ -9055,7 +9099,7 @@ ${advice}`
             return
           }
           if (target.closest('[data-module="job"]')) {
-            renderHome()
+            renderIndustry('chain')
             return
           }
           const jobMenu = target.closest('[data-job-menu]')

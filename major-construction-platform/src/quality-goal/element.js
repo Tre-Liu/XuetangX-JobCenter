@@ -24,6 +24,7 @@
     constructor() {
       super()
       this.rows = []
+      this.explicitContext = null
       this.onClick = this.onClick.bind(this)
       this.onChange = this.onChange.bind(this)
       this.onKey = event => {
@@ -35,12 +36,24 @@
         if (this.readOnly && (event.key === null || event.key === this.storageKey || event.key?.startsWith(this.legacyPrefix))) this.load()
       }
     }
+    get context() {
+      return this._context || this.explicitContext
+    }
+    set context(value) {
+      this.explicitContext = value || null
+      if (this.isConnected) this.load()
+    }
     set requirements(value) {
       this.rows = Array.isArray(value) ? value : []
       if (this.isConnected) this.load()
     }
     get readOnly() { return this.dataset.presentation === 'results' }
     connectedCallback() {
+      if (Object.hasOwn(this,'context')) {
+        const ctx = this.context
+        delete this.context
+        this.explicitContext = ctx || null
+      }
       if (Object.hasOwn(this,'requirements')) {
         const rows = this.requirements
         delete this.requirements
@@ -80,9 +93,9 @@
     }
     load() {
       this.closeDialog()
-      this.context = root.KnowledgeDomainContext.build(new URL(location.href))
-      this.storageKey = 'quality-goal:v2:'+this.context.scope
-      this.legacyPrefix = 'quality-goal:v1:'+this.context.scope+':'
+      this._context = this.explicitContext || root.KnowledgeDomainContext.build(new URL(location.href))
+      this.storageKey = 'quality-goal:v2:'+this._context.scope
+      this.legacyPrefix = 'quality-goal:v1:'+this._context.scope+':'
       this.original = this.sourceGoals()
       this.goals = this.original
       this.basis = null
@@ -109,14 +122,18 @@
       this.render()
     }
     sourceGoals() {
-      const hasInlinePoints = this.rows.some(row => Array.isArray(row?.points) && row.points.length)
-      if (!this.context.ownCatalogue && !hasInlinePoints) return []
+      const isBio = String(this._context?.major || '').trim().replace(/专业$/, '') === '生物制造'
+      const activeRows = (isBio && typeof root.QualityGoalBioRequirements === 'function' && !this.hasAttribute('embed-scroll'))
+        ? root.QualityGoalBioRequirements()
+        : (this.rows.length ? this.rows : (isBio && root.FutureLearningCenterData?.qualityRequirementItems ? root.FutureLearningCenterData.qualityRequirementItems : []))
+      const hasInlinePoints = activeRows.some(row => Array.isArray(row?.points) && row.points.length)
+      if (!this._context?.ownCatalogue && !hasInlinePoints) return []
       const used = new Set()
-      return this.rows.flatMap(row => {
+      return activeRows.flatMap(row => {
         const title = row.text?.match(/^素质要求[：:]\s*(.+)$/)?.[1]
         if (!title) return []
         const quote = Array.isArray(row.children) ? row.children.join('\n') : ''
-        const source = '人才培养方案 · 毕业要求 '+row.code
+        const source = (isBio ? '《生物制造专业人才培养方案》 · 素质目标 ' : '人才培养方案 · 毕业要求 ') + row.code
         let edit
         try { edit = JSON.parse(localStorage.getItem(this.legacyPrefix+row.code) || 'null') } catch {}
         const renamed = typeof edit?.title === 'string' && edit.title.trim()
@@ -124,7 +141,18 @@
         const preferredName = renamed || title
         const name = used.has(preferredName) ? preferredName+'（'+row.code+'）' : preferredName
         used.add(name)
-        const points = Array.isArray(row.points) && row.points.length ? row.points : root.QualityGoalPractices(row.code)
+        let points
+        if (Array.isArray(row.points) && row.points.length) {
+          points = structuredClone(row.points)
+          const defaultPointSource = isBio
+            ? '教学实践建议 · 依据《生物制造专业人才培养方案》毕业要求 ' + row.code + ' 拆解，待教师审核'
+            : '教学实践建议 · 依据毕业要求 ' + row.code + ' 拆解，待教师审核'
+          model.visit(points, point => {
+            if (!point.source) point.source = defaultPointSource
+          })
+        } else {
+          points = root.QualityGoalPractices(row.code)
+        }
         if (hasPractice && edit.practice) points.push({name:'实践表现建议',description:edit.practice,source:'教师修订'})
         return [{name,description:quote,source:renamed?'目标名称经教师修订 · '+source:source,points}]
       })

@@ -143,8 +143,13 @@
       if (!this.stored && !this.notice) {
         this.graph = model.initialTree(this.input)
         if (this.graph.length) {
-          this.source = '岗位画像与课程目录整理 · 教学编制建议，待审核'
-          this.basis = {source:'专业岗位库与智能建造工程课程目录', method:'技能名称取自岗位画像，课程关联、操作要点及评价要求为教学建议。'}
+          const isBio = String(this.input.major || '').replace(/专业$/, '') === '生物制造'
+          this.source = isBio
+            ? '依据《生物制造专业人才培养方案》与岗位能力画像整理 · 教学编制建议，待审核'
+            : '岗位画像与课程目录整理 · 教学编制建议，待审核'
+          this.basis = isBio
+            ? {source:'《生物制造专业人才培养方案》课程体系与生物制造岗位能力画像', method:'核心能力与专项技能对接毕业要求 1.1–4.3 及上中下游核心岗位，课程关联、操作要点及评价标准为教学建议。'}
+            : {source:'专业岗位库与智能建造工程课程目录', method:'技能名称取自岗位画像，课程关联、操作要点及评价要求为教学建议。'}
         }
       }
       this.resetSelection()
@@ -183,8 +188,7 @@
         const cores = this.graph.map((node,i) => '<button type="button" data-ad="relative" data-path="'+i+'">'+safe(node.name)+'</button>').join('')
         return '<div class="ad-detail-bar"><strong>专业能力</strong>'+iconButton('hide-detail','关闭节点详情','close')+'</div>'+
           '<div class="ad-detail-body"><h3>'+safe(this.input.major)+'</h3><p>'+this.graph.length+' 项核心能力 · '+(nodes-this.graph.length)+' 个能力点 · 最深 '+Math.max(0,depth-1)+' 级</p>'+
-          '<div class="ad-family"><strong>核心能力</strong><div>'+cores+'</div></div>'+
-          (this.source?'<p class="ad-evidence">图谱来源<br><span>'+safe(this.source)+'</span></p>':'')+'</div>'
+          '<div class="ad-family"><strong>核心能力</strong><div>'+cores+'</div></div></div>'
       }
       const trail = path.map((_,i) => nodeAt(this.graph,path.slice(0,i+1)).name)
       const node = nodeAt(this.graph,path)
@@ -196,11 +200,8 @@
         '<div class="ad-detail-body"><div class="ad-kind">'+icon('layers')+levels[path.length-1]+'</div><h3>'+safe(trail.at(-1))+'</h3>'+
         (parents.length ? '<p class="ad-ancestry">'+parents.map((name,i) => '<button type="button" data-ad="relative" data-path="'+id(path.slice(0,i+1))+'">'+safe(name)+'</button>').join(' › ')+'</p>' : '')+
         (node.description ? '<p class="ad-description">'+safe(node.description)+'</p>' : '')+
-        (this.view === 'wheel' && node.children.length ? button('drill','放大此分支','','fit') : '')+
-        (!this.readOnly && !this.edit ? button('edit-selected','编辑节点','','edit') : '')+
-        (course ? '<div class="ad-course-detail">所属课程 '+courseButton(course)+(node.course?'':'<small>沿用上级</small>')+'</div>' :
-          related.length ? '<div class="ad-course-detail">涉及课程 '+related.map(courseButton).join('')+'</div>' : '')+
-        (this.source ? '<p class="ad-evidence">图谱来源<br><span>'+safe(this.source)+(this.edited?' · 已编辑':'')+'</span></p>' : '')+'</div>'
+        (course ? '<div class="ad-course-detail">所属课程 '+courseButton(course)+'</div>' :
+          related.length ? '<div class="ad-course-detail">涉及课程 '+related.map(courseButton).join('')+'</div>' : '')+'</div>'
     }
     render(options = {}) {
       cancelAnimationFrame(this.wheelFrame)

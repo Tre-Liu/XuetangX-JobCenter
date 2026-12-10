@@ -86,9 +86,11 @@ test('素养中心首屏独立展示通栏导语与图谱，次屏展示四梁�
   assert.match(html, /<quality-goal-graph[^>]*embed-scroll/)
   assert.match(html, /向下翻阅 · 四梁总览与八柱档案/)
 
-  // Screen 2: Four Beams ribbon + Hairline Principles + Guided Pillar Spotlight
+  // Screen 2: Narrative Briefing + Guided Pillar Spotlight
   assert.match(html, /flc-lit-screen-detail/)
-  assert.match(html, /flc-lit-beam-ribbon/)
+  assert.match(html, /flc-lit-briefing/)
+  assert.doesNotMatch(html, /flc-lit-beam-ribbon|flc-lit-principles/)
+  assert.match(html, /flc-lit-inline-pillar/)
   assert.match(html, /价值引领 · 铸魂立心/)
   assert.match(html, /科学底线 · 守正求真/)
   assert.match(html, /工程责任 · 精工致用/)

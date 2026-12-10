@@ -45,7 +45,7 @@ html:has(.graduate-canvas) #app {
   padding: 0;
   overflow: hidden;
   overscroll-behavior: none;
-  background: linear-gradient(180deg, #f3f7fe 0%, #f8faff 100%);
+  background: #d7e4ff;
 }
 
 graduate-analysis {
@@ -56,11 +56,12 @@ graduate-analysis {
   gap: 12px;
   min-width: 0;
   min-height: 0;
-  padding: 16px clamp(16px, 1.8vw, 28px) 0;
+  padding: 19px 16px 0;
+  zoom: calc(1 / var(--workspace-scale, 1));
   overflow: hidden;
   overscroll-behavior: none;
-  color: #243650;
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #142346;
+  font: 14px/1.5 "PingFang SC", "Helvetica Neue", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 graduate-analysis * {
   box-sizing: border-box;
@@ -73,7 +74,7 @@ graduate-analysis :focus-visible {
   outline-offset: -2px;
 }
 
-/* === Pinned Top Control Toolbar === */
+/* === Pinned Top Control Toolbar (aligned with online .job-center-industry-tabs) === */
 .graduate-toolbar.ea-filterbar {
   flex: 0 0 auto;
   display: flex;
@@ -81,11 +82,11 @@ graduate-analysis :focus-visible {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 16px;
-  padding: 8px 14px;
-  border: 1px solid #e1eaf7;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 2px 10px rgba(31, 64, 128, 0.04);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .grad-toolbar-left {
   display: flex;
@@ -95,63 +96,68 @@ graduate-analysis :focus-visible {
   min-width: 0;
 }
 .grad-toolbar-label {
-  color: #526886;
-  font-size: 12px;
-  font-weight: 600;
+  color: #495d87;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .graduate-year {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #526886;
-  font-size: 12px;
-  font-weight: 600;
+  color: #495d87;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .graduate-year.grad-mobile-year-select {
   display: none;
 }
 .graduate-year select {
-  min-width: 118px;
-  padding: 5px 8px;
-  border: 1px solid #d6e2f3;
-  border-radius: 6px;
-  color: #263b59;
-  background: #f9fbff;
-  font-size: 12px;
-  font-weight: 600;
+  min-width: 124px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  color: #142346;
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
 }
 .grad-cohort-pills {
   display: inline-flex;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid #e3ecfa;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 8px;
-  background: #f2f6fd;
+  background: rgba(255, 255, 255, 0.3);
 }
 .grad-cohort-pills button {
-  padding: 4px 11px;
+  height: 30px;
+  padding: 0 16px;
   border-radius: 6px;
   border: 0;
   background: transparent;
-  color: #536987;
-  font-size: 12px;
-  font-weight: 550;
+  color: #495d87;
+  font-family: "PingFang SC", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 .grad-cohort-pills button:hover {
-  background: #e7efff;
-  color: #1f56bd;
+  background: rgba(255, 255, 255, 0.52);
+  color: #142346;
 }
 .grad-cohort-pills button[aria-pressed="true"] {
-  background: linear-gradient(100deg, #2468eb 0%, #684fe6 100%);
-  color: #ffffff;
-  font-weight: 650;
-  box-shadow: 0 2px 6px rgba(54, 96, 226, 0.24);
+  background: rgba(255, 255, 255, 0.85);
+  color: #3a4865;
+  font-weight: 600;
+  box-shadow: none;
 }
 .grad-toolbar-meta {
   display: inline-flex;
@@ -236,22 +242,22 @@ graduate-analysis :focus-visible {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
   min-height: 0;
 }
 .grad-page-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
-/* === 4-Column Accent KPI Cards === */
+/* === 4-Column / 3-Column Overview KPI Cards (aligned with online .job-center-overview-card) === */
 .grad-kpi-grid {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 .grad-kpi-grid.is-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -261,39 +267,32 @@ graduate-analysis :focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px 15px 10px;
-  border: 1px solid #e1ebf8;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
-  box-shadow: 0 3px 10px rgba(27, 62, 122, 0.035);
+  padding: 14px 24px 12px;
+  border: 0;
+  border-top: 4px solid #3d7bff;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: none;
   overflow: hidden;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: background 0.16s ease, transform 0.16s ease;
 }
-.grad-kpi-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, #3478f6, #60a5fa);
+.grad-kpi-card.tone-cyan {
+  border-top-color: #21b3aa;
 }
-.grad-kpi-card.tone-cyan::before {
-  background: linear-gradient(90deg, #14b8a6, #38bdf8);
+.grad-kpi-card.tone-purple {
+  border-top-color: #7f79ff;
 }
-.grad-kpi-card.tone-purple::before {
-  background: linear-gradient(90deg, #6c5ce7, #a78bfa);
-}
-.grad-kpi-card.tone-orange::before {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+.grad-kpi-card.tone-orange {
+  border-top-color: #f59e0b;
 }
 .grad-kpi-card.is-clickable {
   cursor: pointer;
 }
 .grad-kpi-card.is-clickable:hover {
   transform: translateY(-1px);
-  border-color: #b9d0f7;
-  box-shadow: 0 6px 16px rgba(36, 86, 184, 0.09);
+  background: rgba(255, 255, 255, 0.88);
 }
 .grad-kpi-top {
   display: flex;
@@ -302,16 +301,36 @@ graduate-analysis :focus-visible {
   gap: 8px;
 }
 .grad-kpi-label {
-  color: #5a708f;
-  font-size: 12px;
+  color: #142346;
+  font-family: "PingFang SC", sans-serif;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 24px;
   white-space: nowrap;
 }
 .grad-kpi-top .ea-kpi-icon {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  background: transparent;
+  color: #6b8ef2;
+}
+.grad-kpi-top .ea-kpi-icon.cyan {
+  background: transparent;
+  color: #4eb9b1;
+}
+.grad-kpi-top .ea-kpi-icon.purple {
+  background: transparent;
+  color: #8f89f5;
+}
+.grad-kpi-top .ea-kpi-icon.orange {
+  background: transparent;
+  color: #e5a33e;
+}
+.grad-kpi-top .ea-kpi-icon svg {
+  width: 22px;
+  height: 22px;
 }
 .grad-kpi-mid {
   display: flex;
@@ -321,10 +340,11 @@ graduate-analysis :focus-visible {
   min-width: 0;
 }
 .grad-kpi-val {
-  color: #19345c;
-  font-size: 25px;
-  line-height: 1.15;
-  font-weight: 750;
+  color: #142346;
+  font-family: "LINE Seed JP App_OTF", "PingFang SC", "Helvetica Neue", sans-serif;
+  font-size: 26px;
+  line-height: 40px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -332,31 +352,32 @@ graduate-analysis :focus-visible {
 }
 .grad-kpi-val small {
   margin-left: 4px;
-  color: #6d82a0;
-  font-size: 12px;
-  font-weight: 550;
+  color: #7080a4;
+  font-family: "PingFang SC", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
 }
 .grad-kpi-pill {
   flex-shrink: 0;
-  padding: 2px 7px;
+  padding: 2px 10px;
   border-radius: 999px;
-  background: #eff5ff;
-  color: #295ec2;
-  font-size: 10.5px;
-  font-weight: 600;
+  background: #dce8ff;
+  color: #3d62b3;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .grad-kpi-card.tone-cyan .grad-kpi-pill {
-  background: #e7f8f5;
-  color: #0f766e;
+  background: #dff5f3;
+  color: #14847c;
 }
 .grad-kpi-card.tone-purple .grad-kpi-pill {
-  background: #f2eeff;
-  color: #5b43d6;
+  background: #ebe9ff;
+  color: #5c53d6;
 }
 .grad-kpi-card.tone-orange .grad-kpi-pill {
-  background: #fef5e7;
-  color: #b45309;
+  background: #fef3dc;
+  color: #b4690e;
 }
 .grad-kpi-bar {
   display: flex;
@@ -364,7 +385,7 @@ graduate-analysis :focus-visible {
   gap: 2px;
   border-radius: 999px;
   overflow: hidden;
-  background: #edf2fa;
+  background: rgba(16, 63, 183, 0.08);
 }
 .grad-kpi-bar > span {
   display: block;
@@ -376,11 +397,11 @@ graduate-analysis :focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 5px;
-  border-top: 1px solid #eef3fb;
-  color: #6b809d;
-  font-size: 11px;
-  line-height: 1.35;
+  padding-top: 6px;
+  border-top: 1px solid rgba(16, 63, 183, 0.08);
+  color: #7080a4;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .grad-kpi-foot > span {
   min-width: 0;
@@ -395,7 +416,7 @@ graduate-analysis :focus-visible {
   gap: 3px;
   font-style: normal;
   font-weight: 600;
-  color: #2b65d9;
+  color: #3d7bff;
 }
 
 /* === Tab 1: Units Workspace (2-Column Split) === */
@@ -417,10 +438,11 @@ graduate-analysis :focus-visible {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 0;
-  border-radius: 10px;
-  border: 1px solid #e1ebf8;
-  box-shadow: 0 4px 14px rgba(27, 62, 122, 0.035);
+  padding: 20px 18px;
+  border-radius: 12px;
+  border: 1px solid #ffffff;
+  background: #f3f7ff;
+  box-shadow: none;
   overflow: hidden;
 }
 .graduate-section {
@@ -430,11 +452,11 @@ graduate-analysis :focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 16px 10px;
+  padding: 0 0 12px;
 }
 .grad-ledger-head {
-  border-bottom: 1px solid #eef3fb;
-  background: linear-gradient(180deg, #ffffff, #fcfdff);
+  border-bottom: 0;
+  background: transparent;
 }
 .graduate-section-copy {
   flex: 1 1 220px;
@@ -446,26 +468,32 @@ graduate-analysis :focus-visible {
   gap: 8px;
   flex-wrap: wrap;
 }
-.graduate-section h2 {
+.graduate-section h2,
+graduate-analysis .ea-card-head h3 {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #1f3658;
-  font-size: 15px;
-  font-weight: 720;
+  color: #142346;
+  font-family: "PingFang SC", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
 }
-.graduate-section h2::before {
+.graduate-section h2::before,
+graduate-analysis .ea-card-head h3::before {
   content: '';
-  width: 3.5px;
-  height: 15px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, #2563eb, #6c5ce7);
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23a6c1ff'/%3E%3Cstop offset='100%25' stop-color='%235b7fff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M12 3.5 18.5 12 12 20.5 5.5 12Z' fill='url(%23g)'/%3E%3Cpath d='M12 3.5 18.5 12 12 12Z' fill='%23ffffff' fill-opacity='.38'/%3E%3Cpath d='M12 12 18.5 12 12 20.5Z' fill='%232e54c8' fill-opacity='.25'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.graduate-section p {
-  margin-top: 3px;
-  color: #6c809c;
-  font-size: 11px;
-  line-height: 1.4;
+.graduate-section p,
+graduate-analysis .ea-card-head p {
+  margin-top: 4px;
+  color: #7080a4;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
 }
 
 .graduate-ranking-years {
@@ -499,12 +527,12 @@ graduate-analysis :focus-visible {
 }
 
 .graduate-count {
-  padding: 4px 9px;
-  border-radius: 6px;
-  background: #ecf3ff;
-  color: #2959ad;
-  font-size: 11px;
-  font-weight: 650;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: #dce8ff;
+  color: #3a568f;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -516,9 +544,9 @@ graduate-analysis :focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 16px;
-  background: #f8fbff;
-  border-bottom: 1px solid #ecf2fb;
+  padding: 0 0 12px;
+  background: transparent;
+  border-bottom: 1px solid rgba(16, 63, 183, 0.09);
 }
 .grad-inline-filterbar.is-wrap {
   flex-wrap: wrap;
@@ -528,39 +556,41 @@ graduate-analysis :focus-visible {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 3px;
-  padding: 2px;
-  border: 1px solid #e3ecfa;
-  border-radius: 7px;
-  background: #eff4fc;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 8px;
+  background: rgba(215, 228, 255, 0.45);
 }
 .grad-mini-pills button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: 5px;
+  padding: 5px 12px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
-  color: #526885;
-  font-size: 11.5px;
+  color: #495d87;
+  font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s, color 0.14s;
 }
 .grad-mini-pills button em {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 12px;
   opacity: 0.78;
   font-variant-numeric: tabular-nums;
 }
 .grad-mini-pills button:hover {
-  background: #e6efff;
-  color: #2058bd;
+  background: rgba(255, 255, 255, 0.55);
+  color: #142346;
 }
 .grad-mini-pills button[aria-pressed="true"] {
   background: #ffffff;
-  color: #1f56bd;
-  font-weight: 650;
-  box-shadow: 0 1px 3px rgba(32, 88, 189, 0.13);
+  color: #142346;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(20, 35, 70, 0.06);
 }
 
 .grad-search-box {
@@ -568,27 +598,28 @@ graduate-analysis :focus-visible {
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  padding: 4px 10px;
-  border: 1px solid #d8e3f3;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #7c8fa8;
-  transition: border-color 0.15s;
+  padding: 6px 12px;
+  border: 1px solid rgba(16, 63, 183, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #7080a4;
+  transition: border-color 0.15s, background 0.15s;
 }
 .grad-search-box:focus-within {
-  border-color: #4b83f2;
-  box-shadow: 0 0 0 2px rgba(52, 120, 246, 0.12);
+  border-color: #3d7bff;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(61, 123, 255, 0.12);
 }
 .grad-search-box input {
-  width: 185px;
+  width: 204px;
   border: 0;
   outline: none;
   background: transparent;
-  color: #243650;
-  font-size: 12px;
+  color: #142346;
+  font-size: 14px;
 }
 .grad-search-box.is-compact input {
-  width: 142px;
+  width: 156px;
 }
 
 /* Internal Scrollable Table Container */
@@ -604,29 +635,31 @@ graduate-analysis :focus-visible {
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
-  font-size: 12.5px;
+  font-family: "PingFang SC", sans-serif;
+  font-size: 15px;
+  color: #142346;
 }
 .graduate-table :is(th, td) {
-  padding: 8px 14px;
-  border-bottom: 1px solid #eef2f9;
-  line-height: 1.45;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(16, 63, 183, 0.09);
+  line-height: 22px;
   vertical-align: middle;
 }
 .graduate-table thead th {
   position: sticky;
   z-index: 2;
   top: 0;
-  background: #f3f7fe;
-  color: #536c8e;
-  font-size: 11.5px;
-  font-weight: 650;
+  background: #f3f7ff;
+  color: #495d87;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .graduate-table tbody tr:nth-child(even) {
-  background: #fcfdff;
+  background: transparent;
 }
 .graduate-table tbody tr:hover {
-  background: #f1f6ff;
+  background: rgba(61, 123, 255, 0.05);
 }
 
 /* Medal Rank Badges */
@@ -753,12 +786,12 @@ graduate-analysis :focus-visible {
   flex-direction: column;
 }
 .grad-compact-head {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 .grad-compact-head h3 {
-  font-size: 14px;
-  font-weight: 700;
-  color: #213759;
+  font-size: 16px;
+  font-weight: 600;
+  color: #142346;
 }
 
 /* Donut + Interactive Legend */
@@ -933,59 +966,60 @@ graduate-analysis :focus-visible {
 .grad-dest-charts-row {
   display: grid;
   grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: 16px;
   align-items: stretch;
 }
 .grad-dest-tables-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr);
-  gap: 14px;
+  gap: 16px;
   align-items: stretch;
 }
 .grad-fixed-ledger .graduate-scroll {
-  max-height: 420px;
+  max-height: 440px;
   min-height: 300px;
 }
 .grad-study-overview-card {
   display: flex;
   flex-direction: column;
-  padding: 14px 16px;
-  border-radius: 10px;
-  border: 1px solid #e1ebf8;
-  box-shadow: 0 4px 14px rgba(27, 62, 122, 0.035);
+  padding: 20px 18px;
+  border-radius: 12px;
+  border: 1px solid #ffffff;
+  background: #f3f7ff;
+  box-shadow: none;
 }
 .grad-mentor-cluster-bars {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   flex: 1;
-  gap: 5px;
+  gap: 6px;
 }
 .grad-cluster-bar-row {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr) 40px;
+  grid-template-columns: 140px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 4px 7px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: #f9fbff;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.65);
   text-align: left;
   cursor: pointer;
   transition: all 0.14s;
 }
 .grad-cluster-bar-row:hover,
 .grad-cluster-bar-row.is-active {
-  background: #edf4ff;
-  border-color: #c2d8fc;
+  background: #ffffff;
+  border-color: #b7d0ff;
 }
 .grad-cluster-bar-name {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #41597b;
-  font-size: 11.5px;
+  color: #142346;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1009,15 +1043,15 @@ graduate-analysis :focus-visible {
 }
 .grad-cluster-bar-row strong {
   text-align: right;
-  color: #1f3d68;
-  font-size: 12px;
-  font-weight: 700;
+  color: #142346;
+  font-size: 14px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .grad-cluster-bar-row small {
   margin-left: 2px;
-  color: #7d92ae;
-  font-size: 10px;
+  color: #7080a4;
+  font-size: 12px;
   font-weight: 400;
 }
 .grad-study-dual {
@@ -1049,25 +1083,25 @@ graduate-analysis :focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 7px 9px;
-  border: 1px solid #e7effb;
-  border-radius: 8px;
-  background: #f8fbff;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.7);
   text-align: left;
   cursor: pointer;
   transition: all 0.15s;
 }
 .grad-structure-tile:hover,
 .grad-structure-tile.is-active {
-  background: #edf4ff;
-  border-color: #bfd6fb;
+  background: #ffffff;
+  border-color: #b7d0ff;
 }
 .grad-tile-head {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #5a708e;
-  font-size: 11px;
+  color: #495d87;
+  font-size: 13px;
   white-space: nowrap;
 }
 .grad-tile-head i {
@@ -1076,21 +1110,21 @@ graduate-analysis :focus-visible {
   border-radius: 50%;
 }
 .grad-structure-tile strong {
-  color: #1e385d;
-  font-size: 16px;
-  font-weight: 720;
+  color: #142346;
+  font-size: 18px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .grad-structure-tile small {
   margin-left: 2px;
-  color: #7d91ae;
-  font-size: 10.5px;
+  color: #7080a4;
+  font-size: 12px;
   font-weight: 450;
 }
 .grad-structure-tile em {
   font-style: normal;
-  color: #6b809e;
-  font-size: 10.5px;
+  color: #7080a4;
+  font-size: 12px;
 }
 
 .grad-dest-table .col-rank {
@@ -1221,23 +1255,23 @@ graduate-analysis :focus-visible {
   gap: 5px;
 }
 .grad-topic-chip {
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #f2f6fd;
-  border: 1px solid #e3ecfa;
-  color: #3d567a;
-  font-size: 11px;
-  line-height: 1.35;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #dce8ff;
+  border: 0;
+  color: #3a568f;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* === Badges === */
 .grad-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   white-space: nowrap;
 }
 .grad-badge.is-inner {
@@ -1271,17 +1305,17 @@ graduate-analysis :focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 0;
-  padding: 9px 14px;
-  border: 1px solid #e2ecfa;
-  border-radius: 9px;
-  background: #ffffff;
-  color: #607694;
-  font-size: 12px;
+  padding: 12px 20px;
+  border: 1px solid #ffffff;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #495d87;
+  font-size: 14px;
 }
 .grad-coverage-strip > span {
-  padding-right: 14px;
-  margin-right: 14px;
-  border-right: 1px solid #dce6f5;
+  padding-right: 16px;
+  margin-right: 16px;
+  border-right: 1px solid rgba(16, 63, 183, 0.12);
   line-height: 1.3;
 }
 .grad-coverage-strip > span:last-child {
@@ -1290,26 +1324,27 @@ graduate-analysis :focus-visible {
   border-right: 0;
 }
 .grad-coverage-strip b {
-  color: #214578;
+  color: #142346;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .grad-equal-row {
-  gap: 14px;
+  gap: 16px;
   align-items: stretch;
 }
 .grad-panel-card {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 16px 18px;
-  border-radius: 10px;
-  border: 1px solid #e1ebf8;
-  box-shadow: 0 4px 14px rgba(27, 62, 122, 0.035);
+  padding: 20px 18px;
+  border-radius: 12px;
+  border: 1px solid #ffffff;
+  background: #f3f7ff;
+  box-shadow: none;
 }
 .grad-panel-card .ea-card-head {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .grad-map-card {
   justify-content: space-between;
@@ -1323,8 +1358,8 @@ graduate-analysis :focus-visible {
 .grad-map {
   min-height: 330px;
   justify-content: center;
-  border-radius: 8px;
-  background: radial-gradient(circle at 50% 48%, #f2f7ff 0%, #ffffff 74%);
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.85) 0%, rgba(243, 247, 255, 0.4) 74%);
 }
 .grad-map svg {
   height: 320px;
@@ -1354,9 +1389,37 @@ graduate-analysis :focus-visible {
 }
 .grad-city-list > button,
 .grad-prov-list > button {
-  padding: 6px 8px;
+  padding: 8px 12px;
   gap: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.8);
   cursor: pointer;
+}
+.grad-city-list > button > div,
+.grad-prov-list > button > div {
+  font-size: 14px;
+  color: #142346;
+}
+.grad-city-list > button strong,
+.grad-prov-list > button strong {
+  font-size: 15px;
+  color: #142346;
+  font-weight: 600;
+}
+.grad-city-list > button small,
+.grad-prov-list > button small,
+.grad-city-list > button em,
+.grad-prov-list > button em {
+  font-size: 12px;
+  color: #7080a4;
+}
+.grad-city-list > button:hover,
+.grad-city-list > button.selected,
+.grad-prov-list > button:hover,
+.grad-prov-list > button.selected {
+  background: #ffffff;
+  border-color: #b7d0ff;
 }
 .grad-city-note {
   margin-left: 6px;
@@ -1410,9 +1473,9 @@ graduate-analysis :focus-visible {
 .grad-footnote {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px dashed #e5ecf7;
-  color: #7c8fa8;
-  font-size: 11px;
+  border-top: 1px dashed rgba(16, 63, 183, 0.12);
+  color: #7080a4;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -1434,18 +1497,18 @@ graduate-analysis :focus-visible {
 }
 .grad-split-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
 }
 .grad-split-stats > div {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #f7faff;
-  border: 1px solid #eaf1fc;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
 }
 .grad-split-stats i {
   display: inline-block;
@@ -1455,18 +1518,18 @@ graduate-analysis :focus-visible {
   margin-bottom: 2px;
 }
 .grad-split-stats span {
-  color: #6b7f9c;
-  font-size: 11px;
+  color: #7080a4;
+  font-size: 12px;
 }
 .grad-split-stats strong {
-  color: #243b5e;
-  font-size: 15px;
+  color: #142346;
+  font-size: 16px;
   font-weight: 700;
 }
 .grad-split-stats em {
   font-style: normal;
-  color: #4f6f9e;
-  font-size: 11px;
+  color: #495d87;
+  font-size: 12px;
 }
 .grad-trend-svg-wrap {
   margin-top: auto;
@@ -1523,40 +1586,94 @@ graduate-analysis :focus-visible {
 }
 
 /* Employer Category Donut + Bars & Top 10 Grid */
+.grad-structure-head {
+  align-items: flex-start;
+  gap: 10px;
+}
+.grad-structure-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.grad-sub-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 .grad-emp-cat-body {
   display: flex;
   align-items: center;
   gap: 18px;
   flex: 1;
 }
+.grad-dest-structure-body {
+  padding-top: 6px;
+}
 .grad-cat-bars {
   flex: 1;
   min-width: 0;
-  gap: 14px;
+  gap: 8px;
+}
+.grad-cat-bar-btn {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.grad-cat-bar-btn:hover,
+.grad-cat-bar-btn.is-active {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: #b7d0ff;
+}
+graduate-analysis .ea-bar-caption {
+  font-size: 14px;
+  color: #142346;
+}
+graduate-analysis .ea-bar-caption strong {
+  color: #142346;
+  font-size: 14px;
+  font-weight: 600;
+}
+graduate-analysis .ea-bar-caption strong small {
+  font-size: 13px;
+  color: #7080a4;
+}
+graduate-analysis .ea-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(16, 63, 183, 0.08);
 }
 .grad-top-units {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .grad-top-unit-row {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid #e9f0fb;
-  background: linear-gradient(90deg, rgba(52, 120, 246, 0.075) var(--unit-fill, 0%), #f9fbff var(--unit-fill, 0%));
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  background: linear-gradient(90deg, rgba(61, 123, 255, 0.09) var(--unit-fill, 0%), rgba(255, 255, 255, 0.72) var(--unit-fill, 0%));
   text-align: left;
   min-width: 0;
   cursor: pointer;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 .grad-top-unit-row:hover,
 .grad-top-unit-row.is-active {
   border-color: #9ec0f8;
-  background: linear-gradient(90deg, rgba(52, 120, 246, 0.15) var(--unit-fill, 0%), #eef5ff var(--unit-fill, 0%));
+  background: linear-gradient(90deg, rgba(61, 123, 255, 0.16) var(--unit-fill, 0%), #ffffff var(--unit-fill, 0%));
 }
 .grad-top-unit-info {
   flex: 1;
@@ -1566,9 +1683,9 @@ graduate-analysis :focus-visible {
   gap: 2px;
 }
 .grad-top-unit-info strong {
-  color: #213758;
-  font-size: 12px;
-  font-weight: 600;
+  color: #142346;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1576,37 +1693,39 @@ graduate-analysis :focus-visible {
 .grad-top-unit-info span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: #6b7f9c;
-  font-size: 10.5px;
+  gap: 5px;
+  color: #7080a4;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .grad-top-unit-count {
-  color: #2254b8;
-  font-size: 14px;
-  font-weight: 720;
+  color: #3d7bff;
+  font-size: 15px;
+  font-weight: 700;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .grad-top-unit-count small {
   margin-left: 2px;
-  color: #7d92ae;
-  font-size: 10px;
+  color: #7080a4;
+  font-size: 12px;
   font-weight: 400;
 }
 
-/* Employer Table Card */
+/* Employer Table Card (aligned with online .job-center-board-card) */
 .grad-table-card {
-  padding: 0;
-  border-radius: 10px;
-  border: 1px solid #e1ebf8;
+  padding: 20px 18px;
+  border-radius: 12px;
+  border: 1px solid #ffffff;
+  background: #f3f7ff;
+  box-shadow: none;
   overflow: hidden;
 }
 .grad-table-header {
-  padding: 14px 18px;
-  border-bottom: 1px solid #edf2fa;
+  padding: 0 0 12px;
+  border-bottom: 0;
 }
 .grad-table-header-right {
   display: flex;
@@ -1619,9 +1738,9 @@ graduate-analysis :focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 10px 18px;
-  background: #f9fbff;
-  border-bottom: 1px solid #edf2fa;
+  padding: 0 0 12px;
+  background: transparent;
+  border-bottom: 1px solid rgba(16, 63, 183, 0.09);
 }
 .grad-active-chip {
   display: inline-flex;
@@ -1629,8 +1748,8 @@ graduate-analysis :focus-visible {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #e8f1ff;
-  color: #1f56bd;
+  background: #dce8ff;
+  color: #2c57b8;
   font-size: 12px;
   font-weight: 600;
 }
@@ -1643,12 +1762,12 @@ graduate-analysis :focus-visible {
   cursor: pointer;
 }
 .grad-select {
-  padding: 5px 10px;
-  border: 1px solid #d8e3f3;
-  border-radius: 6px;
-  background: #ffffff;
-  color: #34465f;
-  font-size: 12px;
+  padding: 6px 12px;
+  border: 1px solid rgba(16, 63, 183, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #142346;
+  font-size: 14px;
   cursor: pointer;
 }
 .grad-table-scroll {
@@ -1703,17 +1822,17 @@ graduate-analysis :focus-visible {
 /* === Responsive Breakpoints & Short-Viewport Fallbacks === */
 @media (min-width: 1700px) {
   graduate-analysis {
-    gap: 15px;
-    padding: 20px 32px 0;
+    gap: 12px;
+    padding: 19px 16px 0;
   }
   .grad-kpi-grid {
-    gap: 15px;
+    gap: 16px;
   }
   .grad-kpi-card {
-    padding: 15px 18px 12px;
+    padding: 14px 24px 12px;
   }
   .grad-kpi-val {
-    font-size: 28px;
+    font-size: 26px;
   }
 }
 

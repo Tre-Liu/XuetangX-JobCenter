@@ -121,6 +121,7 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     const initMajorPageSize = 8;
     let currentIndustryState = industryBrowserBridge.consume();
     let [savedMajor] = IndustryMajorSelection.restore(officialIndustryMajors, currentIndustryState);
+    let graduateAnalysisEnabled = currentIndustryState?.graduateAnalysisEnabled !== false;
     const savedChainIds = recommendations => {
       const recommendedIds = new Set(recommendations.map(chain => chain.id));
       const manualIds = new Set(currentIndustryState.manualChainIds);
@@ -139,6 +140,7 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
         disabledJobIds: [...disabledJobIds],
         selectedChainIds,
         manualChainIds: selectedChainIds.filter(id => !recommendedIds.has(id)),
+        graduateAnalysisEnabled,
         officialMajor: {
           level: configMajor.uiLevel,
           sourceLevel: configMajor.sourceLevel,
@@ -367,9 +369,45 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       else disabledJobIds.add(toggle.value);
       toggle.nextElementSibling.textContent = toggle.checked ? '生效' : '不生效';
     });
+    const renderGraduateAnalysisToggle = () => {
+      const toggle = document.querySelector('#graduateAnalysisToggle');
+      const text = document.querySelector('#graduateAnalysisToggleText');
+      if (!toggle || !text) return;
+      toggle.checked = graduateAnalysisEnabled;
+      text.textContent = graduateAnalysisEnabled ? '已开启' : '已关闭';
+    };
+    const persistGraduateAnalysisToggle = enabled => {
+      graduateAnalysisEnabled = Boolean(enabled);
+      currentIndustryState = industryBrowserBridge.write({
+        ...(currentIndustryState || {}),
+        graduateAnalysisEnabled,
+      });
+      renderGraduateAnalysisToggle();
+    };
+    const setActiveCmsTab = tab => {
+      const showGraduate = tab === 'graduate-analysis';
+      const industryTab = document.querySelector('#industryTab');
+      const graduateTab = document.querySelector('#graduateAnalysisTab');
+      const industryPanel = document.querySelector('#industryPanel');
+      const graduatePanel = document.querySelector('#graduateAnalysisPanel');
+      if (!industryTab || !graduateTab || !industryPanel || !graduatePanel) return;
+      industryTab.classList.toggle('active', !showGraduate);
+      industryTab.setAttribute('aria-selected', String(!showGraduate));
+      graduateTab.classList.toggle('active', showGraduate);
+      graduateTab.setAttribute('aria-selected', String(showGraduate));
+      industryPanel.hidden = showGraduate;
+      graduatePanel.hidden = !showGraduate;
+    };
     renderSavedConfiguration();
+    renderGraduateAnalysisToggle();
+    setActiveCmsTab(new URLSearchParams(window.location.search).get('tab') === 'graduate-analysis' ? 'graduate-analysis' : 'industry');
     renderCourseRows();
     if (cmsEntryParam === 'industry') showIndustryResearchPage();
+    document.querySelector('#industryTab')?.addEventListener('click', () => setActiveCmsTab('industry'));
+    document.querySelector('#graduateAnalysisTab')?.addEventListener('click', () => setActiveCmsTab('graduate-analysis'));
+    document.querySelector('#graduateAnalysisToggle')?.addEventListener('change', event => {
+      persistGraduateAnalysisToggle(event.target.checked);
+    });
     document.querySelector('#backToCourseList').addEventListener('click', showCourseListPage);
     document.querySelector('#openCreateCourse').addEventListener('click', () => {
       resetStaticCourseForm();

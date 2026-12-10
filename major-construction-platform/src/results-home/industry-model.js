@@ -126,12 +126,12 @@
       this.ready=true
       let config=root.ResultsIndustryData || {}
       try { if(this.hasAttribute('config')) config=JSON.parse(this.getAttribute('config')) } catch {}
-      this.model=build(config);this.editing=new URL(root.location.href).searchParams.get('edit')==='1';this.settings=root.ResultsIndustryEditor?.read(this.model)||{};this.selectedChain=this.model.chains[0]?.id||'';this.chain=chainView(this.model,this.selectedChain);this.mode='sankey';this.selectedNode='';this.selectedJob=this.model.jobs[0]?.id||'';this.word='';this.search='';this.compact=true;this.activeTask=-1;this.activeAbility=''
+      this.model=build(config);this.editing=new URL(root.location.href).searchParams.get('edit')==='1';this.settings=root.ResultsIndustryEditor?.read(this.model)||{};this.selectedChain=this.model.chains[0]?.id||'';this.chain=chainView(this.model,this.selectedChain);this.mode='treemap';this.selectedNode='';this.selectedJob=this.model.jobs[0]?.id||'';this.word='';this.search='';this.compact=true;this.activeTask=-1;this.activeAbility=''
       this.innerHTML=`<div class="im-atmosphere" aria-hidden="true"><canvas class="im-motion-ray" data-motion="ray"></canvas><canvas class="im-motion-star" data-motion="star"></canvas></div>
       <div class="im-scroll" tabindex="0" aria-label="产教模型内容">
         <section class="im-section" aria-label="产业链全景">
           <div class="im-first-grid"><aside class="im-overview" aria-label="产业链数据与介绍" aria-live="polite"></aside>
-          <section class="im-card im-chain"><header class="im-card-head"><div><h2>产业链图谱</h2></div><div class="im-segment" aria-label="产业链图谱类型"><button type="button" data-im-mode="sankey" aria-pressed="true">关系图谱</button><button type="button" data-im-mode="treemap" aria-pressed="false">产业列表</button></div></header><div class="im-chain-canvas" tabindex="0" aria-label="产业链图谱画布"></div></section></div>
+          <section class="im-card im-chain"><header class="im-card-head"><div><h2>产业链图谱</h2></div><div class="im-segment" aria-label="产业链图谱类型"><button type="button" data-im-mode="treemap" aria-pressed="true">产业列表</button><button type="button" data-im-mode="sankey" aria-pressed="false">关系图谱</button></div></header><div class="im-chain-canvas" tabindex="0" aria-label="产业链图谱画布"></div></section></div>
         </section>
         <section class="im-section im-talent-section" aria-label="岗位能力图谱与招聘词云">
           <div class="im-second-grid"><section class="im-card im-job-canvas" aria-label="岗位能力图谱画布">

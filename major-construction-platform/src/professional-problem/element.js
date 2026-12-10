@@ -84,8 +84,8 @@
       if (!this.viewMode) {
         try {
           const savedView = sessionStorage.getItem(viewKey)
-          this.viewMode = ['wings','fishbone'].includes(savedView) ? savedView : 'wings'
-        } catch { this.viewMode = 'wings' }
+          this.viewMode = ['fishbone','wings'].includes(savedView) ? savedView : 'fishbone'
+        } catch { this.viewMode = 'fishbone' }
       }
       if (!getWings()) this.viewMode = 'fishbone'
       this.history = []
@@ -113,8 +113,8 @@
       const wings = getWings()
       const useWings = this.viewMode === 'wings' && Boolean(wings)
       const viewTabs = wings ? '<div class="pp-views" role="tablist" aria-label="图谱视图切换">'+
-        button('switch-view','双翼汇聚','role="tab" data-view="wings" aria-selected="'+useWings+'"')+
         button('switch-view','鱼骨图','role="tab" data-view="fishbone" aria-selected="'+(!useWings)+'"')+
+        button('switch-view','双翼汇聚','role="tab" data-view="wings" aria-selected="'+useWings+'"')+
         '</div>' : ''
       const author = '<div class="pp-actions">'+viewTabs+'<div class="pp-modes" aria-label="图谱模式">'+
         button('view','查看','aria-pressed="'+!this.edit+'"')+button('edit','编辑','aria-pressed="'+this.edit+'"')+'</div>'+
@@ -334,7 +334,6 @@
       const parentLink = () => !point ? dimBadge(core.dimension) : parentPath
         ? button('point',esc(this.nodeAt(s.i,parentPath).name),'data-i="'+s.i+'" data-path="'+pathAttr(parentPath)+'"')
         : button('core',esc(core.name),'data-i="'+s.i+'"')
-      const children = hub ? [] : node.points || []
       const dimBadge = dim => {
         const m = fish.meta(dim)
         return '<span class="pp-detail-badge'+(m.priority?' pp-detail-priority':'')+'" style="--branch:'+m.color+'">'+m.icon+esc(dim)+'</span>'
@@ -349,8 +348,7 @@
         (this.items.length?'<h4>问题来源分布</h4><div class="pp-detail-dims">'+dimDist()+'</div>':'')+'<h4>一级问题</h4>'+
         related(this.items,'core')+(this.basis?.materials?.length?'<h4>最近编制资料</h4><p>'+esc(this.basis.materials.join('、'))+'</p>':'') :
         '<div class="pp-parent">'+parentLink()+'</div><h3>'+esc(node.name)+'</h3><h4>问题描述</h4><p>'+esc(node.description || '暂无问题描述')+
-        '</p><h4>答案描述</h4><p class="pp-answer">'+esc(node.answer || '暂无答案描述')+'</p><h4>编制依据</h4><p>'+esc(node.source || '待补充')+'</p>'+
-        (children.length?'<h4>'+levels[depth]+'问题</h4>'+related(children,'point',s.i,path || []):'')
+        '</p><h4>答案描述</h4><p class="pp-answer">'+esc(node.answer || '暂无答案描述')+'</p>'
       this.querySelector('.pp-work').insertAdjacentHTML('beforeend','<aside class="pp-detail" aria-label="问题详情"><header><b>'+(hub?'专业问题概览':levels[depth-1]+'问题')+'</b>'+
         tool('close-detail','关闭问题详情','×')+'</header><section>'+body+'</section>'+
         (this.readOnly || hub?'':'<footer>'+button('edit-detail','编辑问题')+'</footer>')+'</aside>')

@@ -68,7 +68,6 @@ function createHarness() {
   instance.agentCategory = '全部'
   instance.agentQuery = ''
   instance.taskRoleFilter = '全部'
-  instance.taskTypeFilter = '全部'
   instance.taskCourseFilter = '全部'
   instance.taskQuery = ''
   return { sandbox, instance, data: sandbox.FutureLearningCenterData }
@@ -93,7 +92,12 @@ test('资源中心包含交互课件、教学百宝箱与智能体完整数据�
     }
   }
   assert.ok(Array.isArray(data.resources) && data.resources.length >= 8)
-  assert.ok(Array.isArray(data.teachingAgents) && data.teachingAgents.length >= 6)
+  assert.ok(Array.isArray(data.teachingAgents) && data.teachingAgents.length >= 8)
+  assert.ok(Array.isArray(data.courseAgents) && data.courseAgents.length >= 16)
+  for (const cag of data.courseAgents) {
+    assert.ok(cag.id && cag.name && cag.courseName && cag.group && cag.summary, `${cag.id} should have full course agent fields`)
+  }
+  assert.ok(Array.isArray(data.learningTaskRoles) && data.learningTaskRoles.length === 4)
   assert.ok(Array.isArray(data.learningWorkTasks) && data.learningWorkTasks.length >= 8)
 
   const roles = new Set(data.learningWorkTasks.map(t => t.role?.name).filter(Boolean))
@@ -170,12 +174,31 @@ test('资源中心与学习中心不渲染页内二级导航条，四个资源�
   instance.toolboxCourseId = ''
 
   const agHtml = instance.renderResourcePanelMarkup('resource-agents')
+  assert.match(agHtml, /专业智能体/)
+  assert.match(agHtml, /课程智能体/)
+  assert.match(agHtml, /flc-ag-pro-card/)
+  assert.match(agHtml, /flc-ag-pagination-btn/)
+  assert.match(agHtml, /flc-ag-tab-btn/)
+  assert.match(agHtml, /flc-ag-course-card/)
   assert.match(agHtml, /生物制造全景导学智能体/)
   assert.match(agHtml, /实验设计与误差诊断助教/)
+  assert.match(agHtml, /CRISPR 靶点与脱靶评估助手/)
+  assert.match(agHtml, /发酵工程与绿色制造技术/)
+
+  instance.agentCourseTab = '发酵工程与绿色制造技术'
+  const fermentAgHtml = instance.renderCourseAgentGroupsMarkup()
+  assert.match(fermentAgHtml, /发酵染菌与异常工况排查助教/)
+  assert.doesNotMatch(fermentAgHtml, /CRISPR 靶点与脱靶评估助手/)
+  instance.agentCourseTab = '全部'
 
   const taskHtml = instance.renderResourcePanelMarkup('resource-tasks')
   assert.match(taskHtml, /学习任务库/)
-  assert.match(taskHtml, /课岗转化逻辑/)
+  assert.match(taskHtml, /data-flc-task-panorama/)
+  assert.match(taskHtml, /专业适配岗位目录/)
+  assert.match(taskHtml, /flc-role-drawer-stack/)
+  assert.match(taskHtml, /flc-task-grid-compact/)
+  assert.match(taskHtml, /图谱定位/)
+  assert.doesNotMatch(taskHtml, /任务类型|基础型|综合型|创新型/)
   assert.match(taskHtml, /WT-UP-01/)
   assert.match(taskHtml, /重组表达载体构建与工程菌株转化验证/)
   assert.match(taskHtml, /合成生物与菌种研发工程师/)
@@ -187,7 +210,7 @@ test('资源中心与学习中心不渲染页内二级导航条，四个资源�
   assert.doesNotMatch(combined, /演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
 })
 
-test('学习任务库支持按岗位、任务类型、所属课程与知识点检索筛选', () => {
+test('学习任务库支持按岗位、所属课程与知识点检索筛选且不含任务类型', () => {
   const { instance, data } = createHarness()
   assert.equal(instance.getFilteredLearningTasks(data.learningWorkTasks).length, 8)
 
@@ -195,10 +218,6 @@ test('学习任务库支持按岗位、任务类型、所属课程与知识点�
   assert.equal(instance.getFilteredLearningTasks(data.learningWorkTasks).length, 2)
 
   instance.taskRoleFilter = '全部'
-  instance.taskTypeFilter = '创新型'
-  assert.equal(instance.getFilteredLearningTasks(data.learningWorkTasks).length, 2)
-
-  instance.taskTypeFilter = '全部'
   instance.taskCourseFilter = '基因工程'
   const byCourse = instance.getFilteredLearningTasks(data.learningWorkTasks)
   assert.equal(byCourse.length, 1)
@@ -227,6 +246,11 @@ test('资源中心详情弹窗与视口内滚动锁定样式就绪', () => {
   instance.openAgentModal('ag-advisor')
   assert.match(instance._lastAppended.innerHTML, /生物制造全景导学智能体/)
 
+  instance.openAgentModal('cag-kla-calc')
+  assert.match(instance._lastAppended.innerHTML, /溶氧传质系数 kLa 核算助手/)
+  assert.match(instance._lastAppended.innerHTML, /生物反应器设计与优化/)
+  assert.doesNotMatch(instance._lastAppended.innerHTML, /演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+
   instance.openLearningTaskModal('lt-vector-cloning')
   assert.match(instance._lastAppended.innerHTML, /is-wide/)
   assert.match(instance._lastAppended.innerHTML, /工作六要素教学化重构/)
@@ -240,5 +264,6 @@ test('资源中心详情弹窗与视口内滚动锁定样式就绪', () => {
   assert.match(cssSrc, /\.flc-tb-grid\s*\{[\s\S]*repeat\(5,\s*minmax\(0,\s*1fr\)\)/)
   assert.match(cssSrc, /\.flc-cw-hero\s*\{/)
   assert.match(cssSrc, /\.flc-task-grid\s*\{/)
+  assert.match(cssSrc, /\.flc-cjp-viewport\s*\{[\s\S]*overflow:\s*auto;[\s\S]*overscroll-behavior:\s*contain;/)
   assert.match(cssSrc, /\.flc-detail-dialog\.is-wide\s*\{/)
 })

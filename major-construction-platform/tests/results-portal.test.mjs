@@ -3037,7 +3037,9 @@ test('switching back to 岗位中心 clears a stale course-model view parameter'
   jobModuleButton.matches = () => false
 
   assert.doesNotThrow(() => clickHandler({ target: jobModuleButton }))
-  assert.match(app.innerHTML, /岗位中心智能总结/)
+  assert.match(app.innerHTML, /产业链图谱/)
+  assert.match(location.href, /view=job-industry/)
+  assert.match(location.href, /tab=chain/)
   assert.doesNotMatch(location.href, /view=course-model/)
 })
 

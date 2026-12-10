@@ -136,6 +136,9 @@
 .job-effectiveness-control input[role="switch"]:checked { background: #1890ff; }
 .job-effectiveness-control input[role="switch"]:checked::after { transform: translateX(16px); }
 .job-effectiveness-control input:focus-visible { outline: 2px solid #1677ff; outline-offset: 3px; }
+.graduate-data-status { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; margin-bottom: 12px; padding: 4px 10px; border: 1px solid #b7eb8f; border-radius: 4px; color: #389e0d; font-size: 13px; font-weight: 600; background: #f6ffed; }
+.graduate-data-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #52c41a; }
+.graduate-analysis-switch { color: #303742; font-size: 14px; font-weight: 600; }
 .job-match-table thead th:first-child { width: 35%; }
 .job-match-table tbody th { font-weight: 600; }
 

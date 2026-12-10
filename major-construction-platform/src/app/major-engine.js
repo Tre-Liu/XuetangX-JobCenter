@@ -66,6 +66,7 @@ export const getMajorEngineContentMode = (key) => {
   if (section === 'ability-dimension-graph') return 'ability'
   if (section === 'quality-goal-graph') return 'quality'
   if (section === 'professional-problem-graph') return 'problem'
+  if (section === 'course-group-graph') return 'course-group'
   if (section === 'knowledge') return 'knowledge'
   return 'placeholder'
 }

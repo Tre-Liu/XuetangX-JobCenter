@@ -14,6 +14,14 @@ export interface KnowledgeDomainContextValue {
 
 declare global {
   var KnowledgeDomainContext: {
-    build(url: URL, settings?: {catalogAvailable?: boolean; selection?: 'all' | 'knowledge-domain'}): KnowledgeDomainContextValue
+    build(
+      url: URL,
+      settings?: {
+        catalogAvailable?: boolean
+        selection?: 'all' | 'knowledge-domain'
+        majorName?: string
+        schoolName?: string
+      },
+    ): KnowledgeDomainContextValue
   }
 }

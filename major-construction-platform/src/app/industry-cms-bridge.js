@@ -259,6 +259,7 @@
     const matchedJobs = jobModeReady ? jobs : [];
     const jobIds = new Set(jobs.map((job) => job.id));
     const disabledJobIds = [...new Set(disabledIds.filter((id) => jobIds.has(id)))];
+    const graduateAnalysisEnabled = value.graduateAnalysisEnabled !== false;
     return {
       initialized: matchingMode === "job-name" ? matchedJobs.length > 0 : selectedChainIds.length > 0,
       matchingMode,
@@ -266,6 +267,7 @@
       manualChainIds,
       disabledJobIds,
       matchedJobs,
+      graduateAnalysisEnabled,
       officialMajors: identities,
       officialMajor: identities[0] || null,
       ...typeof value.selectedAt === "string" && Number.isFinite(Date.parse(value.selectedAt)) ? { selectedAt: value.selectedAt } : {}

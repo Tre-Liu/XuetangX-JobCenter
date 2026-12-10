@@ -171,7 +171,7 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 /* Results-page editor: shared across both entry points. */
 .results-home-metrics { grid-template-columns:repeat(var(--metric-count,5),minmax(0,1fr)); }
 .results-portal-shell [hidden] { display:none !important; }
-.results-portal-shell > :is(.results-knowledge-domain,.results-ability-dimension,.results-quality-goal,.results-professional-problem) {
+.results-portal-shell > :is(.results-knowledge-domain,.results-ability-dimension,.results-quality-goal,.results-professional-problem,.results-course-group) {
   display: flex;
   flex: 1 1 0%;
   min-width: 0;

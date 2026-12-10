@@ -383,7 +383,12 @@
         }
       } catch { /* Unavailable storage or an obsolete record leaves the course group available. */ }
       if (!this.graph) {
+        const bioPreset = root.KnowledgeDomainBioCurriculum
         if (this.readOnly) this.loadCourseGroup()
+        else if (bioPreset && this.input.curriculumRevision === bioPreset.revision) {
+          const seeded = root.KnowledgeDomainModel?.fromCurriculum?.(this.input)
+          if (validGraph(seeded)) this.graph = seeded
+        }
         this.renderWorkspace()
         return
       }
