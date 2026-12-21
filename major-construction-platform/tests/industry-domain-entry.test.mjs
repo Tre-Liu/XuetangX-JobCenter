@@ -4,9 +4,11 @@ import test from 'node:test'
 import vm from 'node:vm'
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 const [app, html, panel, bridge] = await Promise.all(['src/App.vue','index.html','src/industry-domain/business-panels.js','src/components/IndustryBusinessPanel.vue'].map(read))
-test('both original portrait lists expose native sorting and group filters, with no independent workspace',()=>{
+test('both original portrait lists expose custom search-field dropdown inside search bar, major-only and group filters, with no independent workspace',()=>{
  for(const source of [app,html]) {
-  assert.match(source,/岗位排序/); assert.match(source,/kind: 'group-overview'/); assert.match(source,/需求量从高到低/); assert.match(source,/专业匹配度从高到低/)
+  assert.match(source,/data-portrait-search-field-trigger/); assert.match(source,/data-portrait-search-field-option/); assert.match(source,/请输入岗位名称/); assert.match(source,/请输入地区/); assert.match(source,/仅看本专业/); assert.match(source,/kind: 'group-overview'/)
+  assert.doesNotMatch(source,/placeholder="岗位名称、地区"/)
+  assert.doesNotMatch(source,/data-portrait-region-select/)
   assert.doesNotMatch(source,/industry-domain-explorer|IndustryDomainExplorer|industry-domain-jump/)
  }
  assert.match(panel,/按岗位群筛选/)

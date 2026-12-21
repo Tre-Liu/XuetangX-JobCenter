@@ -49,3 +49,9 @@ data-governance-dashboard/dist/
 # Shared domain packages and independent administration application
 !/packages/
 !/platform-cms/
+
+# Tencent Cloud EdgeOne
+.env
+.edgeone/*
+.tef_dist/*
+  

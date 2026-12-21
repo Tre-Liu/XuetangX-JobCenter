@@ -4,8 +4,8 @@
   const maxDepth = 6
   const maxPoints = 2400
   const headers = {
-    '素质目标':['素质目标名称','素质目标描述','来源'],
-    '素质点':['所属素质目标','素质点名称','上级素质点','素质点描述','来源','上级路径'],
+    '素质目标':['素质目标名称*','素质目标描述*'],
+    '素质点':['所属素质目标*','素质点名称*','上级素质点','素质点描述*'],
   }
 
   function normalize(goals) {
@@ -16,13 +16,12 @@
       if (list.length && depth > maxDepth) throw new Error('素质点最多支持 6 级。')
       const names = new Set()
       return list.map(value => {
-        const {name,description,source} = value || {}
+        const {name,description} = value || {}
         if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 ||
-            typeof description !== 'string' || description.length > 3000 ||
-            (source != null && (typeof source !== 'string' || source.length > 300))) {
-          throw new Error('请填写有效的名称、描述和来源。')
+            typeof description !== 'string' || description.length > 3000) {
+          throw new Error('请填写有效的名称和描述。')
         }
-        const item = {name:clean(name),description:clean(description),source:clean(source)}
+        const item = {name:clean(name),description:clean(description)}
         if (names.has(item.name)) throw new Error('同一上级下的名称不能重复：'+item.name)
         names.add(item.name)
         if (depth && ++count > maxPoints) throw new Error('图谱最多支持 '+maxPoints+' 个素质点。')
@@ -59,7 +58,6 @@
         result.set(item.name, {
           name:item.name,
           description:old && additionsOnly ? old.description : item.description || old?.description || '',
-          source:old && additionsOnly ? old.source : item.source || old?.source || '',
           ...(field === 'points' || children.length ? {[field]:children} : {}),
         })
       }
@@ -70,34 +68,30 @@
 
   function workbook(xlsx, goals = []) {
     const book = xlsx.utils.book_new()
-    const add = (name, rows, widths) => {
-      const sheet = xlsx.utils.aoa_to_sheet(rows)
+    const notices = {
+      '素质目标': '模板使用说明：\n* 为必填字段。每行填写一个素质目标及其描述，目标名称不可重复。\n1. 每张图谱最多支持 36 个素质目标；请先在本表维护素质目标，再在「素质点」表中关联具体素质点。\n2. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      '素质点': '模板使用说明：\n* 为必填字段。用于维护各素质目标下的各级素质点，最多支持 6 级层次结构。\n1. 「所属素质目标」须与「素质目标」工作表中的目标名称完全一致。\n2. 「上级素质点」留空时作为一级素质点；填写上级名称可构建下级层次，同一上级下名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+    }
+    const add = (name, header, dataRows, widths, noticeHeight) => {
+      const sheet = xlsx.utils.aoa_to_sheet([[notices[name]], header, ...dataRows])
+      sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }]
       sheet['!cols'] = widths.map(wch => ({wch}))
+      sheet['!rows'] = [{ hpt: noticeHeight }, { hpt: 22 }]
       xlsx.utils.book_append_sheet(book,sheet,name)
     }
-    add('填写说明',[
-      ['素质目标图谱填写说明'],
-      ['先填写“素质目标”，再在“素质点”中填写所属目标和素质点名称。描述和来源按实际情况填写。'],
-      ['“上级素质点”为空时作为一级素质点。下级可先于上级填写，最多支持六级。'],
-      ['同一上级下名称须唯一。如果不同分支有同名上级，“上级路径”填写各级名称组成的数组，如 ["安全意识","隐患复查"]。'],
-      ['合并按所属目标和完整层级匹配。替换将采用本工作簿的全部层级。'],
-    ],[112])
-    add('素质目标',[headers['素质目标'],...goals.map(goal => [goal.name,goal.description,goal.source])],[35,65,40])
-    const rows = [headers['素质点']]
+    add('素质目标',headers['素质目标'],goals.map(goal => [goal.name,goal.description]),[30,62],90)
+    const rows = []
     for (const goal of goals) {
-      const frequencies = new Map()
-      visit(goal.points,point=>frequencies.set(point.name,1+(frequencies.get(point.name)||0)))
       function append(points,path) {
         for (const point of points) {
           const parent = path.at(-1) || ''
-          rows.push([goal.name,point.name,parent,point.description,point.source,
-            frequencies.get(parent)>1 ? JSON.stringify(path) : ''])
+          rows.push([goal.name,point.name,parent,point.description])
           if (point.children) append(point.children,[...path,point.name])
         }
       }
       append(goal.points,[])
     }
-    add('素质点',rows,[34,30,30,74,40,50])
+    add('素质点',headers['素质点'],rows,[28,26,26,58],102)
     return book
   }
 
@@ -106,19 +100,25 @@
       const sheet = book.Sheets[name]
       if (!sheet?.['!ref']) throw new Error('缺少“'+name+'”工作表，请使用导入模板。')
       const range = xlsx.utils.decode_range(sheet['!ref'])
-      if (range.e.r > limit || range.e.c > 12) throw new Error('“'+name+'”工作表范围过大。')
-      const [head,...rows] = xlsx.utils.sheet_to_json(sheet,{header:1,range:0,raw:false,blankrows:true})
-      const columns = head.map(label=>clean(label).replace(/\*$/,''))
+      if (range.e.r > limit + 1 || range.e.c > 12) throw new Error('“'+name+'”工作表范围过大。')
+      const allRows = xlsx.utils.sheet_to_json(sheet,{header:1,range:0,raw:false,blankrows:true})
       const required = name==='素质目标'?['素质目标名称','素质目标描述']:['所属素质目标','素质点名称','素质点描述']
-      if (!required.every(label=>columns.includes(label))) throw new Error('“'+name+'”表头不匹配，请使用导入模板。')
-      return rows.flatMap((row,index)=>row.some(value=>clean(value)) ?
-        [{line:index+2,get:label=>clean(row[columns.indexOf(label)])}] : [])
+      const normalizeCols = row => (row || []).map(label=>clean(label).replace(/[*＊]/g,''))
+      let headerIndex = -1, columns = []
+      for (const idx of [0, 1]) {
+        if (idx >= allRows.length) break
+        const cols = normalizeCols(allRows[idx])
+        if (required.every(label=>cols.includes(label))) { headerIndex = idx; columns = cols; break }
+      }
+      if (headerIndex === -1) throw new Error('“'+name+'”表头不匹配，请使用导入模板。')
+      return allRows.slice(headerIndex + 1).flatMap((row,index)=>row.some(value=>clean(value)) ?
+        [{line:index+headerIndex+2,get:label=>clean(row[columns.indexOf(label)])}] : [])
     }
     const goals = new Map()
     for (const {line,get} of read('素质目标',200)) {
       const name = get('素质目标名称')
       if (!name || goals.has(name)) throw new Error('素质目标第 '+line+' 行名称为空或重复。')
-      goals.set(name,{name,description:get('素质目标描述'),source:get('来源'),points:[]})
+      goals.set(name,{name,description:get('素质目标描述'),points:[]})
     }
     if (!goals.size) throw new Error('请至少填写一个素质目标。')
     const groups = new Map()
@@ -126,7 +126,7 @@
       const target = get('所属素质目标'), name = get('素质点名称')
       if (!goals.has(target) || !name) throw new Error('素质点第 '+line+' 行的名称或所属目标无效。')
       if (!groups.has(target)) groups.set(target,[])
-      groups.get(target).push({line,point:{name,description:get('素质点描述'),source:get('来源')},parent:get('上级素质点'),explicit:get('上级路径')})
+      groups.get(target).push({line,point:{name,description:get('素质点描述')},parent:get('上级素质点')})
     }
     for (const [target,records] of groups) {
       const byName = new Map(), byPath = new Map()
@@ -141,14 +141,10 @@
         if (trail.has(r)) fail('存在循环上级')
         if (trail.size >= maxDepth) fail('超过六级')
         let path = []
-        if (r.explicit) {
-          try { path = JSON.parse(r.explicit) } catch { fail('的上级路径格式无效') }
-          if (!Array.isArray(path) || !path.length || !path.every(name=>typeof name==='string' && clean(name)) ||
-              (r.parent && r.parent!==path.at(-1))) fail('的上级路径与上级名称不符')
-        } else if (r.parent) {
+        if (r.parent) {
           const parents = byName.get(r.parent) || []
           if (!parents.length) fail('找不到上级“'+r.parent+'”')
-          if (parents.length>1) fail('存在同名上级，请填写上级路径')
+          if (parents.length>1) fail('存在同名上级“'+r.parent+'”，请调整上级素质点名称避免重名')
           path = pathOf(parents[0],new Set(trail).add(r))
         }
         if (path.length >= maxDepth) fail('超过六级')
@@ -164,7 +160,7 @@
         if (r.path.length===1) goals.get(target).points.push(r.point)
         else {
           const parent = byPath.get(JSON.stringify(r.path.slice(0,-1)))
-          if (!parent) throw new Error('素质点第 '+r.line+' 行找不到指定的上级路径。')
+          if (!parent) throw new Error('素质点第 '+r.line+' 行找不到指定的上级素质点。')
           ;(parent.children ||= []).push(r.point)
         }
       }
@@ -188,10 +184,6 @@
   function generated(output) {
     const goals = normalize(output?.goals)
     if (!goals.length || goals.some(goal => !goal.points.length)) throw new Error('模型未返回完整的素质目标和素质点。')
-    for (const goal of goals) {
-      goal.source = 'AI 编制建议 · 待审核'
-      visit(goal.points,point=>{point.source=goal.source})
-    }
     return goals
   }
   root.QualityGoalModel = {normalize,merge,workbook,fromWorkbook,visit,stats,maxDepth,instructions,format,generated}

@@ -218,6 +218,8 @@ button {
 }
 
 .topbar {
+  position: relative;
+  z-index: 40;
   display: flex;
   height: var(--topbar-height);
   flex: 0 0 var(--topbar-height);
@@ -320,7 +322,7 @@ button {
   position: absolute;
   top: 48px;
   right: 0;
-  z-index: 10;
+  z-index: 40;
   display: grid;
   width: 178px;
   padding: 8px;

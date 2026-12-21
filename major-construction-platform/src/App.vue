@@ -18,6 +18,7 @@ import './results-home/future-center-decision.js'
 import './results-home/future-center-spatial-3d.js'
 import './results-home/future-center-spatial.js'
 import './results-home/future-center-lumina.js'
+import './results-home/future-center-particle.js'
 import './results-home/future-center.js'
 import './course-group/element.js'
 import './results-home/industry-editor.js'
@@ -787,6 +788,49 @@ const reportForm = ref<ReportForm>({
 const currentEngineContentMode = computed(() =>
   getMajorEngineContentMode(engineActiveSection.value),
 )
+const ENGINE_GRAPH_SELECTOR =
+  'major-panorama, knowledge-domain-graph, ability-dimension-graph, quality-goal-graph, professional-problem-graph, course-group-graph'
+type EngineGraphElement = HTMLElement & {
+  hasGraphData?: () => boolean
+  initializeData?: () => void
+  fillData?: () => void
+}
+const engineBoardRef = ref<HTMLElement | null>(null)
+const engineGraphHasData = ref(true)
+const isEngineGraphMode = computed(() =>
+  ['graph', 'domain', 'ability', 'quality', 'problem', 'course-group'].includes(currentEngineContentMode.value),
+)
+const getActiveEngineGraphElement = (): EngineGraphElement | null =>
+  engineBoardRef.value?.querySelector<EngineGraphElement>(ENGINE_GRAPH_SELECTOR) ?? null
+const syncEngineGraphState = () => {
+  const el = getActiveEngineGraphElement()
+  if (el && typeof el.hasGraphData === 'function') {
+    engineGraphHasData.value = Boolean(el.hasGraphData())
+  }
+}
+const onEngineGraphStateChange = (event: Event) => {
+  const detail = (event as CustomEvent<{ hasData?: boolean }>).detail
+  if (typeof detail?.hasData === 'boolean') {
+    engineGraphHasData.value = detail.hasData
+    return
+  }
+  syncEngineGraphState()
+}
+const handleEngineGraphDataAction = (action: 'initialize' | 'fill') => {
+  const el = getActiveEngineGraphElement()
+  if (!el) return
+  if (action === 'initialize') {
+    el.initializeData?.()
+  } else {
+    el.fillData?.()
+  }
+  syncEngineGraphState()
+}
+onMounted(() => {
+  if (currentModule.value === '专业引擎') {
+    void nextTick(syncEngineGraphState)
+  }
+})
 const engineMajorOptions = computed(() =>
   cmsProfessionalNameParam
     ? {}
@@ -840,6 +884,9 @@ const engineQualityRequirementItems = computed(() => {
   return graduationRequirementSourceItems
 })
 watch([currentModule, engineActiveSection], ([module, section]) => {
+  if (module === '专业引擎') {
+    void nextTick(syncEngineGraphState)
+  }
   const url = new URL(window.location.href)
   if (module === '专业引擎' && engineGraphViews.some(view => view === section)) {
     url.searchParams.set('view', section)
@@ -2361,7 +2408,7 @@ const portraitRecommendedCourses = (globalThis as typeof globalThis & {
   PortraitRecommendedCourses: { render: (jobId: string) => string }
 }).PortraitRecommendedCourses
 const portraitJobDistribution = (globalThis as typeof globalThis & {
-  PortraitJobDistribution: { render: (jobName: string, mode?: string) => string; handleClick: (event: MouseEvent) => boolean }
+  PortraitJobDistribution: { render: (jobName: string, mode?: string) => string; renderHotRegions: (jobName: string, limit?: number) => string; handleClick: (event: MouseEvent) => boolean }
 }).PortraitJobDistribution
 const selectedCompanyDetail = computed(() => getCompanyDetail(selectedCompanyId.value))
 const selectedNationalIndustryMetric = computed(() =>
@@ -3204,6 +3251,36 @@ const portraitPageSize = 12
 const currentPortraitPage = ref(1)
 const portraitSearchInput = ref('')
 const appliedPortraitSearchText = ref('')
+const portraitSearchFieldOptions = [
+  { value: 'name' as const, label: '岗位名称', placeholder: '请输入岗位名称' },
+  { value: 'region' as const, label: '地区', placeholder: '请输入地区' }
+]
+const portraitSearchField = ref<'name' | 'region'>('name')
+const portraitSearchFieldOpen = ref(false)
+const portraitSearchFieldMeta = computed(() =>
+  portraitSearchFieldOptions.find(option => option.value === portraitSearchField.value) ?? portraitSearchFieldOptions[0]
+)
+const selectPortraitSearchField = (value: 'name' | 'region') => {
+  portraitSearchField.value = value
+  portraitSearchFieldOpen.value = false
+  appliedPortraitSearchText.value = portraitSearchInput.value.trim()
+  currentPortraitPage.value = 1
+  void nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>('.portrait-toolbar-search input[type="search"]')
+    input?.focus({ preventScroll: true })
+  })
+}
+const handlePortraitSearchFieldOutsideClick = (event: MouseEvent) => {
+  if (!portraitSearchFieldOpen.value) return
+  if (event.target instanceof Element && event.target.closest('.portrait-search-field')) return
+  portraitSearchFieldOpen.value = false
+}
+const handlePortraitSearchFieldKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && portraitSearchFieldOpen.value) {
+    portraitSearchFieldOpen.value = false
+    document.querySelector<HTMLButtonElement>('[data-portrait-search-field-trigger]')?.focus({ preventScroll: true })
+  }
+}
 const portraitLevelOptions = ['全部', '初级', '中级', '高级']
 const portraitLevelFilter = ref('全部')
 const portraitSort = ref('default')
@@ -3215,8 +3292,16 @@ const portraitExperience = ref('')
 const portraitSalary = ref('')
 const portraitBusinessState = ref(IndustryDomain.load(localStorage))
 const refreshPortraitBusiness = () => { portraitBusinessState.value = IndustryDomain.load(localStorage); currentPortraitPage.value = 1 }
-onMounted(() => window.addEventListener('portrait-industry-change', refreshPortraitBusiness))
-onBeforeUnmount(() => window.removeEventListener('portrait-industry-change', refreshPortraitBusiness))
+onMounted(() => {
+  window.addEventListener('portrait-industry-change', refreshPortraitBusiness)
+  document.addEventListener('click', handlePortraitSearchFieldOutsideClick)
+  document.addEventListener('keydown', handlePortraitSearchFieldKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('portrait-industry-change', refreshPortraitBusiness)
+  document.removeEventListener('click', handlePortraitSearchFieldOutsideClick)
+  document.removeEventListener('keydown', handlePortraitSearchFieldKeydown)
+})
 const saveIndustryCompanyCategory = (id: string, event: Event) => {
   portraitBusinessState.value.companyCategories[id] = (event.target as HTMLSelectElement).value
   localStorage.setItem(IndustryDomain.storageKey, JSON.stringify(portraitBusinessState.value))
@@ -3236,7 +3321,7 @@ const portraitGroupScope = computed(() => IndustryDomain.portraitGroupScope(port
 }, portraitBusinessState.value.membership))
 watch(() => portraitGroupScope.value.group, group => { portraitGroupFilter.value = group; currentPortraitPage.value = 1 })
 watch([selectedIndustryChain, () => portraitScopeMajors.value.map(major => `${major.sourceLevel}:${major.code}`).join('|')], () => {
-  portraitGroupFilter.value = ''; portraitNodeFilter.value = ''; portraitMajorOnly.value = false; currentPortraitPage.value = 1
+  portraitGroupFilter.value = ''; portraitNodeFilter.value = ''; portraitMajorOnly.value = false; portraitSearchFieldOpen.value = false; currentPortraitPage.value = 1
 })
 const portraitBusinessGroups = computed(() => IndustryDomain.groups(portraitBusinessJobs.value, portraitBusinessState.value.membership))
 const portraitEducationOptions = computed(() => [...new Set(portraitBusinessJobs.value.map(j => j.education).filter(Boolean))])
@@ -3269,7 +3354,7 @@ const handleIndustryBusinessAction = (detail: { action: string; group?: string; 
     portraitGroupFilter.value = detail.group
     portraitLevelFilter.value = '全部'
     portraitEducation.value = ''; portraitExperience.value = ''; portraitSalary.value = ''
-    portraitSearchInput.value = ''; appliedPortraitSearchText.value = ''
+    portraitSearchInput.value = ''; appliedPortraitSearchText.value = ''; portraitSearchFieldOpen.value = false
     currentPortraitPage.value = 1
     void nextTick(() => document.querySelector('.portrait-list-head')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }
@@ -3289,7 +3374,7 @@ const openIndustryNodeDetail = (node: (typeof industrySankeyNodesForView.value)[
 watch(jobGroupsEnabled, enabled => {
   if (!enabled) { portraitGroupFilter.value = ''; portraitNodeFilter.value = '' }
 })
-watch([portraitMajorOnly, portraitSort, portraitGroupFilter, portraitEducation, portraitExperience, portraitSalary, portraitNodeFilter], () => { currentPortraitPage.value = 1 })
+watch([portraitMajorOnly, portraitSearchField, portraitSort, portraitGroupFilter, portraitEducation, portraitExperience, portraitSalary, portraitNodeFilter], () => { currentPortraitPage.value = 1 })
 
 const portraitJobDetails = computed(() =>
   PORTRAIT_JOB_PROFILES.map((job) => getPortraitJobDetail(job.id))
@@ -3609,7 +3694,10 @@ const demandSkillHeatTone = (value: number) => {
 }
 const filteredPortraitJobs = computed(() => IndustryDomain.filterJobs(jobGroupsEnabled.value || portraitMajorOnly.value ? portraitGroupScope.value.jobs : portraitBusinessJobs.value, {
   groupsEnabled: jobGroupsEnabled.value,
-  node: jobGroupsEnabled.value ? portraitNodeFilter.value : '', query: appliedPortraitSearchText.value, level: portraitLevelFilter.value, group: jobGroupsEnabled.value ? portraitGroupScope.value.group : '',
+  node: jobGroupsEnabled.value ? portraitNodeFilter.value : '',
+  name: portraitSearchField.value === 'name' ? appliedPortraitSearchText.value : '',
+  region: portraitSearchField.value === 'region' ? appliedPortraitSearchText.value : '',
+  level: portraitLevelFilter.value, group: jobGroupsEnabled.value ? portraitGroupScope.value.group : '',
   sort: portraitSort.value, education: portraitEducation.value, experience: portraitExperience.value, salary: portraitSalary.value
 }, portraitBusinessState.value, COURSE_NODES))
 const portraitPageCount = computed(() => Math.max(1, Math.ceil(filteredPortraitJobs.value.length / portraitPageSize)))
@@ -8518,7 +8606,7 @@ onBeforeUnmount(() => {
         <aside
           v-if="currentModule === '人才方案管理'"
           class="section-menu talent-module-menu talent-figma-menu"
-          aria-label="人才方案管理导航"
+          aria-label="培养方案导航"
         >
           <section class="talent-menu-group" :class="{ active: activeTalentSubsystem === 'ai' }">
             <div class="talent-menu-heading"><span class="talent-menu-icon talent-ai-icon" aria-hidden="true">✦</span><strong>方案修制定</strong></div>
@@ -9018,15 +9106,43 @@ onBeforeUnmount(() => {
                 </button>
               </template>
             </nav>
+            <div v-if="isEngineGraphMode" class="engine-sidebar-footer">
+              <div class="engine-graph-state-bar" role="group" aria-label="图谱数据状态切换">
+                <button
+                  type="button"
+                  class="engine-graph-state-btn"
+                  :class="{ 'is-active': !engineGraphHasData }"
+                  :aria-pressed="!engineGraphHasData"
+                  :disabled="!engineGraphHasData"
+                  data-engine-graph-action="initialize"
+                  @click="handleEngineGraphDataAction('initialize')"
+                >
+                  初始化
+                </button>
+                <button
+                  type="button"
+                  class="engine-graph-state-btn"
+                  :class="{ 'is-active': engineGraphHasData }"
+                  :aria-pressed="engineGraphHasData"
+                  :disabled="engineGraphHasData"
+                  data-engine-graph-action="fill"
+                  @click="handleEngineGraphDataAction('fill')"
+                >
+                  数据填充
+                </button>
+              </div>
+            </div>
           </aside>
 
           <section
+            ref="engineBoardRef"
             class="engine-board"
             :class="{
               'is-graph': currentEngineContentMode === 'graph',
               'is-domain': ['domain', 'ability', 'quality', 'problem', 'course-group'].includes(currentEngineContentMode),
               'is-placeholder': currentEngineContentMode === 'placeholder'
             }"
+            @engine-graph-state-change="onEngineGraphStateChange"
           >
             <section
               v-if="currentEngineContentMode === 'graph'"
@@ -10470,32 +10586,77 @@ onBeforeUnmount(() => {
               </template>
 
               <template v-else-if="currentJobResearchTab === 'portrait'">
-                <IndustryBusinessPanel v-if="jobGroupsEnabled || portraitScopeMajors.length" :context="{ jobGroupsEnabled, kind: 'group-overview', group: portraitGroupFilter, jobs: portraitBusinessJobs, majorOnly: portraitMajorOnly, scope: portraitGroupScope }" @action="handleIndustryBusinessAction" />
-
                 <section class="research-card">
                   <div class="research-card-head portrait-list-head">
-                    <h3>岗位列表</h3>
-                    <div class="portrait-list-tools">
-                      <label class="portrait-level-filter"><span>岗位排序</span><select v-model="portraitSort" aria-label="岗位排序"><option value="default">默认排序</option><option value="demand">需求量从高到低</option><option value="match">专业匹配度从高到低</option><option value="salary">薪资从高到低</option></select></label>
-                      <label class="portrait-level-filter">
-                        <span>岗位等级</span>
-                        <select v-model="portraitLevelFilter" @change="applyPortraitLevelFilter" aria-label="按岗位等级筛选">
-                          <option v-for="level in portraitLevelOptions" :key="level" :value="level">
-                            {{ level }}
-                          </option>
-                        </select>
+                    <div class="portrait-list-head-left">
+                      <h3 class="portrait-list-title">
+                        <svg class="portrait-list-title-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5L9.9 6.1L14.5 8L9.9 9.9L8 14.5L6.1 9.9L1.5 8L6.1 6.1L8 1.5Z" fill="currentColor" /></svg>
+                        <span>岗位列表</span>
+                        <span class="portrait-list-count">({{ filteredPortraitJobs.length }})</span>
+                      </h3>
+                      <div class="portrait-toolbar-search" :class="{ 'is-open': portraitSearchFieldOpen }">
+                        <div class="portrait-search-field" :class="{ open: portraitSearchFieldOpen }">
+                          <button
+                            type="button"
+                            class="portrait-search-field-trigger"
+                            data-portrait-search-field-trigger
+                            aria-haspopup="listbox"
+                            :aria-expanded="portraitSearchFieldOpen"
+                            :aria-label="`搜索维度：${portraitSearchFieldMeta.label}`"
+                            @click.stop="portraitSearchFieldOpen = !portraitSearchFieldOpen"
+                          >
+                            <span class="portrait-search-field-label">{{ portraitSearchFieldMeta.label }}</span>
+                            <svg class="portrait-search-field-arrow" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                          </button>
+                          <div
+                            v-if="portraitSearchFieldOpen"
+                            class="portrait-search-field-menu"
+                            data-portrait-search-field-menu
+                            role="listbox"
+                            aria-label="选择搜索维度"
+                          >
+                            <button
+                              v-for="option in portraitSearchFieldOptions"
+                              :key="option.value"
+                              type="button"
+                              class="portrait-search-field-option"
+                              :data-portrait-search-field-option="option.value"
+                              role="option"
+                              :aria-selected="portraitSearchField === option.value"
+                              @click.stop="selectPortraitSearchField(option.value)"
+                            >
+                              <svg v-if="option.value === 'name'" class="portrait-search-field-option-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.2" y="4.2" width="11.6" height="8.6" rx="1.6" stroke="currentColor" stroke-width="1.3" /><path d="M5.6 4.2V3.2C5.6 2.65 6.05 2.2 6.6 2.2H9.4C9.95 2.2 10.4 2.65 10.4 3.2V4.2" stroke="currentColor" stroke-width="1.3" /></svg>
+                              <svg v-else class="portrait-search-field-option-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 13.8C8 13.8 12.2 10.2 12.2 6.7C12.2 4.38 10.32 2.5 8 2.5C5.68 2.5 3.8 4.38 3.8 6.7C3.8 10.2 8 13.8 8 13.8Z" stroke="currentColor" stroke-width="1.3" /><circle cx="8" cy="6.7" r="1.5" stroke="currentColor" stroke-width="1.3" /></svg>
+                              <span class="portrait-search-field-option-text">{{ option.label }}</span>
+                              <svg v-if="portraitSearchField === option.value" class="portrait-search-field-check" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7.3L5.7 10L11 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                            </button>
+                          </div>
+                        </div>
+                        <svg class="portrait-toolbar-search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.8" stroke="currentColor" stroke-width="1.4" /><path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+                        <input
+                          v-model="portraitSearchInput"
+                          type="search"
+                          :aria-label="`搜索${portraitSearchFieldMeta.label}`"
+                          :placeholder="portraitSearchFieldMeta.placeholder"
+                          @keyup.enter="searchPortraitJobs"
+                          @input="appliedPortraitSearchText = portraitSearchInput.trim(); currentPortraitPage = 1"
+                        />
+                      </div>
+                      <label v-if="jobGroupsEnabled || portraitScopeMajors.length" class="portrait-major-only">
+                        <input
+                          v-model="portraitMajorOnly"
+                          type="checkbox"
+                          data-group-major-only
+                          @change="portraitNodeFilter = ''; currentPortraitPage = 1"
+                        />
+                        <span>仅看本专业</span>
                       </label>
-                      <span>共 {{ filteredPortraitJobs.length }} 个岗位画像，点击卡片查看详情</span>
+                    </div>
+                    <div v-if="jobGroupsEnabled" class="portrait-list-head-right">
+                      <IndustryBusinessPanel :context="{ jobGroupsEnabled, kind: 'group-overview', group: portraitGroupFilter, jobs: portraitBusinessJobs, majorOnly: portraitMajorOnly, scope: portraitGroupScope }" @action="handleIndustryBusinessAction" />
                     </div>
                   </div>
-                  <div class="portrait-domain-filters">
-                    <label>学历<select v-model="portraitEducation" aria-label="按学历筛选"><option value="">全部</option><option v-for="value in portraitEducationOptions" :key="value">{{ value }}</option></select></label>
-                    <label>经验<select v-model="portraitExperience" aria-label="按经验筛选"><option value="">全部</option><option v-for="value in portraitExperienceOptions" :key="value">{{ value }}</option></select></label>
-                    <label>薪资<select v-model="portraitSalary" aria-label="按薪资筛选"><option value="">全部</option><option value="high">薪资中点 ≥ 15K</option><option value="low">薪资中点 &lt; 15K</option></select></label>
-                    <button v-if="portraitMajorOnly || portraitGroupFilter || portraitEducation || portraitExperience || portraitSalary" type="button" class="secondary-action" @click="portraitMajorOnly = false; portraitGroupFilter = ''; portraitEducation = ''; portraitExperience = ''; portraitSalary = ''">清空筛选</button>
-                  </div>
                   <p v-if="portraitNodeFilter" class="portrait-domain-meta">当前产业环节：{{ portraitNodeFilter }} <button type="button" class="secondary-action" @click="portraitNodeFilter = ''">查看全部岗位</button></p>
-                  <div v-if="portraitSort === 'match'" class="portrait-domain-meta">匹配度 = 已确认有课程支撑的能力项 / 岗位全部能力项。尚未校准时显示 0%，不代表实际培养质量。</div>
                   <div v-if="filteredPortraitJobs.length === 0" class="portrait-empty-result">
                     未找到匹配岗位，请调整筛选条件。
                   </div>
@@ -12849,6 +13010,8 @@ onBeforeUnmount(() => {
           <section class="portrait-dialog-section" data-portrait-recommended-courses v-html="portraitRecommendedCourses.render(selectedPortraitJobId)"></section>
 
           <section class="portrait-dialog-section" data-portrait-job-distribution @click="portraitJobDistribution.handleClick($event)" v-html="portraitJobDistribution.render(selectedPortraitJobDetail.name)"></section>
+
+          <section class="portrait-dialog-section" data-portrait-hot-regions v-html="portraitJobDistribution.renderHotRegions(selectedPortraitJobDetail.name)"></section>
         </div>
       </section>
     </div>

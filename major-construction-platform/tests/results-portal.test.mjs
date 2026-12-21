@@ -586,6 +586,13 @@ test('top navigation displays the job module as 产教模型 while keeping its r
   assert.doesNotMatch(staticHtml, /data-module="job"><span class="tab-icon">◎<\/span>岗位中心<\/button>/)
 })
 
+test('top navigation displays the talent module as 培养方案 while keeping its route key', () => {
+  assert.match(appConfig, /\{ label: '人才方案管理', displayLabel: '培养方案', icon: '▣' \}/)
+  assert.match(appVue, /\{\{ item\.displayLabel \?\? item\.label \}\}/)
+  assert.match(staticHtml, /data-module="talent"><span class="tab-icon">▣<\/span>培养方案<\/button>/)
+  assert.doesNotMatch(staticHtml, /data-module="talent"><span class="tab-icon">▣<\/span>人才方案管理<\/button>/)
+})
+
 test('results portal navigation places 岗位中心 before 课程体系', () => {
   const navMatch = appSource.match(/const resultsPortalNav = \[([\s\S]*?)\]/)
   assert.ok(navMatch)

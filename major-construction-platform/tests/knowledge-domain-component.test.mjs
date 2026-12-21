@@ -1050,3 +1050,42 @@ test('图示说明保留星图专属标记和关联虚线，省略轨道条目�
   assert.doesNotMatch(legend,/培养目标轨道|现场测量|模型与协同|data-act="atlas-domain"/)
   assert.match(legend,/kdg-legend-domain/)
 })
+
+test('已有图谱时生成下拉包含使用课程群图谱，点击先弹出覆盖强提醒，确认后覆盖数据', () => {
+  const { panel, env, records } = fixture()
+  vm.runInContext(readFileSync(new URL('../src/knowledge-domain/model.js', import.meta.url), 'utf8'), env)
+  panel.context = {
+    ...panel.context,
+    curriculumRevision: 'archive-v1',
+    courses: [{ id: 'a', name: '档案课程', topics: [{ name: '档案单元', sections: [{ name: '档案主题', points: ['档案知识点'] }] }] }]
+  }
+  panel.graph = makeGraph('甲专业')
+  panel.fileNames = ['原有资料.docx']
+  panel.pointFilter = 'cross-domain'
+  panel.save()
+  const beforeRecord = records.get(panel.storageKey)
+  Object.getPrototypeOf(panel).renderWorkspace.call(panel)
+  assert.match(panel.innerHTML, /kdg-method-options[\s\S]*data-act="use-course-group"[\s\S]*使用课程群图谱/)
+
+  const dialogs = []
+  panel.addDialog = (title, body, footer, description, options) => {
+    dialogs.push({ title, body, footer, description, options })
+  }
+  panel.contains = () => true
+  panel.onClick({ target: { closest: selector => selector === 'button[data-act]' ? { dataset: { act: 'use-course-group' } } : null } })
+
+  assert.equal(dialogs.length, 1)
+  assert.equal(dialogs[0].options?.alert, true)
+  assert.match(dialogs[0].title, /覆盖/)
+  assert.match(dialogs[0].body, /kdg-delete-warning[\s\S]*覆盖/)
+  assert.match(dialogs[0].footer, /data-act="confirm-use-course-group"/)
+  assert.equal(panel.graph.mode, 'local')
+  assert.equal(records.get(panel.storageKey), beforeRecord)
+
+  panel.onClick({ target: { closest: selector => selector === 'button[data-act]' ? { dataset: { act: 'confirm-use-course-group' } } : null } })
+  assert.equal(panel.graph.mode, 'course-group')
+  assert.equal(panel.graph.courseOnly, true)
+  assert.equal(panel.fileNames.length, 0)
+  assert.equal(panel.pointFilter, '')
+  assert.deepEqual(JSON.parse(records.get(panel.storageKey)), { courseGroup: true })
+})

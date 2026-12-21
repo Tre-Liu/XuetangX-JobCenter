@@ -120,14 +120,54 @@
     const all = abilities(job), matched = all.filter(a => courseIds(a, job, courseList, edits).length).length
     return { total: all.length, matched, percent: all.length ? Math.round(matched / all.length * 1000) / 10 : 0 }
   }
+  function jobRegions(job) {
+    const regions = []
+    const add = value => {
+      const text = String(value || '').trim()
+      if (text && !regions.includes(text)) regions.push(text)
+    }
+    if (job?.region) add(job.region)
+    if (Array.isArray(job?.hotRegions)) job.hotRegions.forEach(add)
+    for (const city of root.PortraitJobDistribution?.getHotRegions?.(job?.name) || []) add(city)
+    return regions
+  }
+  function jobRegionTerms(job) {
+    const terms = new Set(jobRegions(job))
+    for (const term of root.PortraitJobDistribution?.getHotRegionSearchTerms?.(job?.name) || []) {
+      const text = String(term || '').trim()
+      if (text) terms.add(text)
+    }
+    return [...terms]
+  }
+  function portraitRegionOptions(jobs = []) {
+    const counts = new Map()
+    for (const job of jobs) {
+      for (const region of jobRegions(job)) counts.set(region, (counts.get(region) || 0) + 1)
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+      .map(([name]) => name)
+  }
   function filterJobs(jobs, filters = {}, state = {}, courseList = []) {
+    const nameQuery = (filters.name || '').trim().toLowerCase()
     const query = (filters.query || '').trim().toLowerCase()
+    const region = (filters.region || '').trim().toLowerCase()
     const rows = jobs.filter(job => (!filters.level || filters.level === '全部' || job.level === filters.level) &&
       (filters.groupsEnabled === false || !filters.group || groupName(job, state.membership) === filters.group) &&
       (filters.groupsEnabled === false || !filters.node || definitions.some(d => d[0] === groupName(job, state.membership) && d[3].includes(filters.node))) &&
       (!filters.education || job.education === filters.education) && (!filters.experience || job.experience === filters.experience) &&
       (!filters.salary || (filters.salary === 'high' ? salary(job.salary) >= 15 : salary(job.salary) < 15)) &&
-      (!query || [job.name, job.chain, job.node, job.summary, filters.groupsEnabled === false ? '' : groupName(job, state.membership), ...(job.skills || []), ...Object.values(job.abilities || {}).flat()].join(' ').toLowerCase().includes(query)))
+      (!region || region === '全部' || jobRegionTerms(job).some(term => term.toLowerCase() === region || term.toLowerCase().includes(region))) &&
+      (!nameQuery || String(job.name || '').toLowerCase().includes(nameQuery)) &&
+      (!query || [
+        job.name,
+        job.chain,
+        job.node,
+        job.summary,
+        filters.groupsEnabled === false ? '' : groupName(job, state.membership),
+        ...(job.skills || []),
+        ...Object.values(job.abilities || {}).flat()
+      ].join(' ').toLowerCase().includes(query)))
     return rows.sort((a, b) => filters.sort === 'demand' ? number(b.demand) - number(a.demand) : filters.sort === 'match' ? coverage(b, courseList, state.relations).percent - coverage(a, courseList, state.relations).percent : filters.sort === 'salary' ? salary(b.salary) - salary(a.salary) : 0)
   }
   function load(storage) {
@@ -146,5 +186,5 @@
     }
     return result
   }
-  root.IndustryDomain = { chains, industries, definitions, trends, applications, storageKey, number, salary, groupName, portraitTags, groups, portraitMajors, portraitCurriculumMatch, portraitGroupScope, abilities, courseIds, coverage, filterJobs, load, validateRelations }
+  root.IndustryDomain = { chains, industries, definitions, trends, applications, storageKey, number, salary, groupName, portraitTags, portraitRegionOptions, groups, portraitMajors, portraitCurriculumMatch, portraitGroupScope, abilities, courseIds, coverage, filterJobs, load, validateRelations }
 })(globalThis)

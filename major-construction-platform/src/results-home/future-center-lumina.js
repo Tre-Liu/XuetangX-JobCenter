@@ -177,13 +177,14 @@
         en: 'Resource Center',
         group: 'learn',
         liveTab: 'resource-courseware',
-        line: '交互课件、教学百宝箱、学科智能体与学习型工作任务库，教与学的数智资源触手可及。',
+        line: '交互课件、教学百宝箱、学科智能体、学习型工作任务库与全周期课程资源，教与学的数智资源触手可及。',
         say: '教与学的资源，都在手边。',
         mods: [
           { n: '交互课件', d: `汇聚 ${cwCount || 12} 项沉浸式仿真实验与探究式交互课件，课堂内外随取随用。`, v: 'ware', liveTab: 'resource-courseware' },
           { n: '教学百宝箱', d: `集成 ${tbCount || 24} 类按课程与教学场景聚合的微工具、案例与备课素材。`, v: 'tiles', liveTab: 'resource-toolbox' },
           { n: '学科智能体', d: `内置 ${agCount || 12} 位懂本专业的学科导学、实验诊断与工艺分析 AI 助教。`, v: 'chat', liveTab: 'resource-agents' },
           { n: '学习型工作任务库', d: `覆盖 ${taskCount || 10} 项源自企业真实岗位的典型工作任务，按六阶段闭环组织。`, v: 'kanban', liveTab: 'resource-tasks' },
+          { n: '课程资源', d: `按 8 学期与 5 类课程立体编排 ${(data.courseResources || []).length || 30} 门课程封面、简介与多媒体数字资源。`, v: 'courses', liveTab: 'resource-courses' },
         ],
       },
       {
@@ -251,6 +252,7 @@
         say: '用数据，看清下一步。',
         mods: [
           { n: '专业全局概览', d: '培养目标、毕业要求、课程体系与数智资源全景汇于一屏。', v: 'kpi', liveTab: 'decision-overview' },
+          { n: '专业达成度分析', d: '毕业要求达成态势仪表盘、雷达对比与课程支撑明细。', v: 'kpi', liveTab: 'decision-attainment' },
           { n: 'AI 课程运行监测', d: 'AI 课程调用中枢、智能体活跃趋势与运行预警实时监测。', v: 'line', liveTab: 'decision-ai-course' },
           { n: '个性化学习路径', d: '依据学习进度与岗位目标，生成自适应学习方案与成长画像。', v: 'path', liveTab: 'decision-learning-path' },
         ],
@@ -1241,6 +1243,9 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         break
       case 'kanban':
         html = `<div class="flc3-mk" style="flex-direction:row">${[['上游元件', ['CRISPR靶点设计', '表达载体构建']], ['中游发酵', ['种子罐扩大培养', '补料分批调控']], ['下游质控', ['层析纯化验证', '零废弃衡算']]].map(([h, items]) => `<div style="flex:1;display:flex;flex-direction:column;gap:7px;background:rgba(15,31,48,.035);border-radius:10px;padding:9px"><div class="flc3-mk__ttl">${h}<span>${items.length}</span></div>${items.map((t, i) => `<div class="flc3-mk__c"><div style="font-size:11px">${t}</div><div style="display:flex;gap:4px;margin-top:5px"><span class="flc3-mk__pill">真实岗位</span><span class="flc3-mk__pill">${4 + i * 2} 学时</span></div></div>`).join('')}</div>`).join('')}</div>`
+        break
+      case 'courses':
+        html = `<div class="flc3-mk"><div class="flc3-mk__ttl">课程资源矩阵<span>8 学期 · 5 类课程</span></div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:9px;flex:1">${[['第一年 第一学期', '普通生物学 A', '专业基础课'], ['第一年 第二学期', '微生物学 B', '专业核心课'], ['第二年 第三学期', '生物化学 B', '专业核心课'], ['第三年 第五学期', '智能基因编辑与合成生物学', '专业核心课']].map(([term, name, tag]) => `<div class="flc3-mk__c" style="display:flex;flex-direction:column;justify-content:space-between;gap:5px"><div class="flc3-mk__k">${term}</div><div style="font-size:11.5px;font-weight:600">${name}</div><div><span class="flc3-mk__pill">${tag}</span></div></div>`).join('')}</div></div>`
         break
       case 'chain': {
         const st = [

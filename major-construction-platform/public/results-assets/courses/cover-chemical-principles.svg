@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="56%" stop-color="#0369a1"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="76%" cy="44%" r="48%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect width="1280" height="720" fill="url(#grid)"/>
+  <rect width="1280" height="720" fill="url(#glow)"/>
+  <g transform="translate(600,150)" fill="none" stroke="#38bdf8" stroke-linecap="round">
+        <path d="M20 120 C140 40, 260 200, 380 120 C460 70, 520 110, 580 80" stroke-width="4" stroke-opacity="0.85"/>
+        <path d="M20 210 C150 130, 250 290, 390 200 C470 150, 520 190, 580 160" stroke-width="3" stroke-opacity="0.55"/>
+        <path d="M20 300 C160 220, 260 360, 400 280 C480 230, 530 270, 580 240" stroke-width="2.5" stroke-opacity="0.35"/>
+        <circle cx="210" cy="126" r="14" fill="#38bdf8" fill-opacity="0.4" stroke-width="2.5"/>
+        <circle cx="390" cy="200" r="18" fill="#fff" fill-opacity="0.32" stroke-width="2.5"/>
+      </g>
+  <g fill="#ffffff" fill-opacity="0.55">
+    <circle cx="140" cy="140" r="4"/><circle cx="210" cy="540" r="3"/><circle cx="520" cy="110" r="5"/>
+    <circle cx="1140" cy="140" r="4.5"/><circle cx="1180" cy="580" r="3.5"/><circle cx="620" cy="610" r="4"/>
+  </g>
+</svg>

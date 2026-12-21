@@ -66,7 +66,7 @@ test('top group overview includes ungrouped jobs in all jobs and switches to a s
   panel.state = { membership: {}, relations: {} }
   const ungrouped = { id: 'ungrouped', name: '工程数据专员', demand: 7, salary: '10K–20K' }
   panel.data = { kind: 'group-overview', jobs: [...group.members, ungrouped], group: '' }
-  assert.match(panel.groupOverview(), /data-group-filter="" aria-pressed="true">不限<span class="portrait-group-count">2 个岗位<\/span>/)
+  assert.match(panel.groupOverview(), /data-group-filter="" aria-pressed="true">全部<span class="portrait-group-count">2 个岗位<\/span>/)
   assert.doesNotMatch(panel.groupOverview(), /portrait-group-info|ib-metrics|<h4>全部岗位<\/h4>/)
   assert.doesNotMatch(panel.groupOverview(), /data-export|导出/)
   assert.deepEqual(Array.from(panel.groupExport()), [group])

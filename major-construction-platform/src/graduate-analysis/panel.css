@@ -235,7 +235,7 @@ graduate-analysis :focus-visible {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding-bottom: 72px;
+  padding-bottom: 76px;
 }
 
 .grad-viewport-page {
@@ -622,12 +622,18 @@ graduate-analysis .ea-card-head p {
   width: 156px;
 }
 
-/* Internal Scrollable Table Container */
+/* Table Container */
 .graduate-scroll {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  overscroll-behavior: contain;
+}
+.grad-tab-body.is-viewport .graduate-scroll {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .graduate-table {
@@ -655,11 +661,90 @@ graduate-analysis .ea-card-head p {
   font-weight: 500;
   white-space: nowrap;
 }
+.graduate-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
 .graduate-table tbody tr:nth-child(even) {
   background: transparent;
 }
 .graduate-table tbody tr:hover {
   background: rgba(61, 123, 255, 0.05);
+}
+
+/* Table Pagination Bar */
+.grad-pagination-slot {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+.grad-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(16, 63, 183, 0.09);
+}
+.grad-pagination.is-single {
+  justify-content: flex-start;
+}
+.grad-pagination-info {
+  color: #7080a4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.grad-pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.grad-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid rgba(16, 63, 183, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #495d87;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.grad-page-btn.is-nav {
+  font-size: 16px;
+  line-height: 1;
+}
+.grad-page-btn:hover:not(:disabled):not(.is-active) {
+  border-color: #9ebcf8;
+  background: #ffffff;
+  color: #1f56bd;
+}
+.grad-page-btn.is-active {
+  border-color: #2f6fff;
+  background: #2f6fff;
+  color: #ffffff;
+}
+.grad-page-btn:disabled {
+  border-color: rgba(16, 63, 183, 0.08);
+  background: rgba(255, 255, 255, 0.45);
+  color: #aeb8cc;
+  cursor: not-allowed;
+}
+.grad-page-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  color: #7080a4;
+  font-size: 13px;
+  user-select: none;
 }
 
 /* Medal Rank Badges */
@@ -971,13 +1056,59 @@ graduate-analysis .ea-card-head p {
 }
 .grad-dest-tables-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr);
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
 }
+.grad-dest-tables-row .grad-inline-filterbar {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.grad-dest-tables-row .grad-mini-pills {
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.grad-dest-tables-row .grad-mini-pills::-webkit-scrollbar {
+  display: none;
+}
+.grad-dest-tables-row .grad-mini-pills button {
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+.grad-dest-tables-row .grad-search-box.is-compact {
+  flex: 1 1 132px;
+  min-width: 120px;
+  max-width: 188px;
+  padding: 5px 10px;
+}
+.grad-dest-tables-row .grad-search-box.is-compact input {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
 .grad-fixed-ledger .graduate-scroll {
-  max-height: 440px;
-  min-height: 300px;
+  max-height: none;
+  min-height: 483px;
+}
+.grad-fixed-ledger .graduate-table {
+  table-layout: fixed;
+}
+.grad-fixed-ledger .graduate-table thead th {
+  height: 51px;
+  padding: 14px 18px;
+}
+.grad-fixed-ledger .graduate-table tbody :is(th, td) {
+  height: 54px;
+  padding: 12px 18px;
+}
+.grad-fixed-ledger .grad-school-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .grad-study-overview-card {
   display: flex;
@@ -1251,17 +1382,85 @@ graduate-analysis .ea-card-head p {
 }
 .grad-tag-wrap {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
 }
 .grad-topic-chip {
-  padding: 3px 9px;
+  flex: 0 1 auto;
+  max-width: 140px;
+  padding: 3px 8px;
   border-radius: 6px;
   background: #dce8ff;
   border: 0;
   color: #3a568f;
   font-size: 12px;
   line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grad-topic-chip.is-more {
+  flex: 0 0 auto;
+  max-width: none;
+  background: #e8eefc;
+  color: #365ec9;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.grad-tag-wrap.has-tooltip {
+  cursor: pointer;
+}
+.grad-tag-wrap.has-tooltip:hover .grad-topic-chip.is-more,
+.grad-tag-wrap.has-tooltip:focus-visible .grad-topic-chip.is-more {
+  background: #2f6fff;
+  color: #ffffff;
+}
+.grad-direction-tooltip {
+  position: absolute;
+  z-index: 40;
+  max-width: 380px;
+  padding: 12px 14px;
+  border: 1px solid rgba(47, 111, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 12px 28px rgba(20, 35, 70, 0.16);
+  pointer-events: none;
+}
+.grad-tooltip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(16, 63, 183, 0.09);
+}
+.grad-tooltip-head strong {
+  color: #142346;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.grad-tooltip-head span {
+  color: #7080a4;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.grad-tooltip-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.grad-tooltip-chip {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #eef4ff;
+  color: #2c4e9b;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 /* === Badges === */
@@ -1771,10 +1970,10 @@ graduate-analysis .ea-bar-track {
   cursor: pointer;
 }
 .grad-table-scroll {
-  max-height: 440px;
-  overflow: auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 .grad-unit-table .col-rank {
   width: 64px;
@@ -1854,9 +2053,6 @@ graduate-analysis .ea-bar-track {
   }
   .grad-viewport-page {
     flex: 0 0 auto;
-  }
-  .grad-ledger-card .graduate-scroll {
-    max-height: 360px;
   }
 }
 

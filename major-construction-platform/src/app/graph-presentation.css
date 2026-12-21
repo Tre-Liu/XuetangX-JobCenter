@@ -4,8 +4,8 @@
     to { opacity: 1; }
   }
   @keyframes engine-graph-bloom {
-    from { opacity: 0; scale: .68; }
-    to { opacity: 1; scale: 1; }
+    from { opacity: 0; transform: translate(-50%,-50%) scale(.58); }
+    to { transform: translate(-50%,-50%) scale(1); }
   }
   @keyframes engine-graph-rise {
     from { opacity: 0; translate: 0 14px; }
@@ -16,21 +16,130 @@
     to { clip-path: circle(150vmax at var(--graph-theme-x) var(--graph-theme-y)); }
   }
 
-  .ad-honeycomb[data-graph-enter] .ad-board { animation: engine-graph-appear .55s both; }
-  .ad-honeycomb[data-graph-enter] .ad-cell { animation: engine-graph-bloom .46s cubic-bezier(.2,.78,.25,1) both; }
-  .ad-honeycomb[data-graph-enter] .ad-core { animation-delay: .08s; }
-  .ad-honeycomb[data-graph-enter] .ad-point { animation-delay: .16s; }
+  .ad-honeycomb[data-graph-enter] .ad-board { animation: engine-graph-appear .55s backwards; }
+  .ad-honeycomb[data-graph-enter] .ad-cell { animation: engine-graph-bloom .46s var(--ad-enter-delay, .08s) cubic-bezier(.22,1,.36,1) backwards; }
+  .ad-honeycomb[data-graph-enter] .ad-core { animation-delay: var(--ad-enter-delay, .08s); }
+  .ad-honeycomb[data-graph-enter] .ad-point { animation-delay: var(--ad-enter-delay, .16s); }
 
-  .qg-map[data-graph-enter] :is(.qg-finial,.qg-roof,.qg-beam,.qg-pillar) {
-    animation: engine-graph-rise .5s cubic-bezier(.2,.78,.25,1) both;
+  @keyframes engine-qg-drop {
+    from { opacity: 0; transform: translateY(-12px) scale(.97); }
+    to { opacity: 1; transform: none; }
   }
-  .qg-map[data-graph-enter] .qg-pillar { animation-delay: .1s; }
-  .qg-map[data-graph-enter] .qg-pillar:nth-child(3n+2) { animation-delay: .16s; }
-  .qg-map[data-graph-enter] .qg-pillar:nth-child(3n) { animation-delay: .22s; }
+  @keyframes engine-qg-beam {
+    from { opacity: 0; transform: scaleX(.78); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-qg-pillar {
+    from { opacity: 0; transform: translateY(24px) scaleY(.94); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-qg-plaque {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-qg-base {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-pp-spine {
+    from { opacity: 0; transform: scaleX(0); }
+    to { opacity: 1; transform: scaleX(1); }
+  }
+  @keyframes engine-pp-draw {
+    0% { opacity: 0; stroke-dashoffset: 1.02; }
+    12% { opacity: 1; }
+    100% { opacity: 1; stroke-dashoffset: 0; }
+  }
+  @keyframes engine-pp-joint {
+    from { opacity: 0; transform: scale(.35); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-pp-hub {
+    0% { opacity: 0; transform: translateX(18px) scale(.84); }
+    70% { opacity: 1; transform: translateX(-2px) scale(1.02); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes engine-pp-core {
+    from { opacity: 0; transform: translateY(var(--pp-dy, 14px)) scale(.93); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes engine-pp-point {
+    from { opacity: 0; transform: translateX(12px) scale(.96); }
+    to { opacity: 1; transform: none; }
+  }
 
-  .pp-scene[data-graph-enter] svg { animation: engine-graph-appear .48s both; }
-  .pp-scene[data-graph-enter] button { animation: engine-graph-rise .48s .08s cubic-bezier(.2,.78,.25,1) both; }
-  .pp-scene[data-graph-enter] button.pp-point { animation-delay: .17s; }
+  .qg-map[data-graph-enter] .qg-finial {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-qg-drop .42s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .qg-roof > .cx-anim {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-qg-drop .48s .04s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .qg-beam {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-qg-beam .44s .08s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .cx-pillar > .cx-anim {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: engine-qg-pillar .52s var(--qg-enter-delay, .1s) cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .cx-plq > .cx-anim {
+    animation: engine-qg-plaque .42s var(--qg-enter-delay, .16s) cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .pguide {
+    animation: engine-graph-appear .38s .26s backwards;
+  }
+  .qg-map[data-graph-enter] .qg-foundation > .cx-anim {
+    animation: engine-qg-base .48s .16s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  .qg-map[data-graph-enter] .qg-foundation-steps {
+    animation: engine-qg-base .44s .22s cubic-bezier(.22,1,.36,1) backwards;
+  }
+
+  svg.cx-svg.pb[data-graph-enter] .pb-spine-bar {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: engine-pp-spine .52s cubic-bezier(.45,0,.2,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .hub > .cx-anim {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-pp-hub .52s .22s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pbone .pb-joint {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-pp-joint .28s calc(.24s + var(--pp-o, 0) * 65ms) cubic-bezier(.22,1,.36,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pbone:not(.gh) .pb-bone-main {
+    stroke-dasharray: 1.02;
+    animation: engine-pp-draw .4s calc(.28s + var(--pp-o, 0) * 65ms) cubic-bezier(.3,.7,.2,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pbone .pb-twig {
+    stroke-dasharray: 1.02;
+    animation: engine-pp-draw .3s calc(.44s + var(--pp-o, 0) * 65ms + var(--pp-k, 0) * 35ms) cubic-bezier(.3,.7,.2,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pbone .pb-twig-dot {
+    animation: engine-graph-appear .24s calc(.42s + var(--pp-o, 0) * 65ms + var(--pp-k, 0) * 35ms) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pbone .pb-sub-link {
+    animation: engine-graph-appear .3s calc(.56s + var(--pp-o, 0) * 65ms) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pq1 > .cx-anim {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: engine-pp-core .46s calc(.44s + var(--pp-o, 0) * 65ms) cubic-bezier(.22,1,.36,1) backwards;
+  }
+  svg.cx-svg.pb[data-graph-enter] .pq2 > .cx-anim {
+    transform-box: fill-box;
+    transform-origin: right center;
+    animation: engine-pp-point .38s calc(.5s + var(--pp-o, 0) * 65ms + var(--pp-k, 0) * 35ms) cubic-bezier(.22,1,.36,1) backwards;
+  }
   .kdg-scene[data-graph-enter] { animation: engine-graph-appear .65s cubic-bezier(.2,.78,.25,1) both; }
 
   .engine-major-graph .opendesign-graph-frame-shell[data-graph-enter] {

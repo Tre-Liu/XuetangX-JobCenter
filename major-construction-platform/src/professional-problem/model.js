@@ -2,12 +2,66 @@
 ;(function (root) {
   const dimensions = ['产业发展','岗位动态','技术演进','社会共性','人才培养','政策标准','其他']
   const clean = value => String(value ?? '').trim()
+  const maxDimensionLen = 30
+  function normalizeMeta(meta) {
+    if (!meta || typeof meta !== 'object') return {}
+    const pick = (key, max, allowEmpty = false) => {
+      if (!Object.hasOwn(meta, key) || meta[key] == null) return undefined
+      const value = meta[key]
+      if (typeof value !== 'string' || value.length > max) throw new Error('节点文本无效或超出字数限制。')
+      const trimmed = clean(value)
+      return trimmed || (allowEmpty ? '' : undefined)
+    }
+    const out = {}
+    const fields = [
+      ['originTitle', 24, false],
+      ['originSubtitle', 36, true],
+      ['hubTitle', 40, false],
+      ['hubSubtitle', 40, true],
+      ['hubSummary', 60, false],
+    ]
+    for (const [key, max, allowEmpty] of fields) {
+      const val = pick(key, max, allowEmpty)
+      if (val !== undefined) out[key] = val
+    }
+    return out
+  }
+  const levelSheets = [
+    { depth: 1, title: '一级问题', headers: ['一级问题名称*','问题维度','问题描述','答案描述'] },
+    { depth: 2, title: '二级问题', headers: ['所属一级问题*','二级问题名称*','问题描述','答案描述'] },
+    { depth: 3, title: '三级问题', headers: ['所属二级问题*','三级问题名称*','问题描述','答案描述'] },
+    { depth: 4, title: '四级问题', headers: ['所属三级问题*','四级问题名称*','问题描述','答案描述'] },
+    { depth: 5, title: '五级问题', headers: ['所属四级问题*','五级问题名称*','问题描述','答案描述'] },
+  ]
   const headers = {
-    一级问题:['一级问题名称*','问题维度','问题描述','答案描述','编制依据'],
-    二级问题:['所属一级问题*','二级问题名称*','问题描述','答案描述','编制依据'],
-    下级问题:['上级问题路径*','问题名称*','问题描述','答案描述','编制依据'],
+    一级问题:['一级问题名称*','问题维度','问题描述','答案描述'],
+    二级问题:['所属一级问题*','二级问题名称*','问题描述','答案描述'],
+    三级问题:['所属二级问题*','三级问题名称*','问题描述','答案描述'],
+    四级问题:['所属三级问题*','四级问题名称*','问题描述','答案描述'],
+    五级问题:['所属四级问题*','五级问题名称*','问题描述','答案描述'],
+    下级问题:['上级问题路径*','问题名称*','问题描述','答案描述'],
   }
   const limit = 8, maxDepth = 5, pathSeparator = ' > '
+  // Collect all nodes at each depth (3..5) with parent reference (parent name if unique at depth-1, else full path).
+  function levelRows(items) {
+    const byDepth = { 3: [], 4: [], 5: [] }
+    const parentCounts = { 2: new Map(), 3: new Map(), 4: new Map() }
+    const countParents = (node, depth) => {
+      if (depth >= 2 && depth <= 4) parentCounts[depth].set(node.name, (parentCounts[depth].get(node.name) || 0) + 1)
+      ;(node.points || []).forEach(child => countParents(child, depth + 1))
+    }
+    for (const c of items) (c.points || []).forEach(p => countParents(p, 2))
+    const walk = (node, trail, depth) => (node.points || []).forEach(child => {
+      const childDepth = depth + 1
+      if (byDepth[childDepth]) {
+        const parentRef = (parentCounts[depth]?.get(node.name) || 0) > 1 ? trail.join(pathSeparator) : node.name
+        byDepth[childDepth].push([parentRef, child])
+      }
+      walk(child, [...trail, child.name], childDepth)
+    })
+    for (const c of items) (c.points || []).forEach(p => walk(p, [c.name, p.name], 2))
+    return byDepth
+  }
   // Levels 3–5 as rows of [parent path, node], parents always listed first.
   function subRows(items) {
     const out = []
@@ -43,9 +97,12 @@
       return {...node,points:unique(item.points.map(child=>branch(child,depth+1)))}
     }
     return unique(items.map(item => {
-      if (!dimensions.includes(item?.dimension)) throw new Error('请选择有效的问题维度。')
+      const rawDim = item?.dimension
+      if (typeof rawDim !== 'string' || rawDim.length > maxDimensionLen) throw new Error('请填写问题维度（不超过 '+maxDimensionLen+' 字）。')
+      const dimension = clean(rawDim)
+      if (!dimension) throw new Error('请填写问题维度。')
       if (!Array.isArray(item.points)) throw new Error('二级问题结构不完整。')
-      return {...info(item),dimension:item.dimension,points:unique(item.points.map(child=>branch(child,2)))}
+      return {...info(item),dimension,points:unique(item.points.map(child=>branch(child,2)))}
     }))
   }
 
@@ -232,6 +289,145 @@
           ['经过扩大调查制定CAPA后怎样才算真正完成闭环？','提交书面检讨或对操作员重新培训签字是否即代表CAPA结案？','必须将防错措施固化进受控SOP或自动化联锁程序（如增加扫码防错、修改PLC报警联锁阈值），并在随后连续3–5个商业或中试批次中验证零复发后方可由QA签批关闭。']]]]]],
   }
 
+  const bioAiCourseProblemDefs = [
+    { code: '2315250250', name: '生物化学 B', aiName: '生物化学 B-AI课', category: '专业核心课', semester: '第 2 学年秋', credits: '4.0 学分', refs: [{ caseIndex: 3, pointIndexes: [0] }] },
+    { code: '2315250270', name: '微生物学 B', aiName: '微生物学 B-AI课', category: '专业核心课', semester: '第 1 学年春', credits: '3.0 学分', refs: [{ caseIndex: 0, pointIndexes: [2] }] },
+    { code: '2315250280', name: '遗传学 B', aiName: '遗传学 B-AI课', category: '专业核心课', semester: '第 3 学年秋', credits: '3.0 学分', refs: [{ caseIndex: 2, pointIndexes: [2] }] },
+    { code: '2315260800', name: '基因工程', aiName: '基因工程-AI课', category: '上游核心技术', semester: '第 3 学年春', credits: '2.0 学分', refs: [{ caseIndex: 2, pointIndexes: [0] }] },
+    { code: '2515270020', name: '智能基因编辑与合成生物学', aiName: '智能基因编辑与合成生物学-AI课', category: '上游核心技术', semester: '第 3 学年秋', credits: '2.0 学分', refs: [{ caseIndex: 2, pointIndexes: [0, 1, 2] }] },
+    { code: '2515270220', name: '代谢工程', aiName: '代谢工程-AI课', category: '上游核心技术', semester: '第 3 学年春', credits: '2.0 学分', refs: [{ caseIndex: 3, pointIndexes: [0, 1] }] },
+    { code: '2515270100', name: '发酵工程与绿色制造技术', aiName: '发酵工程与绿色制造技术-AI课', category: '中游规模生产', semester: '第 2-3 学年', credits: '4.0 学分', refs: [{ caseIndex: 5, pointIndexes: [0, 1] }, { caseIndex: 6, pointIndexes: [0, 1, 2] }] },
+    { code: '2515270070', name: '生物反应器设计与优化', aiName: '生物反应器设计与优化-AI课', category: '中游规模生产', semester: '第 3 学年春', credits: '2.0 学分', refs: [{ caseIndex: 0, pointIndexes: [0, 1, 2, 3] }] },
+    { code: '1915260340', name: '生物分离工程', aiName: '生物分离工程-AI课', category: '下游应用与跨专业', semester: '第 2 学年春', credits: '2.0 学分', refs: [{ caseIndex: 1, pointIndexes: [0, 1, 2] }] },
+    { code: '2515270140', name: '生物药物设计与开发', aiName: '生物药物设计与开发-AI课', category: '下游应用与跨专业', semester: '第 3 学年春', credits: '2.0 学分', refs: [{ caseIndex: 1, pointIndexes: [1] }, { caseIndex: 7, pointIndexes: [2] }] },
+    { code: '2515270150', name: '生物制品质量控制', aiName: '生物制品质量控制-AI课', category: '下游应用与跨专业', semester: '第 3 学年春', credits: '2.0 学分', refs: [{ caseIndex: 7, pointIndexes: [0, 1, 2] }] },
+    { code: '2515270180', name: '生物制造与智能控制', aiName: '生物制造与智能控制-AI课', category: '下游应用与跨专业', semester: '第 3 学年秋', credits: '2.0 学分', refs: [{ caseIndex: 4, pointIndexes: [0, 1, 2] }] },
+  ]
+
+  const constructionAiCourseProblemDefs = [
+    { code: 'B261306', name: '建筑信息模型基础', aiName: '建筑信息模型基础-智能体', category: '专业基础必修', semester: '第3学期', credits: '2 学分', refs: [{ caseIndex: 2, pointIndexes: [0, 4] }] },
+    { code: 'B261307', name: '智能测量技术', aiName: '智能测量技术-智能体', category: '专业基础必修', semester: '第4学期', credits: '3 学分', refs: [{ caseIndex: 5, pointIndexes: [1, 2] }] },
+    { code: 'B261311', name: '智能建造施工技术', aiName: '智能建造施工技术-智能体', category: '专业核心必修', semester: '第5学期', credits: '3 学分', refs: [{ caseIndex: 1, pointIndexes: [0, 1] }, { caseIndex: 7, pointIndexes: [0, 1] }] },
+    { code: 'B261313', name: '智能检测与监测技术', aiName: '智能检测与监测技术-智能体', category: '专业核心必修', semester: '第5学期', credits: '3 学分', refs: [{ caseIndex: 3, pointIndexes: [0, 1, 2] }] },
+    { code: 'B261315', name: '建筑信息模型应用', aiName: '建筑信息模型应用-智能体', category: '专业核心必修', semester: '第6学期', credits: '3 学分', refs: [{ caseIndex: 2, pointIndexes: [0, 1, 2, 3, 4] }] },
+    { code: 'B261317', name: '工程项目智慧管理', aiName: '工程项目智慧管理-智能体', category: '专业核心必修', semester: '第6学期', credits: '3 学分', refs: [{ caseIndex: 6, pointIndexes: [0, 1, 2, 3] }] },
+    { code: 'B261320', name: '装配式深化设计协同与应用', aiName: '装配式深化设计协同与应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', refs: [{ caseIndex: 0, pointIndexes: [0, 1, 2, 3] }] },
+    { code: 'B261321', name: '无人机智能建造应用', aiName: '无人机智能建造应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', refs: [{ caseIndex: 5, pointIndexes: [0, 1, 2] }] },
+    { code: 'B261324', name: '5G与物联网在智慧工地应用', aiName: '5G与物联网在智慧工地应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', refs: [{ caseIndex: 3, pointIndexes: [0, 2] }] },
+    { code: 'B261327', name: '装配式建筑构件生产与管理', aiName: '装配式建筑构件生产与管理-智能体', category: '专业拓展选修', semester: '第5学期', credits: '2 学分', refs: [{ caseIndex: 0, pointIndexes: [2, 3] }] },
+    { code: 'B261332', name: '钢结构BIM深化设计', aiName: '钢结构BIM深化设计-智能体', category: '专业拓展选修', semester: '第5学期', credits: '2 学分', refs: [{ caseIndex: 2, pointIndexes: [1, 2] }] },
+    { code: 'B261340', name: '智慧工地平台部署与管理', aiName: '智慧工地平台部署与管理-智能体', category: '集中实践必修', semester: '第7学期', credits: '1 学分', refs: [{ caseIndex: 4, pointIndexes: [0, 1] }] },
+    { code: 'B261341', name: '建筑结构智能检测与健康监测', aiName: '建筑结构智能检测与健康监测-智能体', category: '集中实践必修', semester: '第7学期', credits: '1 学分', refs: [{ caseIndex: 3, pointIndexes: [1, 2] }] },
+  ]
+
+  function buildCaseNode(row, extra, pointIndexes, courseNames = []) {
+    const [dimension, name, course, skill, job, description, answer, points] = row
+    const pickedPoints = Array.isArray(pointIndexes) && pointIndexes.length
+      ? pointIndexes.map(idx => points[idx]).filter(Boolean)
+      : points
+    const labelCourses = courseNames.length ? courseNames.map(c => '《' + c + '》').join('、') : '《' + course + '》'
+    const source = courseNames.length
+      ? '复用课程问题图谱 · 课程依据' + labelCourses + '，岗位能力依据“' + skill + '”。'
+      : '教研拟题 · 待审核。课程依据《' + course + '》，岗位能力依据“' + skill + '”。'
+    return {
+      dimension,
+      name,
+      description,
+      answer: '在' + labelCourses + '中，围绕' + job + '的工作情境开展训练。' + answer,
+      source,
+      points: pickedPoints.map(([pName, pDesc, pAns]) => nest({ name: pName, description: pDesc, answer: pAns, source }, extra[pName], source)),
+    }
+  }
+
+  function aiCourses(ctx) {
+    const major = clean(ctx?.major).replace(/专业$/, '')
+    const isBio = major === '生物制造'
+    const isConstruction = major === '智能建造工程'
+    if (!isBio && !isConstruction) return []
+    const dataset = isBio ? bioCases : cases
+    const normalizeName = value => clean(value).replace(/\s+/g, '')
+    const defs = isBio
+      ? bioAiCourseProblemDefs.map(def => {
+          const live = Array.isArray(root.FutureLearningCenterData?.courses)
+            ? root.FutureLearningCenterData.courses.find(item => item.code === def.code || normalizeName(item.name) === normalizeName(def.name))
+            : null
+          return {
+            ...def,
+            name: live?.name || def.name,
+            category: live?.category || def.category,
+            semester: live?.semester || def.semester,
+            credits: live?.credits || def.credits,
+          }
+        })
+      : constructionAiCourseProblemDefs
+    return defs.map(def => {
+      const coreProblems = []
+      const subProblems = []
+      const dims = new Set()
+      for (const ref of def.refs) {
+        const row = dataset[ref.caseIndex]
+        if (!row) continue
+        dims.add(row[0])
+        if (!coreProblems.includes(row[1])) coreProblems.push(row[1])
+        const pts = Array.isArray(ref.pointIndexes) && ref.pointIndexes.length
+          ? ref.pointIndexes.map(idx => row[7][idx]).filter(Boolean)
+          : row[7]
+        for (const p of pts) if (!subProblems.includes(p[0])) subProblems.push(p[0])
+      }
+      return {
+        id: def.code,
+        code: def.code,
+        name: def.name,
+        aiName: def.aiName,
+        category: def.category,
+        semester: def.semester,
+        credits: def.credits,
+        refs: def.refs,
+        dimensions: [...dims],
+        coreProblems,
+        subProblems,
+        coreCount: coreProblems.length,
+        pointCount: subProblems.length,
+      }
+    }).filter(item => item.coreCount > 0)
+  }
+
+  function composeFromAiCourses(ctx, selectedIds) {
+    const pickedIds = new Set((selectedIds || []).map(value => clean(value)).filter(Boolean))
+    if (!pickedIds.size) throw new Error('请至少选择 1 门 AI 课。')
+    const catalog = aiCourses(ctx)
+    const selected = catalog.filter(item => pickedIds.has(item.id) || pickedIds.has(item.name))
+    if (!selected.length) throw new Error('未找到所选 AI 课对应的课程问题图谱。')
+    const major = clean(ctx?.major).replace(/专业$/, '')
+    const isBio = major === '生物制造'
+    const dataset = isBio ? bioCases : cases
+    const extra = isBio ? bioDeeper : deeper
+    const grouped = new Map()
+    for (const course of selected) {
+      for (const ref of course.refs) {
+        const row = dataset[ref.caseIndex]
+        if (!row) continue
+        let entry = grouped.get(ref.caseIndex)
+        if (!entry) {
+          entry = { row, pointIndexes: new Set(), courses: [] }
+          grouped.set(ref.caseIndex, entry)
+        }
+        if (!entry.courses.includes(course.name)) entry.courses.push(course.name)
+        const indexes = Array.isArray(ref.pointIndexes) && ref.pointIndexes.length
+          ? ref.pointIndexes
+          : row[7].map((_, idx) => idx)
+        for (const idx of indexes) entry.pointIndexes.add(idx)
+      }
+    }
+    const items = [...grouped.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .slice(0, limit)
+      .map(([, entry]) => buildCaseNode(entry.row, extra, [...entry.pointIndexes].sort((a, b) => a - b), entry.courses))
+    const normalized = normalize(items)
+    const pointCount = normalized.reduce((sum, item) => sum + item.points.length, 0)
+    return { items: normalized, courses: selected, coreCount: normalized.length, pointCount }
+  }
+
   function localCases(ctx) {
     const major = clean(ctx?.major).replace(/专业$/,'')
     const isBio = major === '生物制造'
@@ -241,27 +437,34 @@
     const skills = new Set(ctx.skills || [])
     const normalizeCourseName = value => clean(value).replace(/\s+/g, '')
     const courses = new Set((ctx.courses || []).map(course => normalizeCourseName(course.name || course)))
-    return dataset.flatMap(([dimension,name,course,skill,job,description,answer,points]) => {
+    return dataset.flatMap(row => {
+      const [,,course,skill] = row
       if (!skills.has(skill) || !courses.has(normalizeCourseName(course))) return []
-      const source = '教研拟题 · 待审核。课程依据《'+course+'》，岗位能力依据“'+skill+'”。'
-      return [{dimension,name,description,answer:'在《'+course+'》中，围绕'+job+'的工作情境开展训练。'+answer,source,
-        points:points.map(([name,description,answer]) => nest({name,description,answer,source},extra[name],source))}]
+      return [buildCaseNode(row, extra)]
     })
   }
   function workbook(x, items = []) {
     const book = x.utils.book_new()
-    const add = (title,rows,widths) => {
-      const sheet = x.utils.aoa_to_sheet(rows)
+    const notices = {
+      一级问题: '模板使用说明：\n* 为必填字段。每张图谱最多设置 ' + limit + ' 个一级问题，同一层级下问题名称不可重复。\n1. 「问题维度」支持自定义填写（常用维度如：' + dimensions.join('、') + '，不超过 ' + maxDimensionLen + ' 字，留空时默认归为“其他”）。\n2. 建议写清问题描述与答案描述；导入后可在图谱中继续完善。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      二级问题: '模板使用说明：\n* 为必填字段。用于维护各一级问题下的二级问题，同一一级问题下名称不可重复（可按需留空）。\n1. 「所属一级问题」须与「一级问题」工作表中的一级问题名称完全一致。\n2. 增量更新模式下，仅填写需新增或修改的字段，留空字段将保留原有内容。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      三级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充二级问题下的三级问题，不需要时可留空不填。\n1. 「所属二级问题」直接填写「二级问题」工作表中的二级问题名称；若不同分支存在同名二级问题，请填写路径“一级问题名称 > 二级问题名称”。\n2. 同一上级下的三级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      四级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充三级问题下的四级问题，不需要时可留空不填。\n1. 「所属三级问题」直接填写「三级问题」工作表中的三级问题名称；若不同分支存在同名三级问题，请按“ > ”拼接完整上级路径。\n2. 同一上级下的四级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      五级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充四级问题下的五级问题（全图谱最深支持 ' + maxDepth + ' 级），不需要时可留空不填。\n1. 「所属四级问题」直接填写「四级问题」工作表中的四级问题名称；若不同分支存在同名四级问题，请按“ > ”拼接完整上级路径。\n2. 同一上级下的五级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+    }
+    const add = (title, header, dataRows, widths, noticeHeight = 104) => {
+      const sheet = x.utils.aoa_to_sheet([[notices[title]], header, ...dataRows])
+      sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }]
       sheet['!cols'] = widths.map(wch => ({wch}))
+      sheet['!rows'] = [{ hpt: noticeHeight }, { hpt: 22 }]
       x.utils.book_append_sheet(book,sheet,title)
     }
-    add('填写说明',[['专业问题图谱'],['一级问题最多 '+limit+' 个，问题维度可填写 '+dimensions.join('、')+'。'],
-      ['二级问题按所属一级问题名称关联。名称为必填项，建议分别写清问题描述、答案描述和编制依据。'],
-      ['三至五级问题填写在“下级问题”表，上级问题路径从一级问题名称起依次填写，以“'+pathSeparator.trim()+'”分隔，问题最多 '+maxDepth+' 级。'],
-      ['补充与更新会按名称合并，已有字段仅在文件中有内容时更新。覆盖会按文件重建图谱。']],[100])
-    add('一级问题',[headers.一级问题,...items.map(c=>[c.name,c.dimension,c.description,c.answer,c.source])],[38,16,64,64,42])
-    add('二级问题',[headers.二级问题,...items.flatMap(c=>c.points.map(p=>[c.name,p.name,p.description,p.answer,p.source]))],[38,38,64,64,42])
-    add('下级问题',[headers.下级问题,...subRows(items).map(([trail,n])=>[trail,n.name,n.description,n.answer,n.source])],[60,38,64,64,42])
+    const byDepth = levelRows(items)
+    add('一级问题',headers.一级问题,items.map(c=>[c.name,c.dimension,c.description,c.answer]),[36,18,52,52],104)
+    add('二级问题',headers.二级问题,items.flatMap(c=>c.points.map(p=>[c.name,p.name,p.description,p.answer])),[36,34,52,52],100)
+    add('三级问题',headers.三级问题,byDepth[3].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
+    add('四级问题',headers.四级问题,byDepth[4].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
+    add('五级问题',headers.五级问题,byDepth[5].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
     return book
   }
   function parseWorkbook(x, book) {
@@ -270,20 +473,39 @@
       if (!sheet) return []
       if (!sheet['!ref']) throw new Error('“'+title+'”缺少表头。')
       const {e} = x.utils.decode_range(sheet['!ref'])
-      if (e.r > 1500 || e.c > 12) throw new Error('“'+title+'”工作表范围过大。')
-      const [header,...values] = x.utils.sheet_to_json(sheet,{header:1,raw:false,defval:'',blankrows:true})
-      if (!headers[title].slice(0,4).every((label,i)=>clean(header?.[i]).replace(/\*$/,'')===label.replace(/\*$/,''))) throw new Error('“'+title+'”表头不匹配，请使用导入模板。')
-      return values.map((r,i)=>({cells:r.map(clean),line:i+2})).filter(r=>r.cells.some(Boolean))
+      if (e.r > 1501 || e.c > 12) throw new Error('“'+title+'”工作表范围过大。')
+      const allRows = x.utils.sheet_to_json(sheet,{header:1,raw:false,defval:'',blankrows:true})
+      const expected = headers[title].slice(0,4).map(label => label.replace(/[*＊]/g,''))
+      const matches = row => Array.isArray(row) && expected.every((label,i)=>clean(row[i]).replace(/[*＊]/g,'')===label)
+      let headerIndex = -1
+      if (matches(allRows[0])) headerIndex = 0
+      else if (allRows.length > 1 && matches(allRows[1])) headerIndex = 1
+      if (headerIndex === -1) throw new Error('“'+title+'”表头不匹配，请使用导入模板。')
+      return allRows.slice(headerIndex + 1).map((r,i)=>({cells:r.map(clean),line:i+headerIndex+2})).filter(r=>r.cells.some(Boolean))
     }
-    const cores = rows('一级问题'), points = rows('二级问题'), subs = rows('下级问题')
-    if (!cores.length && !points.length) throw new Error('请在一级问题或二级问题工作表中填写内容。')
-    return {cores,points,subs}
+    const cores = rows('一级问题'), points = rows('二级问题')
+    const levels3to5 = {
+      3: rows('三级问题'),
+      4: rows('四级问题'),
+      5: rows('五级问题'),
+    }
+    const subs = rows('下级问题')
+    if (!cores.length && !points.length && !levels3to5[3].length && !levels3to5[4].length && !levels3to5[5].length && !subs.length) {
+      throw new Error('请至少在一级问题或二级问题工作表中填写内容。')
+    }
+    return {cores,points,levels:levels3to5,subs}
   }
   function rowsFor(items) {
+    const byDepth = levelRows(items)
     return {
       cores:items.map(c => ({cells:[c.name,c.dimension,c.description,c.answer,c.source]})),
       points:items.flatMap(c=>c.points.map(p=>({cells:[c.name,p.name,p.description,p.answer,p.source]}))),
-      subs:subRows(items).map(([trail,n])=>({cells:[trail,n.name,n.description,n.answer,n.source]})),
+      levels:{
+        3:byDepth[3].map(([parentRef,n])=>({cells:[parentRef,n.name,n.description,n.answer,n.source]})),
+        4:byDepth[4].map(([parentRef,n])=>({cells:[parentRef,n.name,n.description,n.answer,n.source]})),
+        5:byDepth[5].map(([parentRef,n])=>({cells:[parentRef,n.name,n.description,n.answer,n.source]})),
+      },
+      subs:[],
     }
   }
   function preview(current,rows,mode,origin) {
@@ -304,8 +526,8 @@
       const label = line ? '一级问题第 '+line+' 行' : '一级问题'
       if (!name || seen.has(name)) { issues.push(label+'名称为空或重复。'); continue }
       seen.add(name)
-      if (dimension && !dimensions.includes(dimension)) { issues.push(label+'的维度已归为“其他”。') }
-      const dim = dimension && (dimensions.includes(dimension)?dimension:'其他')
+      if (dimension && dimension.length > maxDimensionLen) { issues.push(label+'的问题维度超过 '+maxDimensionLen+' 字，已截断。') }
+      const dim = dimension ? dimension.slice(0, maxDimensionLen) : ''
       const current = items.find(c=>c.name===name)
       if (current) update(current,{dimension:dim,description,answer,source})
       else if (items.length===limit) issues.push('“'+name+'”超过 '+limit+' 个一级问题上限，已跳过。')
@@ -322,6 +544,48 @@
       const point = c.points.find(p=>p.name===name)
       if (point) update(point,{description,answer,source})
       else { c.points.push({name,description,answer,source:source || origin}); changed++ }
+    }
+    // Resolve parent at targetDepth (2..4) either by full " > " path or by unique parent name at targetDepth.
+    const findParentAtDepth = (refText, targetDepth) => {
+      const raw = clean(refText)
+      if (!raw) return { error: 'missing' }
+      if (raw.includes(pathSeparator.trim())) {
+        const names = raw.split(pathSeparator.trim()).map(clean).filter(Boolean)
+        if (names.length !== targetDepth) return { error: 'missing' }
+        let node = items.find(c => c.name === names[0])
+        for (const n of names.slice(1)) node = node?.points?.find(p => p.name === n)
+        return node ? { node, trail: names } : { error: 'missing' }
+      }
+      const hits = []
+      const walk = (node, trail, depth) => {
+        if (depth === targetDepth) {
+          if (node.name === raw) hits.push({ node, trail })
+          return
+        }
+        ;(node.points || []).forEach(child => walk(child, [...trail, child.name], depth + 1))
+      }
+      for (const c of items) walk(c, [c.name], 1)
+      if (!hits.length) return { error: 'missing' }
+      if (hits.length > 1) return { error: 'ambiguous' }
+      return hits[0]
+    }
+    const levelNames = { 3: '三级问题', 4: '四级问题', 5: '五级问题' }
+    for (const depth of [3, 4, 5]) {
+      const sheetRows = rows.levels?.[depth] || []
+      const seenLevel = new Set()
+      for (const {cells:[parentRef,name,description='',answer='',source=''],line} of sheetRows) {
+        const label = line ? levelNames[depth]+'第 '+line+' 行' : levelNames[depth]
+        const found = findParentAtDepth(parentRef, depth - 1)
+        if (found.error === 'ambiguous') { issues.push(label+'的所属上级“'+(parentRef || '')+'”在多个分支重名，请使用“ > ”填写完整路径。'); continue }
+        if (!found.node) { issues.push(label+'找不到所属上级问题“'+(parentRef || '')+'”。'); continue }
+        const key = JSON.stringify([...found.trail, name])
+        if (!name || seenLevel.has(key)) { issues.push(label+'名称为空或重复。'); continue }
+        seenLevel.add(key)
+        found.node.points ||= []
+        const node = found.node.points.find(p => p.name === name)
+        if (node) update(node, { description, answer, source })
+        else { found.node.points.push({ name, description, answer, source: source || origin }); changed++ }
+      }
     }
     const nested = new Set()
     for (const {cells:[trail,name,description='',answer='',source=''],line} of rows.subs || []) {
@@ -344,7 +608,7 @@
   const fields = {name:{type:'string'},description:{type:'string'},answer:{type:'string'}}
   const schemaObject = properties => ({type:'object',additionalProperties:false,required:Object.keys(properties),properties})
   const format = {type:'json_schema',name:'professional_problems',strict:true,schema:schemaObject({
-    problems:{type:'array',items:schemaObject({...fields,dimension:{type:'string',enum:dimensions},points:{type:'array',items:schemaObject(fields)}})},
+    problems:{type:'array',items:schemaObject({...fields,dimension:{type:'string'},points:{type:'array',items:schemaObject(fields)}})},
   })}
   const instructions = [
     '为当前专业拟定一张供教研审核的问题图谱。优先关注产业发展和岗位动态，可兼顾技术演进、社会共性、人才培养和政策标准，尽量覆盖多个问题维度。',
@@ -358,5 +622,5 @@
     if (!items.length || items.some(c => !c.points.length || [c,...c.points].some(n=>!n.answer || !n.description))) throw new Error('生成内容缺少问题描述、答案或二级问题。')
     return items.map(c=>({...c,source,points:c.points.map(p=>({...p,source}))}))
   }
-  root.ProfessionalProblemModel = {dimensions,limit,maxDepth,normalize,localCases,workbook,parseWorkbook,rowsFor,preview,format,instructions,generated}
+  root.ProfessionalProblemModel = {dimensions,limit,maxDepth,maxDimensionLen,normalize,normalizeMeta,localCases,aiCourses,composeFromAiCourses,workbook,parseWorkbook,rowsFor,preview,format,instructions,generated}
 })(globalThis)

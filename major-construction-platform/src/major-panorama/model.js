@@ -29,11 +29,16 @@
     const {existing} = catalogue
     const nodes = new Map()
     const edges = new Map()
-    const add = (id, layer, label, detail) => nodes.set(id,{id,layer,label,detail})
+    const add = (id, layer, label, detail, extra) => {
+      const node = Object.assign({id, layer, label, detail}, extra)
+      nodes.set(id, node)
+      return node
+    }
     const connect = (from,to) => {
       if (nodes.has(from) && nodes.has(to)) edges.set(JSON.stringify([from,to]),{from,to})
     }
     const groupByJob = new Map()
+    const jobNodeById = new Map()
     if (industryEnabled) {
       for (const {id,name} of chains) add(id,0,name,'来源：专业产业链库')
       for (const {id,name} of segments) add(id,1,name,'来源：专业产业环节库')
@@ -43,64 +48,98 @@
         const group = groupName?.trim() || name
         const groupId = 'group:'+group
         groupByJob.set(id,groupId)
-        if (!members.has(groupId)) members.set(groupId,{group,names:[]})
-        members.get(groupId).names.push(name)
-        if (industryNodeId) {
-          add(groupId,2,group,'')
-          connect(industryNodeId,groupId)
-        }
+        if (!members.has(groupId)) members.set(groupId,{group,jobs:[]})
+        members.get(groupId).jobs.push({id,name,industryNodeId})
       }
-      for (const [groupId,{group,names}] of members) {
-        add(groupId,2,group,'专业岗位库（岗位画像）：'+names.join('、'))
+      for (const [groupId,{group,jobs:groupJobs}] of members) {
+        add(groupId,2,group,'专业岗位库（岗位画像）：'+groupJobs.map(j => j.name).join('、'),{isGroup:true})
+        for (const job of groupJobs) {
+          if (job.industryNodeId) connect(job.industryNodeId,groupId)
+          const jobNodeId = 'job:'+job.id
+          jobNodeById.set(job.id,jobNodeId)
+          add(jobNodeId,2,job.name,'所属岗位群：'+group,{groupId})
+          connect(groupId,jobNodeId)
+        }
       }
       for (const {jobId,industryNodeId} of jobLinks) connect(industryNodeId,groupByJob.get(jobId))
     }
 
     const goalEntries = [...existing.goals.matchAll(/^目标(\d+)\s*[：:]\s*(.+)$/gm)]
     for (const [,id,description] of goalEntries) {
-      add('goal:'+id,3,goalLabels[Number(id)-1] || '培养目标 '+id,description)
+      add('goal:'+id,3,goalLabels[Number(id)-1] || '培养目标 '+id,description,{num:Number(id),code:'目标'+id})
     }
     const requirements = [...existing.requirements.matchAll(/^R(\d+)\s+([^\n]+)\n([\s\S]*?)(?=^R\d+\s|$\s*$)/gm)]
     const catalogueById = new Map(catalogue.courses.map(course=>[course.id,course]))
     const outlineById = new Map((outlines || []).map(outline=>[outline.id,outline]))
     for (const [,id,name,description] of requirements) {
-      add('requirement:'+id,4,'R'+id+' '+name,description.trim())
+      add('requirement:'+id,4,name.trim(),description.trim(),{num:Number(id),code:'R'+id})
       for (const goal of goalsByRequirement[Number(id)-1] || []) connect('goal:'+goal,'requirement:'+id)
     }
 
+    const objVerbs = [
+      '理解并掌握{t}的基本原理与规范要求',
+      '能够运用{t}的方法开展工程分析与复核',
+      '能够综合运用{t}完成工程设计与协同交付',
+      '能够围绕{t}开展工艺优化与质量控制',
+      '能够结合{t}进行复杂工程问题诊断与风险评估',
+      '具备{t}相关的智能建造实践与综合应用能力',
+    ]
     const activeCourses = []
-    for (const [id,requirements,objective,supportObjectives = []] of coursesInView) {
+    for (const [id,reqs,objective] of coursesInView) {
       const course = catalogueById.get(id)
       if (!course) continue
       const courseId = 'course:'+id
-      const objectiveId = 'course-goal:'+id
-      add(courseId,5,course.name,[course.type,course.semester,'来源：教务课程库'].filter(Boolean).join(' · '))
-      add(objectiveId,6,objective,'课程目标编制建议，待审核')
-      activeCourses.push({id,course,courseId,objectiveId,requirements,supportObjectives})
+      add(courseId,5,course.name,[course.type,course.semester,'来源：教务课程库'].filter(Boolean).join(' · '),{
+        module:course.type || '',
+        semester:course.semester || '',
+      })
+      activeCourses.push({id,course,courseId,objective,reqs})
     }
 
-    for (const {id,course,courseId,objectiveId,requirements,supportObjectives} of activeCourses) {
-      connect(courseId,objectiveId)
-      for (const targetId of supportObjectives) connect(courseId,'course-goal:'+targetId)
-      for (const requirement of requirements) {
+    for (const {id,course,courseId,objective,reqs} of activeCourses) {
+      for (const requirement of reqs) {
         connect('requirement:'+requirement,courseId)
         for (const jobId of course.jobIds || []) {
-          for (const goal of goalsByRequirement[requirement-1]) connect(groupByJob.get(jobId),'goal:'+goal)
+          const sourceId = jobNodeById.get(jobId) || groupByJob.get(jobId)
+          for (const goal of goalsByRequirement[requirement-1] || []) connect(sourceId,'goal:'+goal)
         }
       }
       const outline = outlineById.get(id)
-      if (!outline) continue
-      for (const [unitIndex,unit] of outline.topics.entries()) {
-        const crossTarget = supportObjectives.length ? 'course-goal:'+supportObjectives[unitIndex % supportObjectives.length] : ''
+      const topics = outline?.topics || []
+      const groupCount = Math.max(6, Math.min(8, topics.length || 6))
+      const objIds = []
+      for (let groupIndex = 0; groupIndex < groupCount; groupIndex++) {
+        const objectiveId = groupIndex === 0 ? 'course-goal:'+id : 'course-goal:'+id+':'+(groupIndex+1)
+        const unit = topics[groupIndex % Math.max(1, topics.length)]
+        const topicName = unit ? `「${unit.name}」` : `「${course.name}」`
+        const desc = groupIndex === 0
+          ? objective
+          : objVerbs[groupIndex % objVerbs.length].replace('{t}', topicName)
+        add(objectiveId,6,'课程目标'+(groupIndex+1),desc,{courseId,objectiveIndex:groupIndex})
+        connect(courseId,objectiveId)
+        objIds.push(objectiveId)
+      }
+      let kpSeq = 0
+      topics.forEach((unit, unitIndex) => {
+        const primaryObj = objIds[unitIndex % groupCount]
         for (const [sectionIndex,section] of unit.sections.entries()) {
           for (const [pointIndex,point] of section.points.entries()) {
+            kpSeq += 1
             const pointId = 'point:'+id+':'+[unitIndex,sectionIndex,pointIndex].join('.')
-            add(pointId,7,point,[course.name,unit.name,section.name,outline.source].join(' · '))
-            connect(objectiveId,pointId)
-            if (crossTarget && sectionIndex === 0) connect(crossTarget,pointId)
+            add(pointId,7,point,[course.name,unit.name,section.name,outline.source].filter(Boolean).join(' · '),{
+              courseId,
+              primaryObjectiveId:primaryObj,
+              unitIndex,
+              unitName:unit.name,
+              level: pointIndex === 0 ? 1 : 2,
+            })
+            connect(primaryObj,pointId)
+            // 课程目标 <-> 知识点多对多关联
+            if (kpSeq % 2 === 0) connect(objIds[(unitIndex + 1) % groupCount], pointId)
+            if (kpSeq % 3 === 0) connect(objIds[groupCount - 1], pointId)
           }
         }
-      }
+      })
     }
     return {nodes:[...nodes.values()],edges:[...edges.values()]}
   }

@@ -28,7 +28,7 @@ body:has(.results-portal-shell) { min-width: 0; }
   --engine-tab-surface: #8588ee24;
   --engine-popup-surface: #181f3a;
   --engine-popup-border: #434a72;
-  position: absolute; top: calc(100% + 4px); left: var(--engine-popup-left,12px);
+  position: absolute; top: calc(100% + 4px); left: var(--engine-popup-left,12px); z-index: 10;
   width: max-content; max-width: calc(100% - 24px);
   background: var(--engine-popup-surface);
   border: 1px solid var(--engine-popup-border); border-radius: 14px;
@@ -118,7 +118,8 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 .results-guide-questions button:nth-child(3) { background: rgba(168,65,255,.15); }
 .results-guide-questions button:hover { border-color: #9896ea; }
 .results-guide-form { margin-top: 16px; flex-shrink: 0; }
-.results-guide-thinking { padding: 4px 12px; border: 1px solid #d0d2df; border-radius: 6px; background: #f7f7ff; color: #9395a2; font-size: 14px; line-height: 18px; cursor: pointer; }
+.results-guide-thinking { padding: 4px 12px; border: 1px solid rgba(189,196,255,.28); border-radius: 6px; background: rgba(116,104,206,.18); color: #d7daf2; font-size: 14px; line-height: 18px; cursor: pointer; }
+.results-guide-thinking:hover { border-color: #9896ea; color: #f2f0ff; }
 .results-guide-thinking[aria-pressed=true] { background: #59518b; color: #eeeaff; border-color: #ada4ed; }
 .results-guide-composer { position: relative; margin-top: 12px; border: 1px solid #cdd5ee; border-radius: 12px; background: #303155; }
 .results-guide-composer:focus-within { border-color: #a89cff; box-shadow: 0 0 0 2px rgba(143,125,255,.15); }
@@ -172,6 +173,9 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 .results-home-metrics { grid-template-columns:repeat(var(--metric-count,5),minmax(0,1fr)); }
 .results-portal-shell [hidden] { display:none !important; }
 .results-portal-shell > :is(.results-knowledge-domain,.results-ability-dimension,.results-quality-goal,.results-professional-problem,.results-course-group) {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   display: flex;
   flex: 1 1 0%;
   min-width: 0;
@@ -179,10 +183,10 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
   overflow: hidden;
   overscroll-behavior: none;
 }
-.results-portal-topbar { position:relative; z-index:4; }
+.results-portal-topbar { position:relative; z-index:40; }
 .results-school-logo { visibility:visible; }
 .results-school-logo img { width:160px; max-width:100%; max-height:64px; object-fit:contain; }
-.results-editor-bar { height:48px; display:flex; align-items:center; gap:6px; padding:0 24px; background:#fff; color:#646873; font-size:14px; position:relative; z-index:5; }
+.results-editor-bar { height:48px; display:flex; align-items:center; gap:6px; padding:0 24px; background:#fff; color:#646873; font-size:14px; position:relative; z-index:41; }
 .results-editor-avatar { width:18px;height:18px;border-radius:50%;background:linear-gradient(135deg,#edf4fa,#bcd2dc); }
 .results-editor-bar a { margin-left:20px; color:#657ba4; text-decoration:none; display:flex; align-items:center; gap:6px; }
 .results-editing .results-user { display:none; }
@@ -263,6 +267,9 @@ knowledge-domain-graph[data-presentation="results"] .kdg-major-title {
 .results-portal-shell[data-theme=light] .results-guide-questions button { color:#343c53;background:#f2efff;border-color:transparent; }
 .results-portal-shell[data-theme=light] .results-guide-questions button:nth-child(2) { background:#f1eafa; }
 .results-portal-shell[data-theme=light] .results-guide-questions button:nth-child(3) { background:#ededff; }
+.results-portal-shell[data-theme=light] .results-guide-thinking { border-color:#d0d2df;background:#f7f7ff;color:#5a6278; }
+.results-portal-shell[data-theme=light] .results-guide-thinking:hover { border-color:#ada4ed;color:#343c53; }
+.results-portal-shell[data-theme=light] .results-guide-thinking[aria-pressed=true] { background:#59518b;color:#eeeaff;border-color:#ada4ed; }
 .results-portal-shell[data-theme=light] .results-guide-composer { background:white;border-color:#ccd2e0; }
 .results-portal-shell[data-theme=light] .results-guide-composer textarea { color:#343c53; }
 .results-portal-shell[data-theme=light] .results-guide-composer button:disabled { background:#dce1ef; }

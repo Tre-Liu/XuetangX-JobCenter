@@ -15825,6 +15825,358 @@
       "author": "张明"
     }
   ],
+  "activityPresets": [
+    {
+      "id": "ev041",
+      "type": "create",
+      "action": "新建培养方案版本",
+      "module": "版本管理",
+      "object": "2026版本（适用2026级）",
+      "detail": "创建 2026 版本培养方案，勾选复制 2025 版本的培养目标、毕业要求与课程配置",
+      "at": "2026-04-08T01:20:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev042",
+      "type": "edit",
+      "action": "编辑版本配置信息",
+      "module": "版本管理",
+      "object": "2026版本",
+      "detail": "更新 2026 版本的方案介绍与适用年级说明，补充数字建造与智慧施工方向修订背景",
+      "at": "2026-04-10T02:15:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev005",
+      "type": "import",
+      "action": "导入培养目标内容",
+      "module": "培养目标",
+      "object": "智能建造工程2026版目标文本",
+      "detail": "通过粘贴识别导入培养目标概述及5条目标要求，经核对确认后写入方案",
+      "at": "2026-04-14T03:05:00.000Z",
+      "actor": { "id": "actor-chensiyuan", "name": "陈思远", "role": "member" }
+    },
+    {
+      "id": "ev007",
+      "type": "edit",
+      "action": "修改培养目标概述",
+      "module": "培养目标",
+      "object": "培养目标概述",
+      "detail": "补充服务区域智能建造产业升级及数字建造与智慧施工方向定位",
+      "at": "2026-04-15T06:40:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev001",
+      "type": "create",
+      "action": "新增培养目标条目",
+      "module": "培养目标",
+      "object": "目标5：智慧建造平台协同应用",
+      "detail": "在培养目标编辑页新增第5条培养目标并保存，明确BIM协同与数字管理实践要求",
+      "at": "2026-04-18T02:30:00.000Z",
+      "actor": { "id": "actor-linjingyi", "name": "林静怡", "role": "member" }
+    },
+    {
+      "id": "ev002",
+      "type": "edit",
+      "action": "修改培养目标要求",
+      "module": "培养目标",
+      "object": "目标2：智能装备与施工技术应用",
+      "detail": "完善目标2中关于智能建造装备应用及复杂工程问题解决的能力描述",
+      "at": "2026-04-20T07:12:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev004",
+      "type": "edit",
+      "action": "调整培养目标顺序",
+      "module": "培养目标",
+      "object": "培养目标排序（5项）",
+      "detail": "将“目标5：智慧建造平台协同应用”拖动调整至第3位并保存顺序",
+      "at": "2026-04-22T08:05:00.000Z",
+      "actor": { "id": "actor-linjingyi", "name": "林静怡", "role": "member" }
+    },
+    {
+      "id": "ev003",
+      "type": "delete",
+      "action": "删除培养目标条目",
+      "module": "培养目标",
+      "object": "目标6：传统手工算量专项训练",
+      "detail": "移除已合并至数字造价目标的冗余条目并保存，保留删除前内容快照",
+      "at": "2026-04-25T03:45:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev015",
+      "type": "import",
+      "action": "导入毕业要求与指标点",
+      "module": "毕业要求",
+      "object": "智能建造工程毕业要求清单",
+      "detail": "通过智能导入识别毕业要求概述、6项父要求及18项分解指标点并确认应用",
+      "at": "2026-05-06T01:50:00.000Z",
+      "actor": { "id": "actor-chensiyuan", "name": "陈思远", "role": "member" }
+    },
+    {
+      "id": "ev016",
+      "type": "edit",
+      "action": "修改毕业要求概述",
+      "module": "毕业要求",
+      "object": "毕业要求概述",
+      "detail": "更新毕业要求概述，明确素质、知识、能力三类要求与岗位标准衔接口径",
+      "at": "2026-05-08T06:20:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev008",
+      "type": "create",
+      "action": "新增毕业要求父项",
+      "module": "毕业要求",
+      "object": "R6 数字建造与智慧工地管理",
+      "detail": "新增毕业要求父项 R6 并保存，对接智慧工地管理工程师岗位能力",
+      "at": "2026-05-11T02:10:00.000Z",
+      "actor": { "id": "actor-zhoujianhua", "name": "周建华", "role": "member" }
+    },
+    {
+      "id": "ev009",
+      "type": "edit",
+      "action": "修改毕业要求父项",
+      "module": "毕业要求",
+      "object": "R3 工程知识与智能施工技术",
+      "detail": "修订 R3 毕业要求名称与描述，强化装配式建造与智能装备协同要求",
+      "at": "2026-05-14T07:30:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev010",
+      "type": "create",
+      "action": "新增毕业要求指标点",
+      "module": "毕业要求",
+      "object": "R6.1 智慧工地物联网监测与数据判读",
+      "detail": "在 R6 下新增分解指标点 R6.1，明确施工现场监测数据采集与分析要求",
+      "at": "2026-05-16T03:25:00.000Z",
+      "actor": { "id": "actor-zhoujianhua", "name": "周建华", "role": "member" }
+    },
+    {
+      "id": "ev011",
+      "type": "edit",
+      "action": "修改毕业要求指标点",
+      "module": "毕业要求",
+      "object": "R1.2 工程伦理与质量安全意识",
+      "detail": "细化 R1.2 指标点中关于建筑工程质量安全规范与职业操守的表述",
+      "at": "2026-05-19T08:15:00.000Z",
+      "actor": { "id": "actor-liwenbo", "name": "李文博", "role": "member" }
+    },
+    {
+      "id": "ev013",
+      "type": "delete",
+      "action": "删除毕业要求指标点",
+      "module": "毕业要求",
+      "object": "R4.3 单机二维绘图规范",
+      "detail": "仅删除 R4 下属指标点 R4.3 并保存，保留 R4 父项及其他指标点",
+      "at": "2026-05-22T02:45:00.000Z",
+      "actor": { "id": "actor-liwenbo", "name": "李文博", "role": "member" }
+    },
+    {
+      "id": "ev012",
+      "type": "delete",
+      "action": "删除毕业要求父项",
+      "module": "毕业要求",
+      "object": "R7 拓展选修能力要求",
+      "detail": "删除已归并至 R5 的毕业要求父项 R7 及其下属指标点 R7.1，保留父子快照",
+      "at": "2026-05-25T06:50:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev014",
+      "type": "edit",
+      "action": "调整毕业要求顺序",
+      "module": "毕业要求",
+      "object": "毕业要求排序（R1–R6）",
+      "detail": "拖动调整毕业要求父项显示顺序并保存，同步更新指标点编号归属",
+      "at": "2026-05-28T09:10:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev026",
+      "type": "import",
+      "action": "智能导入培养方案",
+      "module": "课程管理",
+      "object": "智能建造工程2026级培养方案.docx",
+      "detail": "上传培养方案文档完成解析，经确认后替换写入方案目标、毕业要求与课程列表",
+      "at": "2026-06-05T01:40:00.000Z",
+      "actor": { "id": "actor-chensiyuan", "name": "陈思远", "role": "member" }
+    },
+    {
+      "id": "ev025",
+      "type": "import",
+      "action": "模板批量导入教务课",
+      "module": "课程管理",
+      "object": "批量导入课程模版.xlsx",
+      "detail": "上传教务课程 Excel 模板并确认导入，新增关联 16 门专业课程，失败 0 门",
+      "at": "2026-06-09T03:20:00.000Z",
+      "actor": { "id": "actor-zhaoxiaofeng", "name": "赵晓峰", "role": "member" }
+    },
+    {
+      "id": "ev017",
+      "type": "associate",
+      "action": "关联新增教务课程",
+      "module": "课程管理",
+      "object": "B261311 智能建造施工技术",
+      "detail": "从教务课程库检索并勾选关联至当前专业方案，建立专业课程关联关系",
+      "at": "2026-06-12T07:05:00.000Z",
+      "actor": { "id": "actor-linjingyi", "name": "林静怡", "role": "member" }
+    },
+    {
+      "id": "ev018",
+      "type": "edit",
+      "action": "修改课程学分与类型",
+      "module": "课程管理",
+      "object": "B261306 建筑信息模型基础",
+      "detail": "将课程学分调整为 3 学分、课程类型设置为专业核心必修并保存",
+      "at": "2026-06-15T02:35:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev027",
+      "type": "edit",
+      "action": "修改课程开设学期",
+      "module": "课程管理",
+      "object": "B261312 建筑工程质量与安全管理",
+      "detail": "将开设学期由第 4 学期调整为第 5 学期并保存，衔接综合施工实践进程",
+      "at": "2026-06-18T06:15:00.000Z",
+      "actor": { "id": "actor-zhoujianhua", "name": "周建华", "role": "member" }
+    },
+    {
+      "id": "ev019",
+      "type": "edit",
+      "action": "修改课程负责人与成员",
+      "module": "课程管理",
+      "object": "B261307 智能测量技术",
+      "detail": "指定陈思远为课程负责人，新增林静怡、周建华进入课程建设团队",
+      "at": "2026-06-22T08:40:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev024",
+      "type": "edit",
+      "action": "批量分配课程成员",
+      "module": "课程管理",
+      "object": "12 门专业核心课负责人配置",
+      "detail": "上传课程成员分配模板并按“增量更新”模式批量补充课程负责人，保留原有配置",
+      "at": "2026-06-26T03:10:00.000Z",
+      "actor": { "id": "actor-zhaoxiaofeng", "name": "赵晓峰", "role": "member" }
+    },
+    {
+      "id": "ev020",
+      "type": "remove",
+      "action": "解除专业课程关联",
+      "module": "课程管理",
+      "object": "B261304 建筑材料（旧版）",
+      "detail": "从当前方案解除教务课程关联，未勾选移除关联AI课，AI课保留于未关联列表",
+      "at": "2026-07-02T02:20:00.000Z",
+      "actor": { "id": "actor-liwenbo", "name": "李文博", "role": "member" }
+    },
+    {
+      "id": "ev021",
+      "type": "delete",
+      "action": "解除关联并移除AI课",
+      "module": "课程管理",
+      "object": "B261302 建筑制图与CAD（过渡班）",
+      "detail": "移除课程时勾选“同时将关联的AI课移除”，解除专业关联并同步删除关联AI课",
+      "at": "2026-07-06T07:50:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev028",
+      "type": "associate",
+      "action": "新增目标与毕业要求支撑",
+      "module": "培养目标与毕业要求矩阵",
+      "object": "R3 → 培养目标2",
+      "detail": "在培养目标与毕业要求支撑矩阵中勾选 R3 对培养目标2的支撑关系并保存",
+      "at": "2026-07-15T01:55:00.000Z",
+      "actor": { "id": "actor-linjingyi", "name": "林静怡", "role": "member" }
+    },
+    {
+      "id": "ev029",
+      "type": "remove",
+      "action": "移除目标与毕业要求支撑",
+      "module": "培养目标与毕业要求矩阵",
+      "object": "R2 → 培养目标5",
+      "detail": "取消勾选 R2 与培养目标5的冗余支撑关系并保存，同步更新矩阵状态",
+      "at": "2026-07-18T06:30:00.000Z",
+      "actor": { "id": "actor-linjingyi", "name": "林静怡", "role": "member" }
+    },
+    {
+      "id": "ev037",
+      "type": "edit",
+      "action": "修改支撑等级权重规则",
+      "module": "支撑等级权重规则",
+      "object": "L / M / H 支撑等级阈值",
+      "detail": "调整支撑等级划分规则为低支撑 L（0.00–0.50）、中支撑 M（0.50–0.80）、高支撑 H（0.80–1.00）并保存",
+      "at": "2026-08-03T02:15:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev036",
+      "type": "import",
+      "action": "智能导入课程支撑关系",
+      "module": "课程与毕业要求矩阵",
+      "object": "智能建造课程支撑矩阵表.xlsx",
+      "detail": "解析并匹配 28 条课程—指标点支撑关系，经确认后批量写入课程支撑矩阵",
+      "at": "2026-08-08T03:40:00.000Z",
+      "actor": { "id": "actor-chensiyuan", "name": "陈思远", "role": "member" }
+    },
+    {
+      "id": "ev031",
+      "type": "associate",
+      "action": "新增课程支撑毕业要求关系",
+      "module": "课程与毕业要求矩阵",
+      "object": "智能建造施工技术 → R3.1",
+      "detail": "在课程与毕业要求支撑矩阵中新增课程对指标点 R3.1 的支撑关系，权重设为 0.85（H）",
+      "at": "2026-08-14T07:20:00.000Z",
+      "actor": { "id": "actor-zhoujianhua", "name": "周建华", "role": "member" }
+    },
+    {
+      "id": "ev032",
+      "type": "edit",
+      "action": "修改课程支撑关系权重",
+      "module": "课程与毕业要求矩阵",
+      "object": "建筑信息模型基础 → R4.2",
+      "detail": "将课程对指标点 R4.2 的支撑权重由 0.65（M）调整为 0.85（H）并保存",
+      "at": "2026-08-20T08:05:00.000Z",
+      "actor": { "id": "actor-liwenbo", "name": "李文博", "role": "member" }
+    },
+    {
+      "id": "ev033",
+      "type": "remove",
+      "action": "移除课程支撑毕业要求关系",
+      "module": "课程与毕业要求矩阵",
+      "object": "建筑材料 → R6.1",
+      "detail": "清除建筑材料对指标点 R6.1 的支撑权重并保存，解除该条课程支撑关系",
+      "at": "2026-08-26T02:50:00.000Z",
+      "actor": { "id": "actor-liwenbo", "name": "李文博", "role": "member" }
+    },
+    {
+      "id": "ev044",
+      "type": "restore",
+      "action": "回滚历史版本内容",
+      "module": "版本管理",
+      "object": "2026版本 ← 2026.2 快照",
+      "detail": "将课程支撑矩阵与毕业要求指标点回滚至 2026.2 审定快照并记录回滚原因",
+      "at": "2026-09-12T06:10:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    },
+    {
+      "id": "ev043",
+      "type": "delete",
+      "action": "删除历史草稿版本",
+      "module": "版本管理",
+      "object": "2025过渡版本",
+      "detail": "确认删除不再启用的 2025 过渡版本，保留删除前版本配置与关联范围快照",
+      "at": "2026-09-18T08:25:00.000Z",
+      "actor": { "id": "actor-zhangming", "name": "张明", "role": "professional-lead" }
+    }
+  ],
   "provenance": {
     "generatedAt": "2026-10-15",
     "scope": "前端交互数据档案",
@@ -15832,7 +16184,8 @@
     "courses": "复用工程教务课程内容，未连接实时教务系统；学时未提供，保持为空",
     "generation": "本地结构化规则起草，未连接在线大模型",
     "relations": "原岗位—课程关系为匹配候选；能力关系经用户确认后计入覆盖",
-    "revisionNotes": "2026-10-22 按用户要求生成既有方案修订说明，依据本工程智能建造工程培养目标、毕业要求与课程名称组织业务场景；姓名、版本、时间与变化内容为生成情境，不代表已发生的学校修订或审批事实。仅初始化当时已有方案，不产生操作日志；原归档时间早于设定日期时，说明日期整体前移至归档前。"
+    "revisionNotes": "2026-10-22 按用户要求生成既有方案修订说明，依据本工程智能建造工程培养目标、毕业要求与课程名称组织业务场景；姓名、版本、时间与变化内容为生成情境，不代表已发生的学校修订或审批事实。仅初始化当时已有方案，不产生操作日志；原归档时间早于设定日期时，说明日期整体前移至归档前。",
+    "activityPresets": "2026-12-14 按用户要求补齐人才培养方案各业务模块操作记录清单（35项业务变更操作，覆盖培养目标、毕业要求、课程管理、支撑矩阵、权重规则与版本管理），结合智能建造工程课程与指标点组织业务场景；姓名、时间与变化内容为前端交互配置，不代表已发生的学校审批或后端落库事实。"
   }
 }
 })(globalThis)

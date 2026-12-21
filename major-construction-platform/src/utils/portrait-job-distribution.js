@@ -43,6 +43,29 @@
       <div class="portrait-distribution-map-wrap"><svg class="portrait-distribution-map" viewBox="0 0 820 590" role="img" aria-label="${escape(jobName)}招聘地域分布参考图（岗位画像测算）"><rect x="698" y="425" width="112" height="142" rx="3" fill="none" stroke="#d6e0f1"/><text x="754" y="582" text-anchor="middle" fill="#73839a" font-size="12">南海诸岛</text><g>${map.map(f => `<path d="${f.d}" fill="${f.name ? colorFor(counts.get(f.name) || 0, max) : '#9aaeca'}" stroke="${f.name ? '#fff' : 'none'}" stroke-width="0.7"/>`).join('')}</g><g class="portrait-distribution-labels">${map.filter(f => f.center && counts.has(f.name) && !['上海', '天津'].includes(f.name)).map(f => `<text x="${f.center[0]}" y="${f.center[1]}" text-anchor="middle">${escape(f.name)}</text>`).join('')}</g></svg><div class="portrait-distribution-legend"><span>低</span>${colors.map(c => `<i style="background:${c}"></i>`).join('')}<span>高</span><span class="portrait-distribution-legend-caption">颜色深浅表示招聘占比</span></div></div>
       ${renderTable(mode === 'city' ? '市级分布排名 TOP10' : '省级分布排名 TOP10', (mode === 'city' ? data.cities : data.provinces).slice(0, 10), data.total)}</div>`
   }
+  const cityProvinceMap = new Map(cities.map(([province, city]) => [city, province]))
+  const municipalitySet = new Set(['北京', '上海', '天津', '重庆'])
+  const getHotRegions = (jobName, limit = 5) => getDemo(jobName).cities.slice(0, limit).map(item => item.name)
+  const getHotRegionSearchTerms = (jobName, limit = 5) => {
+    const terms = new Set()
+    for (const city of getHotRegions(jobName, limit)) {
+      terms.add(city)
+      terms.add(`${city}市`)
+      const province = cityProvinceMap.get(city)
+      if (province) {
+        terms.add(province)
+        terms.add(municipalitySet.has(province) ? `${province}市` : `${province}省`)
+      }
+    }
+    return [...terms]
+  }
+  const renderHotRegions = (jobName, limit = 5) => {
+    const regions = getHotRegions(jobName, limit)
+    const heading = '<h3>热门地区</h3>'
+    if (!regions.length) return `${heading}<p class="portrait-course-empty">暂无热门地区</p>`
+    const tags = regions.map(name => `<li>${escape(name)}</li>`).join('')
+    return `${heading}<ul class="portrait-region-tags" role="list" aria-label="热门地区（岗位画像测算）">${tags}</ul>`
+  }
   const handleClick = event => {
     const button = event.target?.closest?.('[data-portrait-distribution-mode]')
     const section = button?.closest('[data-portrait-job-distribution]')
@@ -52,5 +75,5 @@
     section.querySelector(`[data-portrait-distribution-mode="${mode}"]`)?.focus({ preventScroll: true })
     return true
   }
-  root.PortraitJobDistribution = { aggregateCities, getDemo, render, handleClick }
+  root.PortraitJobDistribution = { aggregateCities, getDemo, getHotRegions, getHotRegionSearchTerms, render, renderHotRegions, handleClick }
 })(typeof window === 'undefined' ? globalThis : window)

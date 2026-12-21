@@ -83,6 +83,64 @@
     return `<span class="graduate-rank ${cls}">${label}</span>`
   }
 
+  const DEST_PAGE_SIZE = 8
+  const MENTOR_PAGE_SIZE = 8
+  const EMPLOYER_PAGE_SIZE = 10
+
+  function paginateRows(rows, page, pageSize) {
+    const total = rows.length
+    const totalPages = Math.max(1, Math.ceil(total / pageSize))
+    const currentPage = Math.min(Math.max(1, Number(page) || 1), totalPages)
+    const start = (currentPage - 1) * pageSize
+    const slice = rows.slice(start, start + pageSize)
+    return {
+      total,
+      totalPages,
+      currentPage,
+      start,
+      end: start + slice.length,
+      rows: slice,
+    }
+  }
+
+  function buildPageTokens(current, total) {
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, idx) => idx + 1)
+    }
+    const tokens = [1]
+    const start = Math.max(2, current - 1)
+    const end = Math.min(total - 1, current + 1)
+    if (start > 2) tokens.push('ellipsis')
+    for (let p = start; p <= end; p += 1) tokens.push(p)
+    if (end < total - 1) tokens.push('ellipsis')
+    tokens.push(total)
+    return tokens
+  }
+
+  function renderPagination({ target, total, totalPages, currentPage, start, end, unitLabel = '条', ariaLabel = '分页导航' }) {
+    if (!total) return ''
+    const rangeText = totalPages > 1
+      ? `第 ${start + 1}–${end} ${unitLabel}，共 ${total} ${unitLabel}`
+      : `共 ${total} ${unitLabel}`
+    if (totalPages <= 1) {
+      return `<div class="grad-pagination is-single" aria-label="${escape(ariaLabel)}">
+        <span class="grad-pagination-info">${rangeText}</span>
+      </div>`
+    }
+    const tokens = buildPageTokens(currentPage, totalPages)
+    return `<nav class="grad-pagination" aria-label="${escape(ariaLabel)}">
+      <span class="grad-pagination-info">${rangeText}</span>
+      <div class="grad-pagination-controls">
+        <button type="button" class="grad-page-btn is-nav" data-grad-action="page" data-page-target="${escape(target)}" data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''} aria-label="上一页">‹</button>
+        ${tokens.map(token => token === 'ellipsis'
+          ? '<span class="grad-page-ellipsis" aria-hidden="true">…</span>'
+          : `<button type="button" class="grad-page-btn ${token === currentPage ? 'is-active' : ''}" data-grad-action="page" data-page-target="${escape(target)}" data-page="${token}" ${token === currentPage ? 'aria-current="page"' : ''}>${token}</button>`
+        ).join('')}
+        <button type="button" class="grad-page-btn is-nav" data-grad-action="page" data-page-target="${escape(target)}" data-page="${currentPage + 1}" ${currentPage >= totalPages ? 'disabled' : ''} aria-label="下一页">›</button>
+      </div>
+    </nav>`
+  }
+
   function renderKpiCard({
     label,
     value,
@@ -338,9 +396,11 @@
       // Destinations tab filters
       this.destTypeFilter = 'all'
       this.destQuery = ''
+      this.destPage = 1
       this.mentorTitleFilter = 'all'
       this.mentorClusterFilter = 'all'
       this.mentorQuery = ''
+      this.mentorPage = 1
 
       // Region & unified Employers tab filters
       this.selectedCity = ''
@@ -352,6 +412,7 @@
       this.tableCategory = 'all'
       this.tableQuery = ''
       this.tableMode = 'grouped'
+      this.employerPage = 1
 
       this.showMethodology = false
       this.toastMessage = ''
@@ -364,6 +425,11 @@
       this.addEventListener('change', this.handleChange.bind(this))
       this.addEventListener('input', this.handleInput.bind(this))
       this.addEventListener('keydown', this.handleKeydown.bind(this))
+      this.addEventListener('pointerover', this.handlePointerOver.bind(this))
+      this.addEventListener('pointerout', this.handlePointerOut.bind(this))
+      this.addEventListener('focusin', this.handleFocusIn.bind(this))
+      this.addEventListener('focusout', this.handleFocusOut.bind(this))
+      this.addEventListener('scroll', this.hideDirectionTooltip.bind(this), true)
 
       this.render()
       requestAnimationFrame(() => {
@@ -392,6 +458,8 @@
       this.year = year
       this.selectedCity = ''
       this.selectedProvince = ''
+      this.destPage = 1
+      this.employerPage = 1
       this.render()
     }
 
@@ -534,27 +602,49 @@
         return
       }
 
+      if (action === 'page') {
+        const target = actionEl.dataset.pageTarget
+        const nextPage = Number(actionEl.dataset.page)
+        if (!Number.isFinite(nextPage) || nextPage < 1) return
+        this.hideDirectionTooltip()
+        if (target === 'dest') {
+          this.destPage = nextPage
+          this.renderDestinationsTableBody()
+        } else if (target === 'mentor') {
+          this.mentorPage = nextPage
+          this.renderMentorsTableBody()
+        } else if (target === 'employers') {
+          this.employerPage = nextPage
+          this.renderTableArea()
+        }
+        return
+      }
+
       // Destinations & Mentors interactions
       if (action === 'dest-type') {
         const next = actionEl.dataset.type || 'all'
         this.destTypeFilter = this.destTypeFilter === next && next !== 'all' ? 'all' : next
+        this.destPage = 1
         this.render()
         return
       }
       if (action === 'dest-reset') {
         this.destTypeFilter = 'all'
         this.destQuery = ''
+        this.destPage = 1
         this.render()
         return
       }
       if (action === 'mentor-title') {
         this.mentorTitleFilter = actionEl.dataset.title || 'all'
+        this.mentorPage = 1
         this.render()
         return
       }
       if (action === 'mentor-cluster') {
         const key = actionEl.dataset.cluster || 'all'
         this.mentorClusterFilter = this.mentorClusterFilter === key && key !== 'all' ? 'all' : key
+        this.mentorPage = 1
         this.render()
         return
       }
@@ -562,6 +652,7 @@
         this.mentorTitleFilter = 'all'
         this.mentorClusterFilter = 'all'
         this.mentorQuery = ''
+        this.mentorPage = 1
         this.render()
         return
       }
@@ -572,12 +663,14 @@
         this.selectedCity = this.selectedCity === city ? '' : city
         this.selectedProvince = ''
         this.tableScope = this.selectedCity ? 'inner_mongolia' : 'all'
+        this.employerPage = 1
         this.render()
         return
       }
       if (action === 'clear-city') {
         this.selectedCity = ''
         this.tableScope = 'all'
+        this.employerPage = 1
         this.render()
         return
       }
@@ -586,12 +679,14 @@
         this.selectedProvince = this.selectedProvince === prov ? '' : prov
         this.selectedCity = ''
         this.tableScope = this.selectedProvince ? 'outside' : 'all'
+        this.employerPage = 1
         this.render()
         return
       }
       if (action === 'clear-province') {
         this.selectedProvince = ''
         this.tableScope = 'all'
+        this.employerPage = 1
         this.render()
         return
       }
@@ -611,6 +706,7 @@
         this.rawTypeFilter = 'all'
         this.tableQuery = ''
         this.tableMode = 'grouped'
+        this.employerPage = 1
         this.navigateToTab('employers')
         return
       }
@@ -626,6 +722,7 @@
         const cat = actionEl.dataset.category || 'all'
         this.tableCategory = this.tableCategory === cat ? 'all' : cat
         this.tableMode = 'grouped'
+        this.employerPage = 1
         this.render()
         return
       }
@@ -633,18 +730,21 @@
         const next = actionEl.dataset.type || 'all'
         this.rawTypeFilter = this.rawTypeFilter === next && next !== 'all' ? 'all' : next
         this.tableMode = 'raw'
+        this.employerPage = 1
         this.render()
         return
       }
       if (action === 'raw-type') {
         const next = actionEl.dataset.type || 'all'
         this.rawTypeFilter = this.rawTypeFilter === next && next !== 'all' ? 'all' : next
+        this.employerPage = 1
         this.render()
         return
       }
       if (action === 'pick-employer') {
         const name = actionEl.dataset.name || ''
         this.tableQuery = this.tableQuery === name ? '' : name
+        this.employerPage = 1
         this.render()
         return
       }
@@ -652,6 +752,7 @@
         this.selectedCity = ''
         this.selectedProvince = ''
         this.tableScope = 'all'
+        this.employerPage = 1
         this.render()
         return
       }
@@ -664,11 +765,13 @@
         this.tableScope = actionEl.dataset.scope
         if (this.tableScope !== 'inner_mongolia') this.selectedCity = ''
         if (this.tableScope !== 'outside') this.selectedProvince = ''
+        this.employerPage = 1
         this.render()
         return
       }
       if (action === 'table-mode') {
         this.tableMode = actionEl.dataset.mode === 'raw' ? 'raw' : 'grouped'
+        this.employerPage = 1
         this.render()
         return
       }
@@ -679,6 +782,7 @@
         this.tableCategory = 'all'
         this.rawTypeFilter = 'all'
         this.tableQuery = ''
+        this.employerPage = 1
         this.render()
       }
     }
@@ -691,6 +795,7 @@
       }
       if (target.matches('[data-grad-category-select]')) {
         this.tableCategory = target.value
+        this.employerPage = 1
         this.render()
       }
     }
@@ -699,16 +804,19 @@
       const target = event.target
       if (target.matches('[data-dest-search]')) {
         this.destQuery = target.value
+        this.destPage = 1
         this.renderDestinationsTableBody()
         return
       }
       if (target.matches('[data-mentor-search]')) {
         this.mentorQuery = target.value
+        this.mentorPage = 1
         this.renderMentorsTableBody()
         return
       }
       if (target.matches('[data-grad-search]')) {
         this.tableQuery = target.value
+        this.employerPage = 1
         this.renderTableArea()
       }
     }
@@ -719,11 +827,91 @@
         this.render()
         return
       }
+      if (event.key === 'Escape') {
+        this.hideDirectionTooltip()
+        return
+      }
       if (event.key !== 'Enter' && event.key !== ' ') return
       const actionEl = event.target.closest('[data-grad-action="city"], [data-grad-action="year"], [data-grad-action="switch-tab"], [data-grad-action="pick-category"], [data-grad-action="pick-employer"]')
       if (!actionEl) return
       event.preventDefault()
       actionEl.click()
+    }
+
+    showDirectionTooltip(trigger) {
+      const tooltip = this.querySelector('[data-grad-tooltip]')
+      if (!tooltip || !trigger) return
+      const mentorIdx = Number(trigger.dataset.mentorIndex)
+      const mentor = model.mentorSummary.list.find(item => item.index === mentorIdx)
+      if (!mentor || !mentor.tags.length) return
+
+      this._activeTooltipTrigger = trigger
+      tooltip.innerHTML = `
+        <div class="grad-tooltip-head">
+          <strong>${escape(mentor.name)}</strong>
+          <span>${escape(mentor.title)} · 共 ${mentor.tags.length} 项重点研究方向</span>
+        </div>
+        <div class="grad-tooltip-tags">
+          ${mentor.tags.map(tag => `<span class="grad-tooltip-chip">${escape(tag)}</span>`).join('')}
+        </div>`
+      tooltip.hidden = false
+      tooltip.classList.remove('is-below')
+
+      const hostRect = this.getBoundingClientRect()
+      const triggerRect = trigger.getBoundingClientRect()
+      const scale = hostRect.width && this.offsetWidth ? hostRect.width / this.offsetWidth : 1
+      const hostW = this.clientWidth || (hostRect.width / scale)
+      const hostH = this.clientHeight || (hostRect.height / scale)
+      const tipW = tooltip.offsetWidth
+      const tipH = tooltip.offsetHeight
+      const anchorX = (triggerRect.left - hostRect.left + triggerRect.width / 2) / scale
+      const anchorTop = (triggerRect.top - hostRect.top) / scale
+      const anchorBottom = (triggerRect.bottom - hostRect.top) / scale
+      const pad = 12
+      const gap = 8
+
+      const left = Math.max(pad, Math.min(hostW - tipW - pad, anchorX - tipW / 2))
+      let top = anchorTop - tipH - gap
+      if (top < pad && anchorBottom + tipH + gap <= hostH - pad) {
+        top = anchorBottom + gap
+        tooltip.classList.add('is-below')
+      } else {
+        top = Math.max(pad, top)
+      }
+
+      tooltip.style.left = `${left}px`
+      tooltip.style.top = `${top}px`
+    }
+
+    hideDirectionTooltip() {
+      this._activeTooltipTrigger = null
+      const tooltip = this.querySelector('[data-grad-tooltip]')
+      if (tooltip) tooltip.hidden = true
+    }
+
+    handlePointerOver(event) {
+      const trigger = event.target instanceof Element ? event.target.closest('[data-mentor-tooltip]') : null
+      if (!trigger) return
+      if (trigger === this._activeTooltipTrigger) return
+      this.showDirectionTooltip(trigger)
+    }
+
+    handlePointerOut(event) {
+      const trigger = event.target instanceof Element ? event.target.closest('[data-mentor-tooltip]') : null
+      if (!trigger) return
+      const related = event.relatedTarget instanceof Element ? event.relatedTarget.closest('[data-mentor-tooltip]') : null
+      if (related === trigger) return
+      this.hideDirectionTooltip()
+    }
+
+    handleFocusIn(event) {
+      const trigger = event.target instanceof Element ? event.target.closest('[data-mentor-tooltip]') : null
+      if (trigger) this.showDirectionTooltip(trigger)
+    }
+
+    handleFocusOut(event) {
+      const trigger = event.target instanceof Element ? event.target.closest('[data-mentor-tooltip]') : null
+      if (trigger) this.hideDirectionTooltip()
     }
 
     /* ================= 2. 升学去向 (destinations) ================= */
@@ -748,6 +936,7 @@
 
     renderDestinationsTableBody() {
       const container = this.querySelector('[data-dest-table-body]')
+      const paginationEl = this.querySelector('[data-dest-pagination]')
       const countEl = this.querySelector('[data-dest-count]')
       if (!container) return
       const study = model.summarizeStudy(this.year)
@@ -764,8 +953,12 @@
           <p>当前筛选条件下无匹配录取院校。</p>
           <button type="button" class="ea-text-button" data-grad-action="dest-reset">恢复全部院校</button>
         </div>`
+        if (paginationEl) paginationEl.innerHTML = ''
         return
       }
+
+      const paged = paginateRows(rows, this.destPage, DEST_PAGE_SIZE)
+      this.destPage = paged.currentPage
 
       container.innerHTML = `<table class="graduate-table grad-dest-table" aria-labelledby="graduate-destinations-title">
         <thead>
@@ -777,11 +970,11 @@
           </tr>
         </thead>
         <tbody>
-          ${rows.map(d => {
+          ${paged.rows.map(d => {
             const barPct = Math.max(6, (d.count / maxCount) * 100)
             return `<tr>
               <th scope="row" class="col-rank">${rankBadge(d.rank)}</th>
-              <td><strong class="grad-school-name">${escape(d.name)}</strong></td>
+              <td><strong class="grad-school-name" title="${escape(d.name)}">${escape(d.name)}</strong></td>
               <td class="col-type">${instBadge(d.type)}</td>
               <td class="col-scale">
                 <div class="grad-scale-cell">
@@ -794,10 +987,20 @@
           }).join('')}
         </tbody>
       </table>`
+
+      if (paginationEl) {
+        paginationEl.innerHTML = renderPagination({
+          target: 'dest',
+          ...paged,
+          unitLabel: '所',
+          ariaLabel: '升学去向院校排行分页',
+        })
+      }
     }
 
     renderMentorsTableBody() {
       const container = this.querySelector('[data-mentor-table-body]')
+      const paginationEl = this.querySelector('[data-mentor-pagination]')
       const countEl = this.querySelector('[data-mentor-count]')
       if (!container) return
       const rows = this.getFilteredMentors()
@@ -813,8 +1016,12 @@
           <p>当前筛选条件下暂无匹配导师。</p>
           <button type="button" class="ea-text-button" data-grad-action="mentor-reset">清空筛选</button>
         </div>`
+        if (paginationEl) paginationEl.innerHTML = ''
         return
       }
+
+      const paged = paginateRows(rows, this.mentorPage, MENTOR_PAGE_SIZE)
+      this.mentorPage = paged.currentPage
 
       container.innerHTML = `<table class="graduate-table grad-mentor-table" aria-labelledby="graduate-mentors-title">
         <thead>
@@ -825,7 +1032,20 @@
           </tr>
         </thead>
         <tbody>
-          ${rows.map(m => `<tr>
+          ${paged.rows.map(m => {
+            const visibleTags = []
+            let charBudget = 0
+            for (const tag of m.tags) {
+              const cost = Math.min(tag.length, 10)
+              if (visibleTags.length >= 3 || (visibleTags.length >= 2 && charBudget + cost > 16)) break
+              visibleTags.push(tag)
+              charBudget += cost
+            }
+            if (!visibleTags.length && m.tags.length) visibleTags.push(m.tags[0])
+            const hiddenCount = m.tags.length - visibleTags.length
+            const hasLongTag = visibleTags.some(tag => tag.length > 9)
+            const needsTooltip = hiddenCount > 0 || hasLongTag
+            return `<tr>
             <th scope="row" class="col-mentor">
               <div class="grad-mentor-person">
                 <span class="grad-mentor-avatar" aria-hidden="true">${escape(m.name.slice(0, 1))}</span>
@@ -834,13 +1054,24 @@
             </th>
             <td class="col-title">${titleBadge(m.title)}</td>
             <td>
-              <div class="grad-tag-wrap" title="${escape(m.rawDirections)}">
-                ${m.tags.map(tag => `<span class="grad-topic-chip">${escape(tag)}</span>`).join('')}
+              <div class="grad-tag-wrap ${needsTooltip ? 'has-tooltip' : ''}" ${needsTooltip ? `data-mentor-tooltip="1" data-mentor-index="${m.index}" tabindex="0" aria-label="${escape(m.name)}全部重点研究方向：${escape(m.tags.join('、'))}"` : ''}>
+                ${visibleTags.map(tag => `<span class="grad-topic-chip">${escape(tag)}</span>`).join('')}
+                ${hiddenCount > 0 ? `<span class="grad-topic-chip is-more">+${hiddenCount}</span>` : ''}
               </div>
             </td>
-          </tr>`).join('')}
+          </tr>`
+          }).join('')}
         </tbody>
       </table>`
+
+      if (paginationEl) {
+        paginationEl.innerHTML = renderPagination({
+          target: 'mentor',
+          ...paged,
+          unitLabel: '位',
+          ariaLabel: '研究方向与导师团队分页',
+        })
+      }
     }
 
     renderDestinationsView() {
@@ -941,16 +1172,16 @@
               <header class="graduate-section grad-ledger-head">
                 <div class="graduate-section-copy">
                   <h2 id="graduate-destinations-title">升学去向院校排行</h2>
-                  <p>汇总${escape(study.label)}录取高校与科研院所，展示深造流向类别与占比。</p>
+                  <p>汇总${escape(study.label)}录取高校与院所，展示深造流向与占比。</p>
                 </div>
                 <span class="graduate-count" data-dest-count>${study.schoolCount} 所 · ${study.admitted} 人</span>
               </header>
-              <div class="grad-inline-filterbar">
+              <div class="grad-inline-filterbar grad-dest-filterbar">
                 <div class="grad-mini-pills" role="group" aria-label="深造流向筛选">
                   <button type="button" data-grad-action="dest-type" data-type="all" aria-pressed="${this.destTypeFilter === 'all'}">全部 <em>${study.admitted}</em></button>
                   ${study.typeBreakdown.map(t =>
                     `<button type="button" data-grad-action="dest-type" data-type="${t.key}" aria-pressed="${this.destTypeFilter === t.key}">
-                      ${escape(t.label.replace('其他', '').replace('高校', ''))} <em>${t.count}</em>
+                      ${escape(t.label.replace('深造', '').replace('其他', '').replace('高校', '').replace(/（/g, '(').replace(/）/g, ')'))} <em>${t.count}</em>
                     </button>`
                   ).join('')}
                 </div>
@@ -960,13 +1191,14 @@
                 </label>
               </div>
               <div class="graduate-scroll" role="region" aria-labelledby="graduate-destinations-title" data-graduate-table="destinations" data-dest-table-body tabindex="0"></div>
+              <div class="grad-pagination-slot" data-dest-pagination></div>
             </section>
 
             <section class="graduate-results ea-card grad-ledger-card grad-fixed-ledger">
               <header class="graduate-section grad-ledger-head">
                 <div class="graduate-section-copy">
                   <h2 id="graduate-mentors-title">研究方向与导师团队</h2>
-                  <p>${escape(mentorField)}方向导师名录，支持按职称与研究方向关键词检索。</p>
+                  <p>${escape(mentorField)}导师名录，支持按职称与研究方向检索。</p>
                 </div>
                 <span class="graduate-count" data-mentor-count>${ms.total} 位导师</span>
               </header>
@@ -983,6 +1215,7 @@
                 </label>
               </div>
               <div class="graduate-scroll" role="region" aria-labelledby="graduate-mentors-title" data-graduate-table="mentors" data-mentor-table-body tabindex="0"></div>
+              <div class="grad-pagination-slot" data-mentor-pagination></div>
             </section>
           </div>
         </div>`
@@ -1174,6 +1407,7 @@
 
     renderTableArea() {
       const container = this.querySelector('[data-grad-table-body]')
+      const paginationEl = this.querySelector('[data-grad-table-pagination]')
       const countBadge = this.querySelector('[data-grad-table-count]')
       if (!container) return
       const summary = model.summarize(this.year)
@@ -1195,8 +1429,12 @@
           <p>当前筛选条件下暂无匹配的单位或去向记录。</p>
           <button type="button" class="ea-text-button" data-grad-action="reset-filters">清空筛选条件</button>
         </div>`
+        if (paginationEl) paginationEl.innerHTML = ''
         return
       }
+
+      const paged = paginateRows(rows, this.employerPage, EMPLOYER_PAGE_SIZE)
+      this.employerPage = paged.currentPage
 
       if (mode === 'grouped') {
         container.innerHTML = `<table class="graduate-table grad-unit-table" aria-labelledby="graduate-region-table-title">
@@ -1212,8 +1450,8 @@
             </tr>
           </thead>
           <tbody>
-            ${rows.map((g, idx) => `<tr>
-              <th scope="row" class="col-rank">${rankBadge(idx + 1)}</th>
+            ${paged.rows.map((g, idx) => `<tr>
+              <th scope="row" class="col-rank">${rankBadge(paged.start + idx + 1)}</th>
               <td>
                 <div class="grad-unit-name">${escape(g.name)}</div>
                 ${g.remarks.length ? `<div class="grad-unit-remark">${escape(g.remarks.join(' · '))}</div>` : ''}
@@ -1244,7 +1482,7 @@
             </tr>
           </thead>
           <tbody>
-            ${rows.map(r => {
+            ${paged.rows.map(r => {
               const inst = r.destinationType === 'further_study' ? Model.classifyInstitutionType(r.cleanedName) : null
               const catColor = categoryPalette[r.employerCategory] || '#64748b'
               let locHtml = '<span class="grad-muted">—</span>'
@@ -1275,6 +1513,15 @@
             }).join('')}
           </tbody>
         </table>`
+      }
+
+      if (paginationEl) {
+        paginationEl.innerHTML = renderPagination({
+          target: 'employers',
+          ...paged,
+          unitLabel: mode === 'grouped' ? '家' : '条',
+          ariaLabel: '用人单位排行与去向台账分页',
+        })
       }
     }
 
@@ -1338,9 +1585,6 @@
               sub: topCat ? `省内 ${topCat.innerCount} 人 · 省外 ${topCat.outsideCount} 人` : '暂无数据',
               iconName: 'chart',
               tone: 'purple',
-              action: topCat ? 'pick-category' : '',
-              actionAttrs: topCat ? `data-category="${escape(topCat.name)}"` : '',
-              actionLabel: topCat ? '筛选' : '',
             })}
             ${renderKpiCard({
               label: '榜首吸纳单位',
@@ -1350,9 +1594,6 @@
               sub: topEmp ? topEmp.name : '暂无数据',
               iconName: 'award',
               tone: 'cyan',
-              action: topEmp ? 'pick-employer' : '',
-              actionAttrs: topEmp ? `data-name="${escape(topEmp.name)}"` : '',
-              actionLabel: topEmp ? '定位' : '',
             })}
             ${renderKpiCard({
               label: '留蒙就业承接',
@@ -1362,7 +1603,6 @@
               sub: `覆盖内蒙古 ${coveredCities} / 12 个盟市`,
               iconName: 'pin',
               tone: 'orange',
-              jumpTab: 'region',
             })}
           </div>
 
@@ -1508,6 +1748,7 @@
             </div>
 
             <div class="grad-table-scroll" data-grad-table-body tabindex="0"></div>
+            <div class="grad-pagination-slot" data-grad-table-pagination></div>
           </section>
         </div>`
     }
@@ -1549,6 +1790,7 @@
               : this.renderEmployersView()}
         </div>
 
+        <div class="grad-direction-tooltip" data-grad-tooltip role="tooltip" hidden></div>
         <div class="ea-toast" data-grad-toast role="status" aria-live="polite" ${this.toastMessage ? '' : 'hidden'}>${escape(this.toastMessage)}</div>
         ${renderMethodDrawer(this.showMethodology, summary, study)}`
 

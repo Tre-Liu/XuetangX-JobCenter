@@ -9,9 +9,11 @@
    try{this.storage=localStorage;this.state=M.load(this.storage)}catch{this.storage=null;this.state=M.blank()}
    this.lastSavedStamp=this.state.draft?.updatedAt
    this.screen=this.getAttribute('mode')==='results'?'results':'home';this.queries={};this.panel='refs';this.chapter='goals';this.suggestion=null;this.notice='';this.error=''
-   if(M.initializeRevisionNotes(this.state)){
+   const initializedNotes=M.initializeRevisionNotes(this.state)
+   const initializedActivity=M.initializeActivityPresets?M.initializeActivityPresets(this.state):false
+   if(initializedNotes||initializedActivity){
     try{if(!this.storage)throw new Error('storage unavailable');this.storage.setItem(M.storageKey,JSON.stringify(this.state))}
-    catch{this.error='修订记录尚未保存到本机，请检查浏览器存储空间后刷新。'}
+    catch{this.error='记录数据尚未保存到本机，请检查浏览器存储空间后刷新。'}
    }
    this.addEventListener('click',event=>this.click(event))
    this.addEventListener('change',event=>this.change(event))

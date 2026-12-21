@@ -43,6 +43,12 @@
       desc: '衔接岗位典型工作任务与课程知识点的学习型工作任务库',
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M8.5 3.5v2.2a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V3.5"/><path d="M8.5 11h7M8.5 15h4.5"/><path d="M15.2 15.2l1.1 1.1 2.2-2.3"/></svg>',
     },
+    {
+      id: 'resource-courses',
+      label: '课程资源',
+      desc: '按学期进程与课程类型编排的全周期课程资源矩阵',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M9 8h7M9 12h5"/></svg>',
+    },
   ]
 
   const LEARNING_SUBS = [
@@ -74,6 +80,12 @@
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 7.5 12 12 3 7.5 12 3"/><polyline points="3 12.5 12 17 21 12.5"/><polyline points="3 17 12 21.5 21 17"/></svg>',
     },
     {
+      id: 'decision-attainment',
+      label: '专业达成度分析',
+      desc: '毕业要求与分解指标点达成态势、雷达对比及课程支撑明细',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3v9l6.2-3.6"/><circle cx="12" cy="12" r="2.2"/></svg>',
+    },
+    {
       id: 'decision-ai-course',
       label: 'AI课程运行',
       desc: 'AI课程调用中枢、智能体筛选、分日趋势与活跃排行',
@@ -84,6 +96,37 @@
       label: '个性化学习路径',
       desc: '自适应学习方案、高频知识点热力与学生成长画像',
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2.2"/><circle cx="12" cy="11" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M6.8 16.4l3.4-3.8M13.9 9.7l3.2-2.4"/><path d="M16 6h3v3"/></svg>',
+    },
+  ]
+
+  const HUB_SUBS = [
+    {
+      id: 'hub-intro',
+      slideIndex: 1,
+      label: '专业概况',
+      desc: '专业定位、毕业学分、师资结构与科研底蕴',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>',
+    },
+    {
+      id: 'hub-panorama',
+      slideIndex: 2,
+      label: '专业全景',
+      desc: '从产业链到知识点的八层贯通全景图',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>',
+    },
+    {
+      id: 'hub-teachers',
+      slideIndex: 3,
+      label: '名师风采',
+      desc: '国家级一流课程负责人与骨干教师团队',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 19a4.5 4.5 0 0 1 5-4.4"/></svg>',
+    },
+    {
+      id: 'hub-courses',
+      slideIndex: 4,
+      label: '优秀课程',
+      desc: '覆盖专业核心与上中下游全工艺链的一流课程',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M9 8h7M9 12h5"/></svg>',
     },
   ]
 
@@ -105,10 +148,10 @@
     connectedCallback() {
       if (this.initialized) return
       this.initialized = true
-      this.activeTab = 'home'
+      this.activeTab = root.location?.hash === '#decision-attainment' ? 'decision-attainment' : 'home'
       this.resourceSubTab = 'resource-courseware'
       this.learningSubTab = 'learning-knowledge'
-      this.decisionSubTab = 'decision-overview'
+      this.decisionSubTab = this.activeTab === 'decision-attainment' ? this.activeTab : 'decision-overview'
       this.decisionController = null
       this.panoramaView = 'relations'
       this.courseFilter = 'all'
@@ -124,6 +167,9 @@
       this.taskRoleFilter = '全部'
       this.taskCourseFilter = '全部'
       this.taskQuery = ''
+      this.courseResCategory = 'all'
+      this.courseResQuery = ''
+      this.courseResAiOnly = false
       this.taskExpandedRoles = new Set(
         this.data.learningTaskRoles?.[0]?.name
           ? [this.data.learningTaskRoles[0].name]
@@ -163,6 +209,7 @@
       this.cancelSpatialTransition()
       this.destroySpatial()
       this.destroyLumina()
+      this.destroyParticle()
       this.destroyPanorama()
       this.destroyTaskPanorama()
       this.destroyTalentPlan()
@@ -213,6 +260,10 @@
       return this.getAttribute('variant') === 'lumina'
     }
 
+    get isParticle() {
+      return this.getAttribute('variant') === 'particle'
+    }
+
     destroySpatial() {
       if (this._spatial) {
         try { this._spatial.destroy?.() } catch { /* ignore */ }
@@ -224,6 +275,13 @@
       if (this._lumina) {
         try { this._lumina.destroy?.() } catch { /* ignore */ }
         this._lumina = null
+      }
+    }
+
+    destroyParticle() {
+      if (this._particle) {
+        try { this._particle.destroy?.() } catch { /* ignore */ }
+        this._particle = null
       }
     }
 
@@ -350,7 +408,7 @@
 
     isDeckReady() {
       if (this.isSpatial) return false
-      return this.activeTab === 'home'
+      return (this.activeTab === 'home' || this.activeTab.startsWith('hub-'))
         && Boolean(this.querySelector('[data-flc-deck]'))
         && !this.querySelector('.flc-detail-overlay')
     }
@@ -417,12 +475,22 @@
     }
 
     goToSlide(index) {
-      const next = clampIndex(index, HOME_SLIDES.length - 1)
+      const minSlide = this.activeTab.startsWith('hub-') ? 1 : 0
+      const next = Math.max(minSlide, clampIndex(index, HOME_SLIDES.length - 1))
       if (next === this.deckIndex) return
       this.deckIndex = next
       this.deckAnimating = true
       clearTimeout(this._deckTimer)
       this._deckTimer = setTimeout(() => { this.deckAnimating = false }, reducedMotion() ? 80 : 980)
+      if (this.activeTab.startsWith('hub-')) {
+        const matched = HUB_SUBS.find(item => item.slideIndex === next)
+        if (matched && this.activeTab !== matched.id) {
+          this.activeTab = matched.id
+          this.hubSubTab = matched.id
+          if (this.isParticle) this.updateParticleHeader()
+          if (this.isLumina) this.updateLuminaHeader()
+        }
+      }
       this.updateDeck()
     }
 
@@ -560,10 +628,10 @@
     }
 
     getSpatialLandmarkId(tabId = this.activeTab) {
+      if (!tabId || tabId === 'home' || tabId === 'hub' || tabId.startsWith('hub-')) return 'hub'
       if (root.FutureLearningCenterSpatial?.landmarkIdForTab) {
         return root.FutureLearningCenterSpatial.landmarkIdForTab(tabId)
       }
-      if (!tabId || tabId === 'home' || tabId === 'hub') return 'hub'
       if (tabId === 'resource' || tabId.startsWith('resource-')) return 'resource'
       if (tabId === 'learning' || tabId.startsWith('learning-')) return 'learning'
       if (tabId === 'decision' || tabId.startsWith('decision-')) return 'decision'
@@ -881,6 +949,27 @@
       const { school } = this.data
       const editControls = this.getHeaderUtilControls()
 
+      if (this.isParticle) {
+        this.dataset.particleHome = String(this.activeTab === 'home')
+        this.innerHTML = `
+          <div class="flc-shell flc-shell-particle">
+            <div class="flc-particle-world-host" data-flc-particle-host></div>
+            <div class="flc-particle-interior" data-flc-particle-interior ${this.activeTab === 'home' ? 'hidden' : ''}>
+              <header class="flc-header flc-header-particle" data-flc-particle-header>
+                ${this.activeTab === 'home' ? '' : this.renderParticleHeaderMarkup()}
+              </header>
+              <div class="flc-body" data-flc-body></div>
+            </div>
+          </div>`
+        this.bindEvents()
+        this.ensureParticleWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.renderActivePanelContent()
+          this._particle?.setPaused?.(true)
+        }
+        return
+      }
+
       if (this.isLumina) {
         this.dataset.luminaHome = String(this.activeTab === 'home')
         this.innerHTML = `
@@ -990,6 +1079,105 @@
       }
     }
 
+    ensureParticleWorldMounted() {
+      if (!this.isParticle || this._particle) return
+      const host = this.querySelector('[data-flc-particle-host]')
+      if (host && root.FutureLearningCenterParticle?.mount) {
+        this._particle = root.FutureLearningCenterParticle.mount(this, host)
+      }
+    }
+
+    renderParticleHeaderMarkup() {
+      const curId = this.getSpatialLandmarkId(this.activeTab)
+      const roomSubs = curId === 'hub'
+        ? HUB_SUBS
+        : curId === 'resource'
+          ? RESOURCE_SUBS
+          : curId === 'learning'
+            ? LEARNING_SUBS
+            : curId === 'decision'
+              ? DECISION_SUBS
+              : null
+      const meta = this._particle?.getCentreMeta?.(this._particleCentreId)
+      const labelMap = {
+        hub: '专业全景枢纽',
+        talent: '人才培养',
+        problem: '问题中心',
+        resource: '资源中心',
+        learning: '学习中心',
+        literacy: '素养中心',
+        industry: '产教中心',
+        sharing: '开放共享中心',
+        decision: '数据决策中心',
+      }
+      const title = labelMap[curId] || meta?.name || '未来学习中心'
+      return `
+        <div class="flc-lbar-left">
+          <button type="button" class="flc-lbar-back" data-flc-particle-back aria-label="返回未来学习中心4光粒门户">
+            <span aria-hidden="true">←</span>
+            <span>返回光粒门户</span>
+          </button>
+          <span class="flc-lbar-centre-pill"><i></i><strong>${esc(title)}</strong></span>
+        </div>
+        <div class="flc-lbar-center">
+          ${roomSubs ? `
+            <nav class="flc-spbar-rooms" aria-label="${esc(title)}模块切换">
+              ${roomSubs.map(sub => `
+                <button type="button" class="flc-spbar-room ${this.activeTab === sub.id ? 'is-active' : ''}" data-flc-sub="${sub.id}" aria-current="${this.activeTab === sub.id ? 'page' : 'false'}">
+                  <span class="flc-spbar-room-icon">${sub.icon}</span>
+                  <span>${esc(sub.label)}</span>
+                </button>`).join('')}
+            </nav>` : ''}
+        </div>
+        <div class="flc-lbar-right">
+          ${this.getHeaderUtilControls()}
+        </div>`
+    }
+
+    updateParticleHeader() {
+      if (!this.isParticle) return
+      const header = this.querySelector('[data-flc-particle-header]')
+      if (!header) return
+      header.innerHTML = this.renderParticleHeaderMarkup()
+    }
+
+    enterParticleTab(tabId, centreId = null) {
+      if (!this.isParticle) return
+      const normalized = this.normalizeTabId(tabId)
+      if (!normalized || normalized === 'home') {
+        this.exitParticleInterior()
+        return
+      }
+      const wasHubDeck = this.activeTab.startsWith('hub-') && normalized.startsWith('hub-') && Boolean(this.querySelector('[data-flc-deck]'))
+      this._particleCentreId = centreId || (normalized.startsWith('hub-') ? 'hub' : null)
+      this.activeTab = normalized
+      if (normalized.startsWith('hub-')) this.hubSubTab = normalized
+      if (normalized.startsWith('resource-')) this.resourceSubTab = normalized
+      if (normalized.startsWith('learning-')) this.learningSubTab = normalized
+      if (normalized.startsWith('decision-')) this.decisionSubTab = normalized
+      this.dataset.particleHome = 'false'
+      const interior = this.querySelector('[data-flc-particle-interior]')
+      if (interior) interior.hidden = false
+      this._particle?.setPaused?.(true)
+      this.updateParticleHeader()
+      if (wasHubDeck) {
+        const sub = HUB_SUBS.find(item => item.id === normalized) || HUB_SUBS[0]
+        this.goToSlide(sub.slideIndex)
+        return
+      }
+      this.renderActivePanelContent()
+    }
+
+    exitParticleInterior() {
+      if (!this.isParticle) return
+      this.cleanupActiveModule()
+      this.activeTab = 'home'
+      this.dataset.particleHome = 'true'
+      const interior = this.querySelector('[data-flc-particle-interior]')
+      if (interior) interior.hidden = true
+      this._particle?.setPaused?.(false)
+    }
+
     ensureLuminaWorldMounted() {
       if (!this.isLumina || this._lumina) return
       const host = this.querySelector('[data-flc-lumina-host]')
@@ -1018,7 +1206,7 @@
         sharing: '开放共享中心',
         decision: '数据决策中心',
       }
-      const title = meta?.name || labelMap[curId] || '未来学习中心'
+      const title = labelMap[curId] || meta?.name || '未来学习中心'
       return `
         <div class="flc-lbar-left">
           <button type="button" class="flc-lbar-back" data-flc-lumina-back aria-label="返回未来学习中心3光点校园">
@@ -1102,6 +1290,12 @@
         const sandboxToggle = event.target.closest('[data-flc-sandbox-toggle]')
         if (sandboxToggle) {
           this.setSandboxOpen(!this.sandboxOpen)
+          return
+        }
+
+        const particleBack = event.target.closest('[data-flc-particle-back]')
+        if (particleBack) {
+          this.exitParticleInterior()
           return
         }
 
@@ -1237,6 +1431,45 @@
         const tbCard = event.target.closest('[data-flc-tb-open]')
         if (tbCard) {
           this.openToolboxModal(tbCard.dataset.flcTbOpen)
+          return
+        }
+
+        const crCat = event.target.closest('[data-flc-cr-cat]')
+        if (crCat) {
+          this.courseResCategory = crCat.dataset.flcCrCat || 'all'
+          this.updateCourseResourcesView(true)
+          return
+        }
+
+        const crTerm = event.target.closest('[data-flc-cr-term]')
+        if (crTerm) {
+          const termId = crTerm.dataset.flcCrTerm
+          const target = this.querySelector(`[data-flc-cr-semester="${termId}"]`)
+          if (target) target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+          return
+        }
+
+        const crAi = event.target.closest('[data-flc-cr-ai]')
+        if (crAi) {
+          this.courseResAiOnly = !this.courseResAiOnly
+          this.updateCourseResourcesView(false)
+          return
+        }
+
+        const crClear = event.target.closest('[data-flc-cr-clear]')
+        if (crClear) {
+          this.courseResCategory = 'all'
+          this.courseResQuery = ''
+          this.courseResAiOnly = false
+          const input = this.querySelector('[data-flc-cr-search]')
+          if (input) input.value = ''
+          this.updateCourseResourcesView(true)
+          return
+        }
+
+        const crCard = event.target.closest('[data-flc-cr-open]')
+        if (crCard) {
+          this.openCourseResourceModal(crCard.dataset.flcCrOpen)
           return
         }
 
@@ -1561,6 +1794,9 @@
         } else if (event.target.matches('[data-flc-task-search]')) {
           this.taskQuery = event.target.value.trim()
           this.updateTaskLibraryGrid(true)
+        } else if (event.target.matches('[data-flc-cr-search]')) {
+          this.courseResQuery = event.target.value.trim()
+          this.updateCourseResourcesView(false)
         } else if (event.target.matches('[data-flc-lit-search]')) {
           this.literacyQuery = event.target.value.trim()
           this.updateLiteracyCatalog()
@@ -1593,6 +1829,12 @@
           this.openToolboxModal(tbCard.dataset.flcTbOpen)
           return
         }
+        const crCard = event.target.closest?.('[data-flc-cr-open]')
+        if (crCard && crCard === event.target) {
+          event.preventDefault()
+          this.openCourseResourceModal(crCard.dataset.flcCrOpen)
+          return
+        }
         const cwCard = event.target.closest?.('[data-flc-cw-open]')
         if (cwCard && cwCard === event.target) {
           event.preventDefault()
@@ -1618,6 +1860,7 @@
     }
 
     normalizeTabId(tabId) {
+      if (tabId === 'hub') return this.hubSubTab || 'hub-intro'
       if (tabId === 'resource') return this.resourceSubTab || 'resource-courseware'
       if (tabId === 'learning') return this.learningSubTab || 'learning-knowledge'
       if (tabId === 'decision') return this.decisionSubTab || 'decision-overview'
@@ -1881,6 +2124,11 @@
 
     switchTab(tabId) {
       const normalized = this.normalizeTabId(tabId)
+      if (this.isParticle) {
+        if (normalized === 'home') this.exitParticleInterior()
+        else this.enterParticleTab(normalized, this._particleCentreId)
+        return
+      }
       if (this.isLumina) {
         if (normalized === 'home') this.exitLuminaInterior()
         else this.enterLuminaTab(normalized, this._luminaCentreId)
@@ -1910,11 +2158,61 @@
     }
 
     renderActivePanel() {
+      if (this.isParticle) {
+        this.ensureParticleWorldMounted()
+        this.dataset.particleHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-particle-interior]')
+        if (this.activeTab === 'hub' || this.activeTab.startsWith('hub-')) {
+        const sub = HUB_SUBS.find(item => item.id === this.activeTab) || HUB_SUBS[0]
+        body.classList.add('flc-body-deck')
+        body.innerHTML = this.renderHomeMarkup()
+        body.scrollTop = 0
+        this.openingDone = true
+        this.deckIndex = sub.slideIndex
+        this.deckAnimating = false
+        const heroDot = body.querySelector('.flc-deck-dots [data-flc-deck-go="0"]')
+        if (heroDot) heroDot.hidden = true
+        this.renderPanoramaBody()
+        this.updateDeck()
+        this.updateRail()
+        this.querySelector('[data-flc-course-grid]')?.addEventListener('scroll', () => this.updateRail(), { passive: true })
+        return
+      }
+
+      if (this.activeTab === 'home') {
+          this.cleanupActiveModule()
+          if (interior) interior.hidden = true
+          this._particle?.setPaused?.(false)
+          return
+        }
+        if (interior) interior.hidden = false
+        this._particle?.setPaused?.(true)
+        this.updateParticleHeader()
+        this.renderActivePanelContent()
+        return
+      }
       if (this.isLumina) {
         this.ensureLuminaWorldMounted()
         this.dataset.luminaHome = String(this.activeTab === 'home')
         const interior = this.querySelector('[data-flc-lumina-interior]')
-        if (this.activeTab === 'home') {
+        if (this.activeTab === 'hub' || this.activeTab.startsWith('hub-')) {
+        const sub = HUB_SUBS.find(item => item.id === this.activeTab) || HUB_SUBS[0]
+        body.classList.add('flc-body-deck')
+        body.innerHTML = this.renderHomeMarkup()
+        body.scrollTop = 0
+        this.openingDone = true
+        this.deckIndex = sub.slideIndex
+        this.deckAnimating = false
+        const heroDot = body.querySelector('.flc-deck-dots [data-flc-deck-go="0"]')
+        if (heroDot) heroDot.hidden = true
+        this.renderPanoramaBody()
+        this.updateDeck()
+        this.updateRail()
+        this.querySelector('[data-flc-course-grid]')?.addEventListener('scroll', () => this.updateRail(), { passive: true })
+        return
+      }
+
+      if (this.activeTab === 'home') {
           this.cleanupActiveModule()
           if (interior) interior.hidden = true
           this._lumina?.setPaused?.(false)
@@ -1930,7 +2228,24 @@
         this.ensureSpatialWorldMounted()
         this.dataset.spatialHome = String(this.activeTab === 'home')
         const interior = this.querySelector('[data-flc-interior]')
-        if (this.activeTab === 'home') {
+        if (this.activeTab === 'hub' || this.activeTab.startsWith('hub-')) {
+        const sub = HUB_SUBS.find(item => item.id === this.activeTab) || HUB_SUBS[0]
+        body.classList.add('flc-body-deck')
+        body.innerHTML = this.renderHomeMarkup()
+        body.scrollTop = 0
+        this.openingDone = true
+        this.deckIndex = sub.slideIndex
+        this.deckAnimating = false
+        const heroDot = body.querySelector('.flc-deck-dots [data-flc-deck-go="0"]')
+        if (heroDot) heroDot.hidden = true
+        this.renderPanoramaBody()
+        this.updateDeck()
+        this.updateRail()
+        this.querySelector('[data-flc-course-grid]')?.addEventListener('scroll', () => this.updateRail(), { passive: true })
+        return
+      }
+
+      if (this.activeTab === 'home') {
           this.cleanupActiveModule()
           if (interior) interior.hidden = true
           return
@@ -1954,6 +2269,23 @@
         body.classList.add('flc-body-talent')
         body.innerHTML = this.renderTalentPlanMarkup()
         this.initTalentPlanViewer()
+        return
+      }
+
+      if (this.activeTab === 'hub' || this.activeTab.startsWith('hub-')) {
+        const sub = HUB_SUBS.find(item => item.id === this.activeTab) || HUB_SUBS[0]
+        body.classList.add('flc-body-deck')
+        body.innerHTML = this.renderHomeMarkup()
+        body.scrollTop = 0
+        this.openingDone = true
+        this.deckIndex = sub.slideIndex
+        this.deckAnimating = false
+        const heroDot = body.querySelector('.flc-deck-dots [data-flc-deck-go="0"]')
+        if (heroDot) heroDot.hidden = true
+        this.renderPanoramaBody()
+        this.updateDeck()
+        this.updateRail()
+        this.querySelector('[data-flc-course-grid]')?.addEventListener('scroll', () => this.updateRail(), { passive: true })
         return
       }
 
@@ -2034,12 +2366,14 @@
 
       if (this.activeTab === 'resource' || this.activeTab.startsWith('resource-')) {
         const subId = this.activeTab === 'resource' ? (this.resourceSubTab || 'resource-courseware') : this.activeTab
-        const isLockedToolbox = subId === 'resource-toolbox'
+        const isLockedToolbox = subId === 'resource-toolbox' || subId === 'resource-courses'
         body.innerHTML = `<div class="flc-scroll-pane ${isLockedToolbox ? 'is-toolbox-locked' : ''}" data-flc-scroll-pane>${this.renderResourcePanelMarkup(subId)}</div>`
         const pane = body.querySelector('[data-flc-scroll-pane]')
         if (pane) pane.scrollTop = 0
         const tbScroll = body.querySelector('[data-flc-tb-scroll]')
         if (tbScroll) tbScroll.scrollTop = 0
+        const crScroll = body.querySelector('[data-flc-cr-scroll]')
+        if (crScroll) crScroll.scrollTop = 0
         if (subId === 'resource-tasks') {
           this.mountTaskPanorama()
         }
@@ -2283,6 +2617,7 @@
           edges: model.edges,
           intro: false,
           industryEnabled: true,
+          majorName: this.data?.majorName || '生物制造专业',
           wheelZoom: 'pinch',
         })
       } else {
@@ -2312,6 +2647,10 @@
       }
       if (cg.burstRafId && typeof root.cancelAnimationFrame === 'function') {
         root.cancelAnimationFrame(cg.burstRafId)
+      }
+      if (cg.labelRevealTimer) {
+        clearTimeout(cg.labelRevealTimer)
+        cg.labelRevealTimer = 0
       }
       if (cg.onPointerMove) root.removeEventListener('pointermove', cg.onPointerMove)
       if (cg.onPointerUp) root.removeEventListener('pointerup', cg.onPointerUp)
@@ -2690,12 +3029,23 @@
         return `<path class="flc-cg-cross-edge" data-cg-cross-from="${esc(a.id)}" data-cg-cross-to="${esc(b.id)}" data-cg-cross-c1="${esc(a.courseId)}" data-cg-cross-c2="${esc(b.courseId)}" d="${this.cgCrossPath(a, b)}" />`
       }).join('')
 
-      const edgesMarkup = edges.map(edge => {
-        const a = nodeMap.get(edge.from)
-        const b = nodeMap.get(edge.to)
-        if (!a || !b) return ''
-        return `<path class="flc-cg-edge is-${esc(edge.kind)}" data-cg-edge="${esc(edge.id)}" data-cg-from="${esc(a.id)}" data-cg-to="${esc(b.id)}" data-cg-course-id="${esc(edge.courseId)}" stroke="${esc(a.color)}" d="${this.cgEdgePath(a, b, layout)}" />`
-      }).join('')
+      const primaryEdgesMarkup = edges
+        .filter(edge => edge.kind === 'primary')
+        .map(edge => {
+          const a = nodeMap.get(edge.from)
+          const b = nodeMap.get(edge.to)
+          if (!a || !b) return ''
+          return `<path class="flc-cg-edge is-primary" data-cg-edge="${esc(edge.id)}" data-cg-from="${esc(a.id)}" data-cg-to="${esc(b.id)}" data-cg-course-id="${esc(edge.courseId)}" stroke="${esc(a.color)}" d="${this.cgEdgePath(a, b, layout)}" />`
+        }).join('')
+
+      const leafEdgesMarkup = edges
+        .filter(edge => edge.kind !== 'primary')
+        .map(edge => {
+          const a = nodeMap.get(edge.from)
+          const b = nodeMap.get(edge.to)
+          if (!a || !b) return ''
+          return `<path class="flc-cg-edge is-${esc(edge.kind)}" data-cg-edge="${esc(edge.id)}" data-cg-from="${esc(a.id)}" data-cg-to="${esc(b.id)}" data-cg-course-id="${esc(edge.courseId)}" stroke="${esc(a.color)}" d="${this.cgEdgePath(a, b, layout)}" />`
+        }).join('')
 
       const sortedNodes = [
         ...nodes.filter(n => n.type === 'point'),
@@ -2756,12 +3106,15 @@
             </defs>
             <g class="flc-cg-viewport" data-flc-cg-viewport>
               <g class="flc-cg-burst-fx" data-flc-cg-burst-fx aria-hidden="true">
-                <circle class="flc-cg-burst-glow" data-flc-cg-burst-glow cx="0" cy="0" r="0" fill="url(#flcCgBurstGlow)" opacity="0"/>
-                <circle class="flc-cg-burst-ring" data-flc-cg-burst-ring cx="0" cy="0" r="0" fill="none" stroke="#6d92ff" stroke-width="2.6" opacity="0"/>
+                <circle class="flc-cg-burst-glow" data-flc-cg-burst-glow cx="0" cy="0" r="100" fill="url(#flcCgBurstGlow)" opacity="0" visibility="hidden"/>
+                <circle class="flc-cg-burst-ring" data-flc-cg-burst-ring cx="0" cy="0" r="100" fill="none" stroke="#6d92ff" stroke-width="2.6" vector-effect="non-scaling-stroke" opacity="0" visibility="hidden"/>
               </g>
               <g class="flc-cg-hulls" data-flc-cg-hulls>${hullsMarkup}</g>
               <g class="flc-cg-cross-links" data-flc-cg-cross>${crossMarkup}</g>
-              <g class="flc-cg-edges" data-flc-cg-edges>${edgesMarkup}</g>
+              <g class="flc-cg-edges" data-flc-cg-edges>
+                <g class="flc-cg-edges-leaf" data-flc-cg-edges-leaf>${leafEdgesMarkup}</g>
+                <g class="flc-cg-edges-primary" data-flc-cg-edges-primary>${primaryEdgesMarkup}</g>
+              </g>
               <g class="flc-cg-nodes" data-flc-cg-nodes>${nodesMarkup}</g>
             </g>
           </svg>
@@ -2863,6 +3216,40 @@
       const tooltip = stage.querySelector('[data-flc-cg-tooltip]')
       if (!wrap || !svg || !viewport) return
 
+      const nodeEls = new Map()
+      svg.querySelectorAll('[data-cg-node]').forEach(el => nodeEls.set(el.dataset.cgNode, el))
+      const edgeEls = new Map()
+      svg.querySelectorAll('[data-cg-edge]').forEach(el => edgeEls.set(el.dataset.cgEdge, el))
+      const hullEls = new Map()
+      svg.querySelectorAll('[data-cg-hull]').forEach(el => hullEls.set(el.dataset.cgHull, el))
+      const crossEls = []
+      const crossByNode = new Map()
+      svg.querySelectorAll('[data-cg-cross-from]').forEach(el => {
+        const from = el.dataset.cgCrossFrom
+        const to = el.dataset.cgCrossTo
+        const a = model.nodeMap.get(from)
+        const b = model.nodeMap.get(to)
+        if (!a || !b) return
+        const item = { el, from, to, c1: el.dataset.cgCrossC1, c2: el.dataset.cgCrossC2, a, b }
+        crossEls.push(item)
+        if (!crossByNode.has(from)) crossByNode.set(from, [])
+        if (!crossByNode.has(to)) crossByNode.set(to, [])
+        crossByNode.get(from).push(item)
+        crossByNode.get(to).push(item)
+      })
+      const edgesByNode = new Map()
+      model.edges.forEach(edge => {
+        if (!edgesByNode.has(edge.from)) edgesByNode.set(edge.from, [])
+        if (!edgesByNode.has(edge.to)) edgesByNode.set(edge.to, [])
+        edgesByNode.get(edge.from).push(edge)
+        edgesByNode.get(edge.to).push(edge)
+      })
+      const nodesByCourse = new Map()
+      model.nodes.forEach(n => {
+        if (!nodesByCourse.has(n.courseId)) nodesByCourse.set(n.courseId, [])
+        nodesByCourse.get(n.courseId).push(n)
+      })
+
       const state = {
         stage,
         wrap,
@@ -2870,12 +3257,35 @@
         viewport,
         tooltip,
         model,
+        nodeEls,
+        edgeEls,
+        hullEls,
+        crossEls,
+        edgesByNode,
+        crossByNode,
+        nodesByCourse,
+        hullsGroup: svg.querySelector('[data-flc-cg-hulls]'),
+        crossGroup: svg.querySelector('[data-flc-cg-cross]'),
+        edgesGroup: svg.querySelector('[data-flc-cg-edges]'),
+        primaryEdgesGroup: svg.querySelector('[data-flc-cg-edges-primary]'),
+        leafEdgesGroup: svg.querySelector('[data-flc-cg-edges-leaf]'),
+        glowEl: svg.querySelector('[data-flc-cg-burst-glow]'),
+        ringEl: svg.querySelector('[data-flc-cg-burst-ring]'),
+        zoomRange: stage.querySelector('[data-flc-cg-zoom-range]'),
+        zoomPct: stage.querySelector('[data-flc-cg-zoom-pct]'),
+        lastZoomFar: null,
+        lastZoomClose: null,
+        lastZoomPct: null,
         tx: 0,
         ty: 0,
         scale: 0.55,
         rafId: 0,
         burstRafId: 0,
+        burstMode: null,
         burstTargets: null,
+        burstPrimaryEdges: null,
+        burstFit: null,
+        labelRevealTimer: 0,
         dragging: null,
         moved: false,
         hoveredId: null,
@@ -3052,40 +3462,111 @@
       this.cgPlayBurstIntro()
     }
 
-    cgFinishBurst() {
+    cgFinishBurst(opts = {}) {
       const cg = this._cg
       if (!cg || !cg.burstRafId) return
       if (typeof root.cancelAnimationFrame === 'function') {
         root.cancelAnimationFrame(cg.burstRafId)
       }
       cg.burstRafId = 0
+      const mode = cg.burstMode
+      cg.burstMode = null
       const targets = cg.burstTargets
       cg.burstTargets = null
+      const primaryEdges = cg.burstPrimaryEdges
+      cg.burstPrimaryEdges = null
+      const burstFit = cg.burstFit
+      cg.burstFit = null
+
       if (targets) {
-        cg.model.nodes.forEach(n => {
+        for (const n of cg.model.nodes) {
           const pt = targets.get(n.id)
           if (pt) {
             n.x = pt.x
             n.y = pt.y
           }
-        })
+        }
       }
-      cg.svg.querySelectorAll('[data-cg-node]').forEach(el => {
-        el.style.opacity = ''
-      })
-      const hullsGroup = cg.svg.querySelector('[data-flc-cg-hulls]')
-      const crossGroup = cg.svg.querySelector('[data-flc-cg-cross]')
-      const edgesGroup = cg.svg.querySelector('[data-flc-cg-edges]')
-      const glowEl = cg.svg.querySelector('[data-flc-cg-burst-glow]')
-      const ringEl = cg.svg.querySelector('[data-flc-cg-burst-ring]')
-      if (hullsGroup) hullsGroup.style.opacity = ''
-      if (crossGroup) crossGroup.style.opacity = ''
-      if (edgesGroup) edgesGroup.style.opacity = ''
-      if (glowEl) { glowEl.setAttribute('opacity', '0'); glowEl.setAttribute('r', '0') }
-      if (ringEl) { ringEl.setAttribute('opacity', '0'); ringEl.setAttribute('r', '0') }
-      cg.wrap.classList.remove('is-bursting')
-      this.cgSyncAllGeometry()
-      this.cgFitView(false)
+
+      if (cg.hullsGroup) {
+        cg.hullsGroup.style.opacity = ''
+        cg.hullsGroup.style.visibility = ''
+      }
+      if (cg.crossGroup) {
+        cg.crossGroup.style.opacity = ''
+        cg.crossGroup.style.visibility = ''
+      }
+      if (cg.edgesGroup) {
+        cg.edgesGroup.style.opacity = ''
+        cg.edgesGroup.style.visibility = ''
+      }
+      if (cg.primaryEdgesGroup) {
+        cg.primaryEdgesGroup.style.opacity = ''
+        cg.primaryEdgesGroup.style.visibility = ''
+      }
+      if (cg.leafEdgesGroup) {
+        cg.leafEdgesGroup.style.opacity = ''
+        cg.leafEdgesGroup.style.visibility = ''
+      }
+      if (cg.glowEl) {
+        cg.glowEl.setAttribute('opacity', '0')
+        cg.glowEl.setAttribute('visibility', 'hidden')
+        cg.glowEl.removeAttribute('transform')
+      }
+      if (cg.ringEl) {
+        cg.ringEl.setAttribute('opacity', '0')
+        cg.ringEl.setAttribute('visibility', 'hidden')
+        cg.ringEl.removeAttribute('transform')
+      }
+
+      if (mode === 'intro') {
+        for (const n of cg.model.nodes) {
+          const el = cg.nodeEls?.get(n.id)
+          if (!el) continue
+          el.setAttribute('transform', `translate(${n.x.toFixed(1)}, ${n.y.toFixed(1)})`)
+          el.style.opacity = ''
+          el.style.visibility = ''
+        }
+        if (primaryEdges) {
+          for (const item of primaryEdges) {
+            item.el.style.visibility = ''
+            if (!item.settled && item.finalD) {
+              item.el.setAttribute('d', item.finalD)
+            }
+          }
+        }
+        if (cg.hullEls) {
+          cg.hullEls.forEach(el => el.removeAttribute('transform'))
+        }
+        cg.wrap.classList.remove('is-bursting')
+        if (burstFit) {
+          cg.tx = burstFit.tx
+          cg.ty = burstFit.ty
+          cg.scale = burstFit.scale
+          this.cgApplyTransform()
+        } else {
+          this.cgFitView(false)
+        }
+      } else {
+        cg.wrap.classList.remove('is-bursting')
+        this.cgSyncAllGeometry()
+        this.cgFitView(Boolean(opts?.animateCamera))
+      }
+
+      if (cg.labelRevealTimer) {
+        clearTimeout(cg.labelRevealTimer)
+        cg.labelRevealTimer = 0
+      }
+      if (opts?.revealLabels && !reducedMotion()) {
+        cg.wrap.classList.add('is-labels-in')
+        cg.labelRevealTimer = setTimeout(() => {
+          if (this._cg !== cg) return
+          cg.wrap.classList.remove('is-labels-in', 'is-entering')
+          cg.labelRevealTimer = 0
+        }, 320)
+      } else {
+        cg.wrap.classList.remove('is-labels-in', 'is-entering')
+      }
     }
 
     cgPlayBurstIntro() {
@@ -3094,252 +3575,488 @@
       if (reducedMotion() || typeof root.requestAnimationFrame !== 'function') return
 
       const layout = this.cgLayout || 'cluster'
-      const { courses, nodes, nodeMap, edges, crossLinks } = cg.model
+      const { courses, nodes, nodeMap, edges } = cg.model
       if (!courses.length) return
 
       // Save final target coordinates and target camera
       const targets = new Map()
-      nodes.forEach(n => targets.set(n.id, { x: n.x, y: n.y }))
+      for (const n of nodes) targets.set(n.id, { x: n.x, y: n.y })
+      cg.burstMode = 'intro'
       cg.burstTargets = targets
 
       const fitTx = cg.tx
       const fitTy = cg.ty
       const fitScale = cg.scale
+      cg.burstFit = { tx: fitTx, ty: fitTy, scale: fitScale }
 
       // Compute centroid of all courses for the burst origin
       let ox = 0
       let oy = 0
-      courses.forEach(c => {
+      for (const c of courses) {
         const pt = targets.get(c.id)
         if (pt) {
           ox += pt.x
           oy += pt.y
         }
-      })
+      }
       ox /= courses.length
       oy /= courses.length
-
-      // Pre-cache SVG elements so the RAF loop runs at 60fps with zero DOM queries
-      const nodeEls = new Map()
-      cg.svg.querySelectorAll('[data-cg-node]').forEach(el => nodeEls.set(el.dataset.cgNode, el))
-      const edgeItems = []
-      cg.svg.querySelectorAll('[data-cg-edge]').forEach(el => {
-        const edge = edges.find(e => e.id === el.dataset.cgEdge)
-        if (!edge) return
-        const a = nodeMap.get(edge.from)
-        const b = nodeMap.get(edge.to)
-        if (a && b) edgeItems.push({ el, a, b })
-      })
-      const crossItems = []
-      cg.svg.querySelectorAll('[data-cg-cross-from]').forEach(el => {
-        const a = nodeMap.get(el.dataset.cgCrossFrom)
-        const b = nodeMap.get(el.dataset.cgCrossTo)
-        if (a && b) crossItems.push({ el, a, b })
-      })
-      const hullItems = courses.map(c => ({
-        el: cg.svg.querySelector(`[data-cg-hull="${c.id}"]`),
-        nodes: nodes.filter(n => n.courseId === c.id),
-      })).filter(item => item.el)
-
-      const hullsGroup = cg.svg.querySelector('[data-flc-cg-hulls]')
-      const crossGroup = cg.svg.querySelector('[data-flc-cg-cross]')
-      const edgesGroup = cg.svg.querySelector('[data-flc-cg-edges]')
-      const glowEl = cg.svg.querySelector('[data-flc-cg-burst-glow]')
-      const ringEl = cg.svg.querySelector('[data-flc-cg-burst-ring]')
-
-      if (glowEl) { glowEl.setAttribute('cx', ox.toFixed(1)); glowEl.setAttribute('cy', oy.toFixed(1)) }
-      if (ringEl) { ringEl.setAttribute('cx', ox.toFixed(1)); ringEl.setAttribute('cy', oy.toFixed(1)) }
 
       // Compute radial distance stagger per course so inner core bursts first and outer clusters ripple outward
       const courseMeta = new Map()
       let maxDist = 1
-      courses.forEach(c => {
+      for (const c of courses) {
         const pt = targets.get(c.id)
         const dist = Math.hypot((pt?.x || 0) - ox, (pt?.y || 0) - oy)
         if (dist > maxDist) maxDist = dist
-      })
+      }
       courses.forEach((c, idx) => {
         const pt = targets.get(c.id)
         const dx = (pt?.x || 0) - ox
         const dy = (pt?.y || 0) - oy
         const dist = Math.hypot(dx, dy)
-        const angle = Math.atan2(dy, dx)
         courseMeta.set(c.id, {
-          delay: (dist / maxDist) * 95,
-          seedAngle: angle || idx * 0.8,
-          swirl: (idx % 2 === 0 ? 1 : -1) * 0.44,
+          delay: (dist / maxDist) * 65,
+          swirl: (idx % 2 === 0 ? 1 : -1) * 0.36,
         })
       })
 
-      const clamp01 = v => Math.max(0, Math.min(1, v))
-      const easeOutBack = (t, s = 1.4) => {
+      // Build flat, direct-reference animation items so tick() does zero Map/DOM lookups
+      const itemById = new Map()
+      const courseItems = []
+      for (const c of courses) {
+        const node = nodeMap.get(c.id)
+        const target = targets.get(c.id)
+        const el = cg.nodeEls?.get(c.id)
+        const meta = courseMeta.get(c.id)
+        if (!node || !target || !el || !meta) continue
+        const item = {
+          node,
+          el,
+          target,
+          dx: target.x - ox,
+          dy: target.y - oy,
+          delay: meta.delay,
+          swirl: meta.swirl,
+          shown: false,
+          opaque: false,
+          settled: false,
+        }
+        courseItems.push(item)
+        itemById.set(node.id, item)
+      }
+
+      const moduleItems = []
+      for (const node of nodes) {
+        if (node.type !== 'module') continue
+        const parentItem = itemById.get(node.parentId)
+        const target = targets.get(node.id)
+        const el = cg.nodeEls?.get(node.id)
+        const meta = courseMeta.get(node.courseId)
+        if (!parentItem || !target || !el) continue
+        const item = {
+          node,
+          el,
+          target,
+          parentItem,
+          parentNode: parentItem.node,
+          relX: target.x - parentItem.target.x,
+          relY: target.y - parentItem.target.y,
+          delay: 95 + (meta?.delay || 0) * 0.65 + (node.moduleIndex || 0) * 16,
+          shown: false,
+          opaque: false,
+          settled: false,
+        }
+        moduleItems.push(item)
+        itemById.set(node.id, item)
+      }
+
+      const pointItems = []
+      for (const node of nodes) {
+        if (node.type !== 'point') continue
+        const parentItem = itemById.get(node.parentId)
+        const target = targets.get(node.id)
+        const el = cg.nodeEls?.get(node.id)
+        const meta = courseMeta.get(node.courseId)
+        if (!parentItem || !target || !el) continue
+        pointItems.push({
+          node,
+          el,
+          target,
+          parentItem,
+          parentNode: parentItem.node,
+          relX: target.x - parentItem.target.x,
+          relY: target.y - parentItem.target.y,
+          delay: 185 + (meta?.delay || 0) * 0.6 + (node.moduleIndex || 0) * 14 + (node.pointIndex || 0) * 18,
+          shown: false,
+          opaque: false,
+          settled: false,
+        })
+      }
+
+      // Only primary edges (course -> module) stretch dynamically; leaf edges & cross-links fade in cleanly at final geometry
+      const primaryEdges = []
+      for (const edge of edges) {
+        if (edge.kind !== 'primary') continue
+        const el = cg.edgeEls?.get(edge.id)
+        const fromItem = itemById.get(edge.from)
+        const toItem = itemById.get(edge.to)
+        if (!el || !fromItem || !toItem) continue
+        primaryEdges.push({
+          el,
+          a: fromItem.node,
+          b: toItem.node,
+          fromItem,
+          toItem,
+          finalD: el.getAttribute('d') || this.cgEdgePath(fromItem.target, toItem.target, layout),
+          shown: false,
+          settled: false,
+        })
+      }
+      cg.burstPrimaryEdges = primaryEdges
+
+      // Pre-built hull paths animate purely via transform (zero convex-hull recomputation per frame)
+      const hullItems = []
+      if (layout !== 'tree' && cg.hullEls) {
+        for (const cItem of courseItems) {
+          const el = cg.hullEls.get(cItem.node.id)
+          if (!el) continue
+          hullItems.push({
+            el,
+            courseItem: cItem,
+            courseNode: cItem.node,
+            targetX: cItem.target.x,
+            targetY: cItem.target.y,
+            settled: false,
+          })
+        }
+      }
+
+      const { hullsGroup, crossGroup, primaryEdgesGroup, leafEdgesGroup, glowEl, ringEl } = cg
+
+      const clamp01 = v => (v <= 0 ? 0 : v >= 1 ? 1 : v)
+      const easeOutBack = (t, s = 1.32) => {
         const u = t - 1
         return 1 + (s + 1) * u * u * u + s * u * u
       }
-      const easeOutQuint = t => 1 - Math.pow(1 - t, 5)
+      const easeOutCubic = t => {
+        const u = 1 - t
+        return 1 - u * u * u
+      }
+      const easeOutQuint = t => {
+        const u = 1 - t
+        return 1 - u * u * u * u * u
+      }
 
       // Camera starts slightly zoomed in on the burst core and smoothly breathes out to full fit
       const rect = cg.wrap.getBoundingClientRect?.()
       const boxW = rect?.width > 40 ? rect.width : 1200
       const boxH = rect?.height > 40 ? rect.height : 740
       const leftInset = boxW > 780 ? 236 : 24
-      const startScale = Math.min(1.15, fitScale * 1.24)
+      const startScale = Math.min(1.15, fitScale * 1.2)
       const startTx = leftInset + (boxW - leftInset - 56) * 0.5 - ox * startScale
       const startTy = boxH * 0.5 - oy * startScale
 
+      // Prepare hidden pre-burst state synchronously BEFORE first paint (zero initial flash, fast initial paint)
       cg.wrap.classList.add('is-bursting', 'is-entering')
-      const totalDuration = 1140
-      const startTime = root.performance?.now?.() ?? Date.now()
-      let frameCount = 0
+      cg.viewport.setAttribute('transform', `translate(${startTx.toFixed(2)}, ${startTy.toFixed(2)}) scale(${startScale.toFixed(4)})`)
+      if (hullsGroup) { hullsGroup.style.opacity = '0'; hullsGroup.style.visibility = 'hidden' }
+      if (crossGroup) { crossGroup.style.opacity = '0'; crossGroup.style.visibility = 'hidden' }
+      if (primaryEdgesGroup) { primaryEdgesGroup.style.opacity = '0'; primaryEdgesGroup.style.visibility = 'hidden' }
+      if (leafEdgesGroup) { leafEdgesGroup.style.opacity = '0'; leafEdgesGroup.style.visibility = 'hidden' }
+      if (glowEl) { glowEl.setAttribute('opacity', '0'); glowEl.setAttribute('visibility', 'hidden') }
+      if (ringEl) { ringEl.setAttribute('opacity', '0'); ringEl.setAttribute('visibility', 'hidden') }
+      for (const item of courseItems) { item.el.style.visibility = 'hidden'; item.el.style.opacity = '0' }
+      for (const item of moduleItems) { item.el.style.visibility = 'hidden'; item.el.style.opacity = '0' }
+      for (const item of pointItems) { item.el.style.visibility = 'hidden'; item.el.style.opacity = '0' }
+      for (const item of primaryEdges) { item.el.style.visibility = 'hidden' }
+
+      const totalDuration = 880
+      let startTime = null
+      let camSettled = false
+      let fxStarted = false
+      let fxDone = false
+      let primaryShown = false
+      let primaryOpaque = false
+      let hullsShown = false
+      let hullsOpaque = false
+      let leafEdgesShown = false
+      let leafEdgesDone = false
+      let crossShown = false
+      let crossDone = false
 
       const tick = now => {
         if (this._cg !== cg) return
-        const elapsed = Math.max(0, (now ?? Date.now()) - startTime)
+        const ts = now ?? Date.now()
+        if (startTime === null) {
+          startTime = ts - 16
+        }
+        const elapsed = Math.max(0, ts - startTime)
         const tAll = clamp01(elapsed / totalDuration)
-        frameCount += 1
 
-        // 1. Camera expansion
-        const camP = easeOutQuint(clamp01(elapsed / 920))
-        cg.tx = startTx + (fitTx - startTx) * camP
-        cg.ty = startTy + (fitTy - startTy) * camP
-        cg.scale = startScale + (fitScale - startScale) * camP
-        this.cgApplyTransform()
-
-        // 2. Central burst shockwave & glow
-        const fxP = clamp01(elapsed / 640)
-        const fxEase = easeOutQuint(fxP)
-        if (glowEl) {
-          glowEl.setAttribute('r', (22 + fxEase * 320).toFixed(1))
-          glowEl.setAttribute('opacity', ((1 - fxP) * 0.72).toFixed(3))
-        }
-        if (ringEl) {
-          ringEl.setAttribute('r', (18 + fxEase * 560).toFixed(1))
-          ringEl.setAttribute('stroke-width', (3.6 - fxEase * 3.0).toFixed(2))
-          ringEl.setAttribute('opacity', ((1 - fxP) * 0.62).toFixed(3))
+        // 1. Camera expansion (direct SVG viewport transform; zoombar already displays final resting scale)
+        if (!camSettled) {
+          const camP = clamp01(elapsed / 740)
+          const camEase = easeOutQuint(camP)
+          const tx = startTx + (fitTx - startTx) * camEase
+          const ty = startTy + (fitTy - startTy) * camEase
+          const sc = startScale + (fitScale - startScale) * camEase
+          cg.tx = tx
+          cg.ty = ty
+          cg.scale = sc
+          cg.viewport.setAttribute('transform', `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${sc.toFixed(4)})`)
+          if (camP >= 1) camSettled = true
         }
 
-        // 3. Stage 1 — Course roots explode outward with slight swirl unwind
-        for (const c of courses) {
-          const node = nodeMap.get(c.id)
-          const target = targets.get(c.id)
-          const meta = courseMeta.get(c.id)
-          if (!node || !target || !meta) continue
-          const p = clamp01((elapsed - meta.delay) / 560)
-          const k = easeOutBack(p, 1.32)
-          const swirlAngle = (1 - easeOutQuint(p)) * meta.swirl
+        // 2. Central burst shockwave & glow (pure transform scale on fixed r=100 circles)
+        if (!fxDone) {
+          const fxP = clamp01(elapsed / 480)
+          if (!fxStarted) {
+            if (glowEl) glowEl.setAttribute('visibility', 'visible')
+            if (ringEl) ringEl.setAttribute('visibility', 'visible')
+            fxStarted = true
+          }
+          if (fxP >= 1) {
+            if (glowEl) { glowEl.setAttribute('opacity', '0'); glowEl.setAttribute('visibility', 'hidden') }
+            if (ringEl) { ringEl.setAttribute('opacity', '0'); ringEl.setAttribute('visibility', 'hidden') }
+            fxDone = true
+          } else {
+            const fxEase = easeOutQuint(fxP)
+            const fade = 1 - fxP
+            if (glowEl) {
+              const gs = 0.24 + fxEase * 3.1
+              glowEl.setAttribute('transform', `translate(${ox.toFixed(1)}, ${oy.toFixed(1)}) scale(${gs.toFixed(3)})`)
+              glowEl.setAttribute('opacity', (fade * 0.68).toFixed(3))
+            }
+            if (ringEl) {
+              const rs = 0.18 + fxEase * 5.2
+              ringEl.setAttribute('transform', `translate(${ox.toFixed(1)}, ${oy.toFixed(1)}) scale(${rs.toFixed(3)})`)
+              ringEl.setAttribute('opacity', (fade * 0.56).toFixed(3))
+            }
+          }
+        }
+
+        // 3. Stage 1 — Course roots explode outward with gentle swirl unwind
+        for (let i = 0; i < courseItems.length; i++) {
+          const item = courseItems[i]
+          if (item.settled) continue
+          const local = elapsed - item.delay
+          if (local <= 0) continue
+          if (!item.shown) {
+            item.el.style.visibility = ''
+            item.shown = true
+          }
+          const p = clamp01(local / 440)
+          if (p >= 1) {
+            item.node.x = item.target.x
+            item.node.y = item.target.y
+            item.el.setAttribute('transform', `translate(${item.target.x.toFixed(1)}, ${item.target.y.toFixed(1)})`)
+            if (!item.opaque) { item.el.style.opacity = ''; item.opaque = true }
+            item.settled = true
+            continue
+          }
+          const k = easeOutBack(p, 1.24)
+          const swirlAngle = (1 - easeOutQuint(p)) * item.swirl
           const cosA = Math.cos(swirlAngle)
           const sinA = Math.sin(swirlAngle)
-          const dx = target.x - ox
-          const dy = target.y - oy
-          const rx = dx * cosA - dy * sinA
-          const ry = dx * sinA + dy * cosA
-          node.x = ox + rx * k
-          node.y = oy + ry * k
-          const el = nodeEls.get(node.id)
-          if (el) {
-            const s = 0.24 + 0.76 * Math.min(1.06, easeOutBack(p, 1.15))
-            el.setAttribute('transform', `translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)}) scale(${s.toFixed(3)})`)
-            el.style.opacity = String(clamp01(p * 3.6).toFixed(3))
+          const x = ox + (item.dx * cosA - item.dy * sinA) * k
+          const y = oy + (item.dx * sinA + item.dy * cosA) * k
+          item.node.x = x
+          item.node.y = y
+          const s = 0.28 + 0.72 * Math.min(1.05, easeOutBack(p, 1.05))
+          item.el.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${s.toFixed(3)})`)
+          if (!item.opaque) {
+            const op = p * 3.8
+            if (op >= 1) { item.el.style.opacity = ''; item.opaque = true }
+            else item.el.style.opacity = op.toFixed(3)
           }
         }
 
         // 4. Stage 2 — Module orbs bloom out from their live parent course orb
-        for (const node of nodes) {
-          if (node.type !== 'module') continue
-          const parent = nodeMap.get(node.parentId)
-          const target = targets.get(node.id)
-          const parentTarget = targets.get(node.parentId)
-          const meta = courseMeta.get(node.courseId)
-          if (!parent || !target || !parentTarget) continue
-          const delay = 175 + (meta?.delay || 0) * 0.7 + (node.moduleIndex || 0) * 22
-          const p = clamp01((elapsed - delay) / 520)
-          const k = easeOutBack(p, 1.48)
-          node.x = parent.x + (target.x - parentTarget.x) * k
-          node.y = parent.y + (target.y - parentTarget.y) * k
-          const el = nodeEls.get(node.id)
-          if (el) {
-            const s = 0.14 + 0.86 * Math.min(1.08, easeOutBack(p, 1.1))
-            el.setAttribute('transform', `translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)}) scale(${s.toFixed(3)})`)
-            el.style.opacity = String(clamp01(p * 2.8).toFixed(3))
+        for (let i = 0; i < moduleItems.length; i++) {
+          const item = moduleItems[i]
+          if (item.settled) continue
+          const local = elapsed - item.delay
+          if (local <= 0) continue
+          if (!item.shown) {
+            item.el.style.visibility = ''
+            item.shown = true
+          }
+          const p = clamp01(local / 380)
+          if (p >= 1 && item.parentItem.settled) {
+            item.node.x = item.target.x
+            item.node.y = item.target.y
+            item.el.setAttribute('transform', `translate(${item.target.x.toFixed(1)}, ${item.target.y.toFixed(1)})`)
+            if (!item.opaque) { item.el.style.opacity = ''; item.opaque = true }
+            item.settled = true
+            continue
+          }
+          const k = p >= 1 ? 1 : easeOutBack(p, 1.36)
+          const x = item.parentNode.x + item.relX * k
+          const y = item.parentNode.y + item.relY * k
+          item.node.x = x
+          item.node.y = y
+          const s = p >= 1 ? 1 : (0.18 + 0.82 * Math.min(1.06, easeOutBack(p, 1.0)))
+          item.el.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${s.toFixed(3)})`)
+          if (!item.opaque) {
+            const op = p * 3.0
+            if (op >= 1) { item.el.style.opacity = ''; item.opaque = true }
+            else item.el.style.opacity = op.toFixed(3)
           }
         }
 
         // 5. Stage 3 — Leaf knowledge points scatter out from their live parent module orb
-        for (const node of nodes) {
-          if (node.type !== 'point') continue
-          const parent = nodeMap.get(node.parentId)
-          const target = targets.get(node.id)
-          const parentTarget = targets.get(node.parentId)
-          const meta = courseMeta.get(node.courseId)
-          if (!parent || !target || !parentTarget) continue
-          const delay = 360 + (meta?.delay || 0) * 0.65 + (node.moduleIndex || 0) * 20 + (node.pointIndex || 0) * 26
-          const p = clamp01((elapsed - delay) / 480)
-          const k = easeOutBack(p, 1.38)
-          node.x = parent.x + (target.x - parentTarget.x) * k
-          node.y = parent.y + (target.y - parentTarget.y) * k
-          const el = nodeEls.get(node.id)
-          if (el) {
-            const s = 0.1 + 0.9 * Math.min(1.1, easeOutBack(p, 1.0))
-            el.setAttribute('transform', `translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)}) scale(${s.toFixed(3)})`)
-            el.style.opacity = String(clamp01(p * 2.4).toFixed(3))
+        for (let i = 0; i < pointItems.length; i++) {
+          const item = pointItems[i]
+          if (item.settled) continue
+          const local = elapsed - item.delay
+          if (local <= 0) continue
+          if (!item.shown) {
+            item.el.style.visibility = ''
+            item.shown = true
+          }
+          const p = clamp01(local / 350)
+          if (p >= 1 && item.parentItem.settled) {
+            item.node.x = item.target.x
+            item.node.y = item.target.y
+            item.el.setAttribute('transform', `translate(${item.target.x.toFixed(1)}, ${item.target.y.toFixed(1)})`)
+            if (!item.opaque) { item.el.style.opacity = ''; item.opaque = true }
+            item.settled = true
+            continue
+          }
+          const k = p >= 1 ? 1 : easeOutBack(p, 1.26)
+          const x = item.parentNode.x + item.relX * k
+          const y = item.parentNode.y + item.relY * k
+          item.node.x = x
+          item.node.y = y
+          const s = p >= 1 ? 1 : (0.15 + 0.85 * Math.min(1.08, easeOutBack(p, 0.95)))
+          item.el.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${s.toFixed(3)})`)
+          if (!item.opaque) {
+            const op = p * 2.8
+            if (op >= 1) { item.el.style.opacity = ''; item.opaque = true }
+            else item.el.style.opacity = op.toFixed(3)
           }
         }
 
-        // 6. Live edges stretch dynamically with bursting orbs
-        for (const item of edgeItems) {
-          item.el.setAttribute('d', this.cgEdgePath(item.a, item.b, layout))
-        }
-        if (edgesGroup) {
-          edgesGroup.style.opacity = String(clamp01((elapsed - 160) / 360).toFixed(3))
-        }
-
-        // 7. Translucent convex hulls materialize smoothly as clusters blossom
-        if (hullsGroup) {
-          const hullP = clamp01((elapsed - 400) / 560)
-          hullsGroup.style.opacity = String(easeOutQuint(hullP).toFixed(3))
-          if (layout !== 'tree' && hullP > 0 && (frameCount % 2 === 0 || tAll >= 1)) {
-            for (const item of hullItems) {
-              item.el.setAttribute('d', this.buildSmoothHullPath(item.nodes))
+        // 6. Primary edges (course -> module) stretch cleanly with straight lines, snapping to final curves once settled
+        if (elapsed >= 95 && primaryEdgesGroup) {
+          if (!primaryShown) {
+            primaryEdgesGroup.style.visibility = ''
+            primaryShown = true
+          }
+          if (!primaryOpaque) {
+            const ep = clamp01((elapsed - 95) / 240)
+            if (ep >= 1) { primaryEdgesGroup.style.opacity = ''; primaryOpaque = true }
+            else primaryEdgesGroup.style.opacity = ep.toFixed(3)
+          }
+          for (let i = 0; i < primaryEdges.length; i++) {
+            const item = primaryEdges[i]
+            if (item.settled || !item.toItem.shown) continue
+            if (!item.shown) {
+              item.el.style.visibility = ''
+              item.shown = true
+            }
+            if (item.fromItem.settled && item.toItem.settled) {
+              item.el.setAttribute('d', item.finalD)
+              item.settled = true
+            } else {
+              item.el.setAttribute('d', `M ${item.a.x.toFixed(1)} ${item.a.y.toFixed(1)} L ${item.b.x.toFixed(1)} ${item.b.y.toFixed(1)}`)
             }
           }
         }
 
-        // 8. Cross-course links softly appear once clusters settle
-        if (crossGroup) {
-          const crossP = clamp01((elapsed - 720) / 400)
-          crossGroup.style.opacity = String(crossP.toFixed(3))
-          if (crossP > 0 && (frameCount % 3 === 0 || tAll >= 1)) {
-            for (const item of crossItems) {
-              item.el.setAttribute('d', this.cgCrossPath(item.a, item.b))
+        // 7. Translucent convex hulls expand smoothly via transform (zero convex hull recomputation)
+        if (hullsGroup && elapsed >= 240) {
+          if (!hullsShown) {
+            hullsGroup.style.visibility = ''
+            hullsShown = true
+          }
+          const hullP = clamp01((elapsed - 240) / 500)
+          if (!hullsOpaque) {
+            if (hullP >= 1) { hullsGroup.style.opacity = ''; hullsOpaque = true }
+            else hullsGroup.style.opacity = easeOutQuint(hullP).toFixed(3)
+          }
+          const hs = 0.24 + 0.76 * easeOutCubic(hullP)
+          for (let i = 0; i < hullItems.length; i++) {
+            const item = hullItems[i]
+            if (item.settled) continue
+            if (hullP >= 1 && item.courseItem.settled) {
+              item.el.removeAttribute('transform')
+              item.settled = true
+            } else {
+              const htx = item.courseNode.x - item.targetX * hs
+              const hty = item.courseNode.y - item.targetY * hs
+              item.el.setAttribute('transform', `translate(${htx.toFixed(1)}, ${hty.toFixed(1)}) scale(${hs.toFixed(3)})`)
             }
+          }
+        }
+
+        // 8. Leaf edges fade in smoothly at their pre-computed curved geometry as leaves land
+        if (leafEdgesGroup && !leafEdgesDone && elapsed >= 560) {
+          if (!leafEdgesShown) {
+            leafEdgesGroup.style.visibility = ''
+            leafEdgesShown = true
+          }
+          const lp = clamp01((elapsed - 560) / 280)
+          if (lp >= 1) {
+            leafEdgesGroup.style.opacity = ''
+            leafEdgesDone = true
+          } else {
+            leafEdgesGroup.style.opacity = easeOutCubic(lp).toFixed(3)
+          }
+        }
+
+        // 9. Cross-course links softly appear once clusters settle
+        if (crossGroup && !crossDone && elapsed >= 600) {
+          if (!crossShown) {
+            crossGroup.style.visibility = ''
+            crossShown = true
+          }
+          const cp = clamp01((elapsed - 600) / 280)
+          if (cp >= 1) {
+            crossGroup.style.opacity = ''
+            crossDone = true
+          } else {
+            crossGroup.style.opacity = easeOutCubic(cp).toFixed(3)
           }
         }
 
         if (tAll < 1) {
           cg.burstRafId = root.requestAnimationFrame(tick)
         } else {
-          this.cgFinishBurst()
+          this.cgFinishBurst({ revealLabels: true })
         }
       }
 
-      // Immediately hide initial pre-burst layers before first paint frame
-      if (hullsGroup) hullsGroup.style.opacity = '0'
-      if (crossGroup) crossGroup.style.opacity = '0'
-      if (edgesGroup) edgesGroup.style.opacity = '0'
-      cg.burstRafId = root.requestAnimationFrame(tick)
+      // Warm-start via double rAF so initial DOM mount & paint finish cleanly before elapsed begins
+      cg.burstRafId = root.requestAnimationFrame(() => {
+        if (this._cg !== cg) return
+        cg.burstRafId = root.requestAnimationFrame(tick)
+      })
     }
 
     cgApplyTransform() {
       const cg = this._cg
       if (!cg) return
       cg.viewport.setAttribute('transform', `translate(${cg.tx.toFixed(2)}, ${cg.ty.toFixed(2)}) scale(${cg.scale.toFixed(4)})`)
-      cg.wrap.classList.toggle('is-zoom-far', cg.scale < 0.62)
-      cg.wrap.classList.toggle('is-zoom-close', cg.scale >= 0.95)
+      const isFar = cg.scale < 0.62
+      if (cg.lastZoomFar !== isFar) {
+        cg.wrap.classList.toggle('is-zoom-far', isFar)
+        cg.lastZoomFar = isFar
+      }
+      const isClose = cg.scale >= 0.95
+      if (cg.lastZoomClose !== isClose) {
+        cg.wrap.classList.toggle('is-zoom-close', isClose)
+        cg.lastZoomClose = isClose
+      }
       const pct = Math.round(cg.scale * 100)
-      const range = cg.stage.querySelector('[data-flc-cg-zoom-range]')
-      const label = cg.stage.querySelector('[data-flc-cg-zoom-pct]')
-      if (range) range.value = String(Math.max(25, Math.min(220, pct)))
-      if (label) label.textContent = `${pct}%`
+      if (cg.lastZoomPct !== pct) {
+        cg.lastZoomPct = pct
+        const range = cg.zoomRange || cg.stage.querySelector('[data-flc-cg-zoom-range]')
+        const label = cg.zoomPct || cg.stage.querySelector('[data-flc-cg-zoom-pct]')
+        if (range) range.value = String(Math.max(25, Math.min(220, pct)))
+        if (label) label.textContent = `${pct}%`
+      }
     }
 
     cgAnimateCamera(targetTx, targetTy, targetScale, animate = true) {
@@ -3359,10 +4076,13 @@
       const startTx = cg.tx
       const startTy = cg.ty
       const startScale = cg.scale
-      const startTime = root.performance?.now?.() ?? Date.now()
+      let startTime = null
       const duration = 360
       const step = now => {
-        const t = Math.min(1, ((now ?? Date.now()) - startTime) / duration)
+        if (this._cg !== cg) return
+        const ts = now ?? Date.now()
+        if (startTime === null) startTime = ts - 16
+        const t = Math.min(1, Math.max(0, (ts - startTime) / duration))
         const ease = 1 - Math.pow(1 - t, 3)
         cg.tx = startTx + (targetTx - startTx) * ease
         cg.ty = startTy + (targetTy - startTy) * ease
@@ -3476,31 +4196,55 @@
         return
       }
 
-      // Smoothly morph all nodes into the new layout formation
-      const startPositions = new Map()
-      cg.model.nodes.forEach(n => startPositions.set(n.id, { x: n.x, y: n.y }))
+      // Smoothly morph all nodes into the new layout formation (cached refs, zero DOM queries per frame)
+      const morphItems = cg.model.nodes.map(n => ({
+        node: n,
+        el: cg.nodeEls?.get(n.id) || cg.svg.querySelector(`[data-cg-node="${n.id}"]`),
+        fx: n.x,
+        fy: n.y,
+        tx: targetPositions.get(n.id)?.x ?? n.x,
+        ty: targetPositions.get(n.id)?.y ?? n.y,
+      }))
+      const primaryMorphEdges = cg.model.edges
+        .filter(edge => edge.kind === 'primary')
+        .map(edge => ({
+          el: cg.edgeEls?.get(edge.id) || cg.svg.querySelector(`[data-cg-edge="${edge.id}"]`),
+          a: cg.model.nodeMap.get(edge.from),
+          b: cg.model.nodeMap.get(edge.to),
+        }))
+        .filter(item => item.el && item.a && item.b)
+
+      cg.burstMode = 'layout'
       cg.burstTargets = targetPositions
-      const startTime = root.performance?.now?.() ?? Date.now()
-      const duration = 520
+      cg.wrap.classList.add('is-bursting')
+      if (cg.hullsGroup) { cg.hullsGroup.style.opacity = '0'; cg.hullsGroup.style.visibility = 'hidden' }
+      if (cg.leafEdgesGroup) { cg.leafEdgesGroup.style.opacity = '0'; cg.leafEdgesGroup.style.visibility = 'hidden' }
+      if (cg.crossGroup) { cg.crossGroup.style.opacity = '0'; cg.crossGroup.style.visibility = 'hidden' }
+
+      let startTime = null
+      const duration = 460
       const step = now => {
         if (this._cg !== cg) return
-        const t = Math.min(1, Math.max(0, ((now ?? Date.now()) - startTime) / duration))
+        const ts = now ?? Date.now()
+        if (startTime === null) startTime = ts - 16
+        const t = Math.min(1, Math.max(0, (ts - startTime) / duration))
         const ease = 1 - Math.pow(1 - t, 3)
-        cg.model.nodes.forEach(n => {
-          const from = startPositions.get(n.id)
-          const to = targetPositions.get(n.id)
-          if (from && to) {
-            n.x = from.x + (to.x - from.x) * ease
-            n.y = from.y + (to.y - from.y) * ease
-          }
-        })
-        this.cgSyncAllGeometry()
+        for (let i = 0; i < morphItems.length; i++) {
+          const item = morphItems[i]
+          const x = item.fx + (item.tx - item.fx) * ease
+          const y = item.fy + (item.ty - item.fy) * ease
+          item.node.x = x
+          item.node.y = y
+          if (item.el) item.el.setAttribute('transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)})`)
+        }
+        for (let i = 0; i < primaryMorphEdges.length; i++) {
+          const item = primaryMorphEdges[i]
+          item.el.setAttribute('d', `M ${item.a.x.toFixed(1)} ${item.a.y.toFixed(1)} L ${item.b.x.toFixed(1)} ${item.b.y.toFixed(1)}`)
+        }
         if (t < 1) {
           cg.burstRafId = root.requestAnimationFrame(step)
         } else {
-          cg.burstRafId = 0
-          cg.burstTargets = null
-          this.cgFitView(true)
+          this.cgFinishBurst({ revealLabels: true, animateCamera: true })
         }
       }
       cg.burstRafId = root.requestAnimationFrame(step)
@@ -3510,29 +4254,36 @@
       const cg = this._cg
       if (!cg) return
       const layout = this.cgLayout || 'cluster'
-      const el = cg.svg.querySelector(`[data-cg-node="${node.id}"]`)
+      const el = cg.nodeEls?.get(node.id) || cg.svg.querySelector(`[data-cg-node="${node.id}"]`)
       if (el) el.setAttribute('transform', `translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)})`)
 
-      cg.model.edges.forEach(edge => {
-        if (edge.from !== node.id && edge.to !== node.id) return
+      const connectedEdges = cg.edgesByNode?.get(node.id) || cg.model.edges.filter(e => e.from === node.id || e.to === node.id)
+      for (const edge of connectedEdges) {
         const a = cg.model.nodeMap.get(edge.from)
         const b = cg.model.nodeMap.get(edge.to)
-        const path = cg.svg.querySelector(`[data-cg-edge="${edge.id}"]`)
+        const path = cg.edgeEls?.get(edge.id) || cg.svg.querySelector(`[data-cg-edge="${edge.id}"]`)
         if (path && a && b) path.setAttribute('d', this.cgEdgePath(a, b, layout))
-      })
+      }
 
-      cg.model.crossLinks.forEach(link => {
-        if (link.from !== node.id && link.to !== node.id) return
-        const a = cg.model.nodeMap.get(link.from)
-        const b = cg.model.nodeMap.get(link.to)
-        const path = cg.svg.querySelector(`[data-cg-cross-from="${link.from}"][data-cg-cross-to="${link.to}"]`)
-        if (path && a && b) path.setAttribute('d', this.cgCrossPath(a, b))
-      })
+      const connectedCross = cg.crossByNode?.get(node.id)
+      if (connectedCross) {
+        for (const item of connectedCross) {
+          item.el.setAttribute('d', this.cgCrossPath(item.a, item.b))
+        }
+      } else {
+        cg.model.crossLinks.forEach(link => {
+          if (link.from !== node.id && link.to !== node.id) return
+          const a = cg.model.nodeMap.get(link.from)
+          const b = cg.model.nodeMap.get(link.to)
+          const path = cg.svg.querySelector(`[data-cg-cross-from="${link.from}"][data-cg-cross-to="${link.to}"]`)
+          if (path && a && b) path.setAttribute('d', this.cgCrossPath(a, b))
+        })
+      }
 
       if (layout !== 'tree') {
-        const hullPath = cg.svg.querySelector(`[data-cg-hull="${node.courseId}"]`)
+        const hullPath = cg.hullEls?.get(node.courseId) || cg.svg.querySelector(`[data-cg-hull="${node.courseId}"]`)
         if (hullPath) {
-          const clusterNodes = cg.model.nodes.filter(n => n.courseId === node.courseId)
+          const clusterNodes = cg.nodesByCourse?.get(node.courseId) || cg.model.nodes.filter(n => n.courseId === node.courseId)
           hullPath.setAttribute('d', this.buildSmoothHullPath(clusterNodes))
         }
       }
@@ -3542,32 +4293,39 @@
       const cg = this._cg
       if (!cg) return
       const layout = this.cgLayout || 'cluster'
-      cg.model.nodes.forEach(n => {
-        const el = cg.svg.querySelector(`[data-cg-node="${n.id}"]`)
+      for (const n of cg.model.nodes) {
+        const el = cg.nodeEls?.get(n.id) || cg.svg.querySelector(`[data-cg-node="${n.id}"]`)
         if (el) el.setAttribute('transform', `translate(${n.x.toFixed(1)}, ${n.y.toFixed(1)})`)
-      })
-      cg.model.edges.forEach(edge => {
+      }
+      for (const edge of cg.model.edges) {
         const a = cg.model.nodeMap.get(edge.from)
         const b = cg.model.nodeMap.get(edge.to)
-        const path = cg.svg.querySelector(`[data-cg-edge="${edge.id}"]`)
+        const path = cg.edgeEls?.get(edge.id) || cg.svg.querySelector(`[data-cg-edge="${edge.id}"]`)
         if (path && a && b) path.setAttribute('d', this.cgEdgePath(a, b, layout))
-      })
-      cg.model.crossLinks.forEach(link => {
-        const a = cg.model.nodeMap.get(link.from)
-        const b = cg.model.nodeMap.get(link.to)
-        const path = cg.svg.querySelector(`[data-cg-cross-from="${link.from}"][data-cg-cross-to="${link.to}"]`)
-        if (path && a && b) path.setAttribute('d', this.cgCrossPath(a, b))
-      })
-      cg.model.courses.forEach(c => {
-        const hullPath = cg.svg.querySelector(`[data-cg-hull="${c.id}"]`)
-        if (!hullPath) return
+      }
+      if (cg.crossEls) {
+        for (const item of cg.crossEls) {
+          item.el.setAttribute('d', this.cgCrossPath(item.a, item.b))
+        }
+      } else {
+        cg.model.crossLinks.forEach(link => {
+          const a = cg.model.nodeMap.get(link.from)
+          const b = cg.model.nodeMap.get(link.to)
+          const path = cg.svg.querySelector(`[data-cg-cross-from="${link.from}"][data-cg-cross-to="${link.to}"]`)
+          if (path && a && b) path.setAttribute('d', this.cgCrossPath(a, b))
+        })
+      }
+      for (const c of cg.model.courses) {
+        const hullPath = cg.hullEls?.get(c.id) || cg.svg.querySelector(`[data-cg-hull="${c.id}"]`)
+        if (!hullPath) continue
+        hullPath.removeAttribute('transform')
         if (layout === 'tree') {
           hullPath.setAttribute('d', '')
         } else {
-          const clusterNodes = cg.model.nodes.filter(n => n.courseId === c.id)
+          const clusterNodes = cg.nodesByCourse?.get(c.id) || cg.model.nodes.filter(n => n.courseId === c.id)
           hullPath.setAttribute('d', this.buildSmoothHullPath(clusterNodes))
         }
-      })
+      }
     }
 
     cgApplySearch() {
@@ -3694,7 +4452,314 @@
       if (subId === 'resource-toolbox') return this.renderToolboxMarkup()
       if (subId === 'resource-agents') return this.renderAgentsMarkup()
       if (subId === 'resource-tasks') return this.renderLearningTasksMarkup()
+      if (subId === 'resource-courses') return this.renderCourseResourcesMarkup()
       return this.renderCoursewareMarkup()
+    }
+
+    getFilteredCourseResources() {
+      const all = this.data.courseResources || []
+      const q = (this.courseResQuery || '').toLowerCase()
+      return all.filter(item => {
+        const matchCat = this.courseResCategory === 'all' || item.category === this.courseResCategory
+        const matchAi = !this.courseResAiOnly || Boolean(item.metrics?.aiEnabled)
+        const matchText = !q || [
+          item.name, item.code, item.category, item.teacher, item.level, item.description,
+          ...(item.tags || []), ...(item.modules || []),
+        ].some(v => String(v).toLowerCase().includes(q))
+        return matchCat && matchAi && matchText
+      })
+    }
+
+    renderCourseResourcesSidebar(categories, allCourses) {
+      return categories.map(cat => {
+        const isActive = this.courseResCategory === cat.id
+        const count = cat.id === 'all'
+          ? allCourses.length
+          : allCourses.filter(c => c.category === cat.id).length
+        return `
+          <button
+            type="button"
+            class="flc-cr-cat-btn ${isActive ? 'is-active' : ''}"
+            role="tab"
+            aria-selected="${isActive ? 'true' : 'false'}"
+            data-flc-cr-cat="${esc(cat.id)}"
+          >
+            <span class="flc-cr-cat-dot" aria-hidden="true"></span>
+            <span class="flc-cr-cat-copy">
+              <strong>${esc(cat.label)}</strong>
+              <small>${esc(cat.en)}</small>
+            </span>
+            <em class="flc-cr-cat-count">${count}</em>
+          </button>`
+      }).join('')
+    }
+
+    renderCourseResourcesTermNav(semesters, filteredCourses) {
+      const presentIds = new Set(filteredCourses.map(c => c.semesterId))
+      return semesters.map(sem => {
+        const count = filteredCourses.filter(c => c.semesterId === sem.id).length
+        const enabled = presentIds.has(sem.id)
+        return `
+          <button
+            type="button"
+            class="flc-cr-term-chip ${enabled ? '' : 'is-empty'}"
+            data-flc-cr-term="${esc(sem.id)}"
+            ${enabled ? '' : 'disabled'}
+            title="${esc(sem.label)} · ${count} 门课程"
+          >
+            <span>${esc(sem.code)}</span>
+            <em>${count}</em>
+          </button>`
+      }).join('')
+    }
+
+    renderCourseResourcesStageMeta(filteredCourses) {
+      const categories = this.data.courseResourceCategories || []
+      const activeCat = categories.find(c => c.id === this.courseResCategory) || categories[0]
+      const semCount = new Set(filteredCourses.map(c => c.semesterId)).size
+      return `
+        <div class="flc-cr-meta-title">
+          <span class="flc-cr-meta-badge">${esc(activeCat?.en || 'ALL TRACKS')}</span>
+          <h2>${esc(activeCat?.label || '全部课程类型')}</h2>
+        </div>
+        <p class="flc-cr-meta-desc">
+          共 <b>${filteredCourses.length}</b> 门课程 · 覆盖 <b>${semCount}</b> 个学期${this.courseResAiOnly ? ' · 已筛选 AI 赋能课程' : ''}${this.courseResQuery ? ` · 关键词“${esc(this.courseResQuery)}”` : ''}
+        </p>`
+    }
+
+    renderCourseResourcesList(semesters, filteredCourses) {
+      if (!filteredCourses.length) {
+        return `
+          <div class="flc-cr-empty">
+            <div class="flc-cr-empty-orb" aria-hidden="true"></div>
+            <h3>暂无匹配的课程资源</h3>
+            <p>当前筛选条件下未检出对应课程，可切换课程类型或清空检索关键词。</p>
+            <button type="button" class="flc-cr-reset-btn" data-flc-cr-clear>重置筛选条件</button>
+          </div>`
+      }
+
+      const bySem = new Map()
+      filteredCourses.forEach(c => {
+        if (!bySem.has(c.semesterId)) bySem.set(c.semesterId, [])
+        bySem.get(c.semesterId).push(c)
+      })
+
+      return semesters
+        .filter(sem => bySem.has(sem.id))
+        .map(sem => {
+          const list = bySem.get(sem.id) || []
+          return `
+            <section class="flc-cr-sem-group" data-flc-cr-semester="${esc(sem.id)}" aria-label="${esc(sem.label)}">
+              <div class="flc-cr-sem-head">
+                <div class="flc-cr-sem-title">
+                  <span class="flc-cr-sem-diamond" aria-hidden="true"></span>
+                  <h3>${esc(sem.label)}</h3>
+                  <span class="flc-cr-sem-code">${esc(sem.code)} · ${esc(sem.phase)}</span>
+                </div>
+                <div class="flc-cr-sem-line" aria-hidden="true"></div>
+                <span class="flc-cr-sem-count">${list.length} 门课程</span>
+              </div>
+              <div class="flc-cr-grid">
+                ${list.map(course => this.renderCourseResourceCard(course)).join('')}
+              </div>
+            </section>`
+        }).join('')
+    }
+
+    renderCourseResourceCard(course) {
+      const m = course.metrics || { videos: 0, slides: 0, labs: 0, aiEnabled: false }
+      const accent = course.accent || '#38bdf8'
+      return `
+        <article
+          class="flc-cr-card"
+          style="--cr-accent:${esc(accent)}"
+          role="button"
+          tabindex="0"
+          data-flc-cr-open="${esc(course.id)}"
+          aria-label="查看${esc(course.name)}课程资源详情"
+        >
+          <div class="flc-cr-cover">
+            <img src="${esc(`${this.assetBase}${course.cover}`)}" alt="${esc(course.name)}封面" loading="lazy">
+            <div class="flc-cr-cover-scrim" aria-hidden="true"></div>
+            <div class="flc-cr-hud-corners" aria-hidden="true"><i></i><i></i></div>
+            <div class="flc-cr-cover-top">
+              <span class="flc-cr-code-chip">${esc(course.code)}</span>
+              ${m.aiEnabled ? '<span class="flc-cr-ai-chip"><i aria-hidden="true"></i>AI 赋能</span>' : ''}
+            </div>
+            <div class="flc-cr-cover-bottom">
+              <span class="flc-cr-credit-chip">${esc(course.credits)} · ${esc(course.hours)}</span>
+              <span class="flc-cr-level-chip">${esc(course.level)}</span>
+            </div>
+          </div>
+          <div class="flc-cr-card-body">
+            <div class="flc-cr-card-head">
+              <h4>${esc(course.name)}</h4>
+            </div>
+            <p class="flc-cr-card-desc"><span>简介：</span>${esc(course.description)}</p>
+            <div class="flc-cr-tags-row">
+              <span class="flc-cr-tags-label">标签：</span>
+              <div class="flc-cr-tags">
+                ${(course.tags || []).map((tag, idx) => `<span class="flc-cr-tag ${idx === 0 ? 'is-primary' : ''}">${esc(tag)}</span>`).join('')}
+              </div>
+            </div>
+            <div class="flc-cr-card-foot">
+              <div class="flc-cr-metrics" aria-label="课程数字资源统计">
+                <span>视频 <b>${m.videos}</b></span>
+                <span>课件 <b>${m.slides}</b></span>
+                <span>实验 <b>${m.labs}</b></span>
+              </div>
+              <span class="flc-cr-enter">查看资源 <i>→</i></span>
+            </div>
+          </div>
+        </article>`
+    }
+
+    renderCourseResourcesMarkup() {
+      const categories = this.data.courseResourceCategories || []
+      const semesters = this.data.courseResourceSemesters || []
+      const allCourses = this.data.courseResources || []
+      const filtered = this.getFilteredCourseResources()
+      const aiCount = allCourses.filter(c => c.metrics?.aiEnabled).length
+
+      return `
+        <div class="flc-cr-shell">
+          <header class="flc-cr-head">
+            <div class="flc-cr-head-copy">
+              <span class="flc-eyebrow">RESOURCE CENTER · COURSE RESOURCE MATRIX</span>
+              <h1>课程资源</h1>
+              <p>按培养方案学期进程与课程类型立体编排全周期课程数字资源，一站式串联视频微课、交互课件、实验项目与 AI 助教</p>
+            </div>
+            <div class="flc-cr-head-stats" aria-label="课程资源总览统计">
+              <span><b>${allCourses.length}</b>门课程</span>
+              <span><b>${semesters.length}</b>个学期</span>
+              <span><b>${aiCount}</b>门 AI 赋能</span>
+            </div>
+          </header>
+
+          <div class="flc-cr-workspace">
+            <aside class="flc-cr-sidebar" aria-label="课程类型与学期导航">
+              <div class="flc-cr-sidebar-head">
+                <span>课程类型</span>
+                <em>${categories.length - 1} 类</em>
+              </div>
+              <nav class="flc-cr-cat-list" role="tablist" aria-label="课程类型筛选" data-flc-cr-sidebar>
+                ${this.renderCourseResourcesSidebar(categories, allCourses)}
+              </nav>
+              <div class="flc-cr-term-panel">
+                <div class="flc-cr-term-head">
+                  <span>学期定位</span>
+                  <em>TERM JUMP</em>
+                </div>
+                <div class="flc-cr-term-grid" data-flc-cr-terms>
+                  ${this.renderCourseResourcesTermNav(semesters, filtered)}
+                </div>
+              </div>
+            </aside>
+
+            <section class="flc-cr-stage" aria-label="课程资源列表">
+              <div class="flc-cr-toolbar">
+                <div class="flc-cr-stage-meta" data-flc-cr-meta>
+                  ${this.renderCourseResourcesStageMeta(filtered)}
+                </div>
+                <div class="flc-cr-toolbar-actions">
+                  <button
+                    type="button"
+                    class="flc-cr-ai-toggle ${this.courseResAiOnly ? 'is-active' : ''}"
+                    data-flc-cr-ai
+                    aria-pressed="${this.courseResAiOnly ? 'true' : 'false'}"
+                  >
+                    <i aria-hidden="true"></i>仅看 AI 赋能
+                  </button>
+                  <div class="flc-cr-search">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    <input type="search" data-flc-cr-search value="${esc(this.courseResQuery)}" placeholder="搜索课程名称、编号、教师…" aria-label="搜索课程资源">
+                    <button type="button" class="flc-cr-search-clear" data-flc-cr-clear aria-label="重置筛选" ${(this.courseResQuery || this.courseResCategory !== 'all' || this.courseResAiOnly) ? '' : 'hidden'}>×</button>
+                  </div>
+                </div>
+              </div>
+              <div class="flc-cr-stage-body" data-flc-cr-scroll tabindex="0" aria-label="按学期分组的课程卡片">
+                ${this.renderCourseResourcesList(semesters, filtered)}
+              </div>
+            </section>
+          </div>
+        </div>`
+    }
+
+    updateCourseResourcesView(resetScroll = false) {
+      const categories = this.data.courseResourceCategories || []
+      const semesters = this.data.courseResourceSemesters || []
+      const allCourses = this.data.courseResources || []
+      const filtered = this.getFilteredCourseResources()
+
+      const sidebar = this.querySelector('[data-flc-cr-sidebar]')
+      if (sidebar) sidebar.innerHTML = this.renderCourseResourcesSidebar(categories, allCourses)
+
+      const terms = this.querySelector('[data-flc-cr-terms]')
+      if (terms) terms.innerHTML = this.renderCourseResourcesTermNav(semesters, filtered)
+
+      const meta = this.querySelector('[data-flc-cr-meta]')
+      if (meta) meta.innerHTML = this.renderCourseResourcesStageMeta(filtered)
+
+      const aiBtn = this.querySelector('[data-flc-cr-ai]')
+      if (aiBtn) {
+        aiBtn.classList.toggle('is-active', this.courseResAiOnly)
+        aiBtn.setAttribute('aria-pressed', this.courseResAiOnly ? 'true' : 'false')
+      }
+
+      const clearBtn = this.querySelector('[data-flc-cr-clear]')
+      if (clearBtn) {
+        clearBtn.hidden = !(this.courseResQuery || this.courseResCategory !== 'all' || this.courseResAiOnly)
+      }
+
+      const scroller = this.querySelector('[data-flc-cr-scroll]')
+      if (scroller) {
+        scroller.innerHTML = this.renderCourseResourcesList(semesters, filtered)
+        if (resetScroll) scroller.scrollTop = 0
+      }
+    }
+
+    openCourseResourceModal(id) {
+      const course = (this.data.courseResources || []).find(c => c.id === id)
+      if (!course) return
+      const sem = (this.data.courseResourceSemesters || []).find(s => s.id === course.semesterId)
+      const m = course.metrics || { videos: 0, slides: 0, labs: 0, aiEnabled: false }
+      this.openDetailModal(
+        course.name,
+        `
+          <div class="flc-cr-modal-hero" style="--cr-accent:${esc(course.accent || '#38bdf8')}">
+            <div class="flc-cr-modal-cover">
+              <img src="${esc(`${this.assetBase}${course.cover}`)}" alt="${esc(course.name)}封面">
+              <span class="flc-cr-code-chip">${esc(course.code)}</span>
+              ${m.aiEnabled ? '<span class="flc-cr-ai-chip"><i aria-hidden="true"></i>AI 赋能</span>' : ''}
+            </div>
+            <div class="flc-cr-modal-info">
+              <div class="flc-modal-meta">
+                <span class="flc-badge">${esc(course.category)}</span>
+                ${sem ? `<span>${esc(sem.label)}</span>` : ''}
+                <span>${esc(course.credits)}</span>
+                <span>${esc(course.hours)}</span>
+              </div>
+              <p class="flc-cr-modal-teacher">主讲团队：${esc(course.teacher)} · ${esc(course.level)}</p>
+              <div class="flc-cr-modal-kpis">
+                <div><strong>${m.videos}</strong><span>精品微课</span></div>
+                <div><strong>${m.slides}</strong><span>交互课件</span></div>
+                <div><strong>${m.labs}</strong><span>实验实训</span></div>
+              </div>
+            </div>
+          </div>
+          <p class="flc-modal-block"><strong>课程简介：</strong>${esc(course.description)}</p>
+          <div class="flc-modal-block">
+            <strong>核心教学模块：</strong>
+            <ul class="flc-cr-modal-modules">
+              ${(course.modules || []).map((mod, idx) => `<li><em>0${idx + 1}</em><span>${esc(mod)}</span></li>`).join('')}
+            </ul>
+          </div>
+          <div class="flc-modal-block">
+            <strong>课程标签：</strong>
+            <div class="flc-tb-specs">${(course.tags || []).map(t => `<span>${esc(t)}</span>`).join('')}</div>
+          </div>
+        `
+      )
     }
 
     renderCoursewareMarkup() {
@@ -5801,14 +6866,16 @@
       const credits = school.creditBreakdown || []
       const totalCredits = credits.reduce((sum, c) => sum + Number(c.credits || 0), 0) || school.totalCredits || 165
       const palette = ['#3b82f6', '#06b6d4', '#8b5cf6', '#10b981', '#f59e0b']
-      const reqTones = ['up', 'mid', 'down', 'cross']
-      const reqCards = graduationRequirements.map((r, i) => ({
-        name: r.name,
-        short: r.name === '就业导向能力要求' ? '就业导向' : r.name,
-        count: (r.indicators || []).length,
-        summary: r.summary || '',
-        tone: reqTones[i % reqTones.length],
-      }))
+      const reqTones = ['up', 'mid', 'down']
+      const reqCards = graduationRequirements
+        .filter(r => r.id !== 'req:4' && r.name !== '就业导向能力要求')
+        .map((r, i) => ({
+          name: r.name,
+          short: r.name,
+          count: (r.indicators || []).length,
+          summary: r.summary || '',
+          tone: reqTones[i % reqTones.length],
+        }))
       const totalIndicators = reqCards.reduce((sum, r) => sum + r.count, 0)
       const pdfUrl = this.talentPdfUrl
       const icon = {

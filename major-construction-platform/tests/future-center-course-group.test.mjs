@@ -214,3 +214,191 @@ test('独立 course-group-graph 组件复用成果页课程群图谱渲染与交
   assert.match(el._stageEl.innerHTML, /生物化学/)
   assert.match(cssSrc, /course-group-graph\s*\{[\s\S]*?overflow:\s*hidden;[\s\S]*?overscroll-behavior:\s*none;/)
 })
+
+test('共建课程群开场动画在帧循环中零凸包重算、零叶边路径重写，并支持正常收敛与中途打断', () => {
+  const rafQueue = new Map()
+  let nextRafId = 1
+  const registered = new Map()
+  class FakeHTMLElement {
+    constructor() {
+      this.attrs = new Map()
+      this.innerHTML = ''
+    }
+    getAttribute(name) { return this.attrs.get(name) ?? null }
+    setAttribute(name, value) { this.attrs.set(name, String(value)) }
+    addEventListener() {}
+    querySelector() { return null }
+    querySelectorAll() { return [] }
+    closest() { return null }
+  }
+  const sandbox = {
+    HTMLElement: FakeHTMLElement,
+    Element: FakeHTMLElement,
+    customElements: {
+      get: name => registered.get(name),
+      define: (name, ctor) => registered.set(name, ctor),
+    },
+    location: { protocol: 'http:', href: 'http://localhost/' },
+    document: {
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => ({ addEventListener() {}, querySelector() { return null }, remove() {} }),
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: cb => {
+      const id = nextRafId++
+      rafQueue.set(id, cb)
+      return id
+    },
+    cancelAnimationFrame: id => rafQueue.delete(id),
+    setTimeout,
+    clearTimeout,
+    URL,
+  }
+  sandbox.globalThis = sandbox
+  vm.createContext(sandbox)
+  vm.runInContext(dataSrc, sandbox)
+  vm.runInContext(elementSrc, sandbox)
+
+  const Ctor = registered.get('future-learning-center')
+  const instance = new Ctor()
+  instance.cgLayout = 'cluster'
+  const model = instance.buildCourseClusterModel()
+  const positions = instance.computeCourseClusterPositions(model, 'cluster')
+  model.nodes.forEach(n => Object.assign(n, positions.get(n.id)))
+
+  const makeMockEl = (initialAttrs = {}) => {
+    const attrs = new Map(Object.entries(initialAttrs))
+    const classes = new Set()
+    return {
+      style: {},
+      dataset: {},
+      dWrites: 0,
+      getAttribute: k => attrs.get(k) ?? null,
+      setAttribute(k, v) {
+        if (k === 'd') this.dWrites += 1
+        attrs.set(k, String(v))
+      },
+      removeAttribute: k => attrs.delete(k),
+      classList: {
+        add: (...cs) => cs.forEach(c => classes.add(c)),
+        remove: (...cs) => cs.forEach(c => classes.delete(c)),
+        toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+        contains: c => classes.has(c),
+      },
+      getBoundingClientRect: () => ({ width: 1280, height: 760, left: 0, top: 0 }),
+    }
+  }
+
+  const wrap = makeMockEl()
+  const viewport = makeMockEl()
+  const hullsGroup = makeMockEl()
+  const crossGroup = makeMockEl()
+  const edgesGroup = makeMockEl()
+  const primaryEdgesGroup = makeMockEl()
+  const leafEdgesGroup = makeMockEl()
+  const glowEl = makeMockEl()
+  const ringEl = makeMockEl()
+  const zoomRange = { value: '' }
+  const zoomPct = { textContent: '' }
+
+  const nodeEls = new Map()
+  model.nodes.forEach(n => nodeEls.set(n.id, makeMockEl()))
+  const edgeEls = new Map()
+  model.edges.forEach(edge => {
+    const a = model.nodeMap.get(edge.from)
+    const b = model.nodeMap.get(edge.to)
+    edgeEls.set(edge.id, makeMockEl({ d: instance.cgEdgePath(a, b, 'cluster') }))
+  })
+  const hullEls = new Map()
+  model.courses.forEach(c => hullEls.set(c.id, makeMockEl({ d: 'M 0 0 Z' })))
+
+  let hullRecomputeCount = 0
+  const origHull = instance.buildSmoothHullPath.bind(instance)
+  instance.buildSmoothHullPath = (...args) => {
+    hullRecomputeCount += 1
+    return origHull(...args)
+  }
+
+  instance._cg = {
+    stage: { querySelector: () => null },
+    wrap,
+    svg: { querySelector: () => null, querySelectorAll: () => [] },
+    viewport,
+    model,
+    nodeEls,
+    edgeEls,
+    hullEls,
+    crossEls: [],
+    hullsGroup,
+    crossGroup,
+    edgesGroup,
+    primaryEdgesGroup,
+    leafEdgesGroup,
+    glowEl,
+    ringEl,
+    zoomRange,
+    zoomPct,
+    lastZoomFar: null,
+    lastZoomClose: null,
+    lastZoomPct: null,
+    tx: 400,
+    ty: 300,
+    scale: 0.58,
+    rafId: 0,
+    burstRafId: 0,
+    burstMode: null,
+    burstTargets: null,
+    burstPrimaryEdges: null,
+    burstFit: null,
+    labelRevealTimer: 0,
+  }
+
+  const flushFrame = now => {
+    const entries = [...rafQueue.entries()]
+    rafQueue.clear()
+    for (const [, cb] of entries) cb(now)
+  }
+
+  instance.cgPlayBurstIntro()
+  assert.ok(wrap.classList.contains('is-bursting'), 'should enter bursting state before first paint')
+  assert.equal(leafEdgesGroup.style.visibility, 'hidden', 'leaf edges hidden during early burst')
+
+  // Warm-up rAF + 60 frames (~960ms)
+  flushFrame(1000)
+  for (let t = 1016; t <= 2000 && rafQueue.size > 0; t += 16) {
+    flushFrame(t)
+  }
+
+  assert.equal(hullRecomputeCount, 0, 'burst intro must not recompute convex hulls per frame')
+  const leafEdges = model.edges.filter(e => e.kind !== 'primary')
+  const totalLeafDWrites = leafEdges.reduce((sum, e) => sum + edgeEls.get(e.id).dWrites, 0)
+  assert.equal(totalLeafDWrites, 0, 'burst intro must not rewrite leaf edge paths per frame')
+  assert.ok(!wrap.classList.contains('is-bursting'), 'bursting class cleared on completion')
+  assert.ok(wrap.classList.contains('is-labels-in'), 'labels smoothly reveal after burst completes')
+  for (const c of model.courses) {
+    assert.equal(hullEls.get(c.id).getAttribute('transform'), null, 'hull transform cleaned after burst')
+  }
+  if (instance._cg.labelRevealTimer) clearTimeout(instance._cg.labelRevealTimer)
+
+  // Verify early interruption during warm-up restores final positions immediately
+  instance.cgPlayBurstIntro()
+  assert.ok(wrap.classList.contains('is-bursting'))
+  instance.cgFinishBurst()
+  assert.ok(!wrap.classList.contains('is-bursting'))
+  assert.ok(!wrap.classList.contains('is-labels-in'))
+  for (const n of model.nodes) {
+    const pt = positions.get(n.id)
+    assert.equal(n.x, pt.x)
+    assert.equal(n.y, pt.y)
+    assert.equal(nodeEls.get(n.id).style.visibility, '')
+  }
+
+  // Verify CSS disables expensive filter/backdrop-filter/stroked labels during burst
+  assert.match(cssSrc, /\.flc-cg-canvas-wrap\.is-bursting\s+\.flc-cg-orb\s*\{[\s\S]*?filter:\s*none/)
+  assert.match(cssSrc, /\.flc-cg-canvas-wrap\.is-bursting\s+\.flc-cg-mod-label/)
+  assert.match(cssSrc, /\.flc-cg-canvas-wrap\.is-bursting\s+\.flc-cg-card/)
+  assert.match(cssSrc, /@keyframes\s+flc-cg-label-in/)
+})

@@ -59,7 +59,6 @@
   const themeKey = 'knowledge-domain:theme'
   const courseGroupRecord = '{"courseGroup":true}'
   const initializedRecord = '{"initialized":true}'
-  const initializeButton = '<button type="button" class="kdg-secondary kdg-initialize" data-act="initialize">初始化</button>'
   const pager = (count, page, target) => {
     if (count <= pageSize) return ''
     return `<div class="kdg-pager"><button type="button" data-act="${target}-prev" aria-label="上一页" ${page === 0 ? 'disabled' : ''}>${icon('left')}</button><span>${page + 1} / ${Math.ceil(count / pageSize)}</span><button type="button" data-act="${target}-next" aria-label="下一页" ${(page + 1) * pageSize >= count ? 'disabled' : ''}>${icon('right')}</button></div>`
@@ -405,11 +404,23 @@
       else if (courseOnly) this.graph = { major: this.input.major, mode: 'course-group', courseOnly,
         courses: this.input.courses.map(course => ({ ...course, topics: [] })), relations: [] }
     }
-    useCourseGroup() {
-      if (this.graph || this.readOnly) return
+    useCourseGroup(force = false) {
+      if (this.readOnly) return
+      if (this.graph && !force) {
+        this.courseGroupDialog()
+        return
+      }
+      this.closeDialog()
+      this.fileNames = []
+      this.saveMessage = ''
+      this.historyShown = false
+      this.previousRecord = null
+      this.catalogueRecord = null
+      this.currentRecord = null
+      this.pointFilter = ''
       this.loadCourseGroup(true)
       try {
-        root.localStorage.setItem(this.storageKey, courseGroupRecord)
+        if (this.storageKey) root.localStorage.setItem(this.storageKey, courseGroupRecord)
         this.storedRecord = courseGroupRecord
       } catch {
         this.saveMessage = '浏览器暂时无法保存，本次结果可在当前页面查看。'
@@ -533,6 +544,7 @@
           <button type="button" class="kdg-method kdg-method-import" data-act="import"><span class="kdg-method-icon">${icon('template')}</span><span><strong>模板导入</strong><small>从 Excel 导入课程、知识领域和培养目标</small></span></button>
           <button type="button" class="kdg-method kdg-method-group" data-act="use-course-group"><span class="kdg-method-icon">${icon('globe')}</span><span><strong>使用课程群图谱</strong><small>在知识领域星球上查看课程及其知识点</small></span></button>
         </div></section>`
+        this.emitDataState()
         return
       }
       const { courses } = this.graph
@@ -576,8 +588,9 @@
             <div class="kdg-method-options" role="group" aria-label="创建方式">
               <button type="button" data-act="create">${icon('spark')}AI智能创建</button>
               <button type="button" data-act="import">${icon('template')}模板导入</button>
+              <button type="button" data-act="use-course-group">${icon('globe')}使用课程群图谱</button>
             </div>
-          </details>`}${initializeButton}</div>
+          </details>`}</div>
       </header>`
       this.innerHTML = `<section class="kdg-workspace kdg-overview" aria-label="知识领域图谱">
         ${editorHeader}
@@ -649,6 +662,7 @@
       detail?.addEventListener?.('pointerover', event => this.onDetailHover(event))
       detail?.addEventListener?.('pointerleave', () => this.scene?.setPreview?.(null))
       void this.mountScene()
+      this.emitDataState()
     }
     setExportOpen(open, returnFocus = false) {
       const trigger = this.$('[data-act="toggle-export"]')
@@ -1474,6 +1488,44 @@
         this.dialog = null
       }
     }
+    hasGraphData() {
+      return Boolean(this.graph)
+    }
+    emitDataState() {
+      if (typeof this.dispatchEvent !== 'function' || typeof root.CustomEvent !== 'function') return
+      this.dispatchEvent(new root.CustomEvent('engine-graph-state-change', {
+        bubbles: true,
+        composed: true,
+        detail: { hasData: this.hasGraphData() },
+      }))
+    }
+    initializeData() {
+      if (this.readOnly || !this.graph) return
+      this.initialize()
+    }
+    fillData() {
+      if (this.readOnly || this.graph) return
+      try {
+        if (this.storageKey) root.localStorage.removeItem(this.storageKey)
+      } catch {}
+      this.loadContext()
+      if (!this.graph) {
+        const seeded = root.KnowledgeDomainModel?.fromCurriculum?.(this.input)
+        if (validGraph(seeded)) {
+          this.graph = this.withPracticePoints(seeded)
+          this.save()
+          this.renderWorkspace()
+        }
+      }
+    }
+    courseGroupDialog() {
+      this.addDialog('确认使用课程群图谱覆盖当前数据？', `<div class="kdg-delete-impact">
+        <p>切换为「${escape(this.input.major)}」的课程群图谱后，将替换当前知识领域图谱中的全部数据，包括知识领域、培养目标、跨领域关联及手工编辑内容。</p>
+        <p class="kdg-delete-warning"><strong>当前图谱数据将被覆盖且无法恢复，请谨慎确认。</strong></p>
+      </div>`,
+      '<button type="button" class="kdg-secondary" data-act="cancel" autofocus>取消</button><button type="button" class="kdg-primary kdg-danger" data-act="confirm-use-course-group">确认覆盖</button>',
+      '', { alert: true })
+    }
     initializeDialog() {
       this.addDialog('初始化知识领域图谱',
         '<p>初始化将清除本次图谱建设结果及手工修改。初始化后可重新选择图谱创建方式。</p><p class="kdg-status kdg-error" role="status" hidden></p>',
@@ -1484,8 +1536,10 @@
         if (this.storageKey) root.localStorage.setItem(this.storageKey, initializedRecord)
       } catch {
         const status = this.$('.kdg-dialog .kdg-status')
-        status.textContent = '浏览器暂时无法保存初始化状态，请重试。'
-        status.hidden = false
+        if (status) {
+          status.textContent = '浏览器暂时无法保存初始化状态，请重试。'
+          status.hidden = false
+        }
         return
       }
       this.loadContext()
@@ -1965,6 +2019,7 @@
         case 'initialize': this.initializeDialog(); break
         case 'confirm-initialize': this.initialize(); break
         case 'use-course-group': this.useCourseGroup(); break
+        case 'confirm-use-course-group': this.useCourseGroup(true); break
         case 'create': this.createDialog(); break
         case 'import': this.importDialog(); break
         case 'cancel': this.closeDialog(); break

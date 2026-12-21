@@ -86,11 +86,7 @@
         p('作品评议修订','在同伴评议后说明采纳了哪些意见，保留前后版本。')),
     ],
   }
-  root.QualityGoalPractices = code => {
-    const points = structuredClone(catalogue[code] || [])
-    root.QualityGoalModel.visit(points,point=>{point.source='教学实践建议 · 依据毕业要求 '+code+' 拆解，待教师审核'})
-    return points
-  }
+  root.QualityGoalPractices = code => structuredClone(catalogue[code] || [])
 
   // Biomanufacturing 8-pillar, 6-level quality goal hierarchy grounded in 《生物制造专业人才培养方案》 (Indicators 1.1–4.3 & Section 三/四)
   const bioCatalogue = [
@@ -266,13 +262,5 @@
     },
   ]
 
-  root.QualityGoalBioRequirements = () => {
-    const rows = structuredClone(bioCatalogue)
-    for (const row of rows) {
-      root.QualityGoalModel.visit(row.points, point => {
-        point.source = '教学实践建议 · 依据《生物制造专业人才培养方案》毕业要求 ' + row.code + ' 拆解，待教师审核'
-      })
-    }
-    return rows
-  }
+  root.QualityGoalBioRequirements = () => structuredClone(bioCatalogue)
 })(globalThis)

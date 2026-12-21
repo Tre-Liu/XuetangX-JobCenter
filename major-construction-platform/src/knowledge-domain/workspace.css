@@ -9,6 +9,7 @@ knowledge-domain-graph {
   --kdg-danger-soft: #fdf0f0;
   display: block;
   position: relative;
+  isolation: isolate;
   flex: 1 1 0%;
   width: 100%;
   height: 100%;
@@ -719,8 +720,8 @@ knowledge-domain-graph :is(.kdg-method-import,.kdg-method-group) .kdg-method-ico
 knowledge-domain-graph .kdg-create-menu { position: relative; z-index: 4; }
 knowledge-domain-graph .kdg-create-menu summary { display: flex; align-items: center; gap: 7px; cursor: pointer; list-style: none; }
 knowledge-domain-graph .kdg-create-menu summary::-webkit-details-marker { display: none; }
-knowledge-domain-graph .kdg-method-options { position: absolute; top: calc(100% + 5px); right: 0; display: grid; padding: 4px; min-width: 145px; background: var(--kdg-panel,#fff); border: 1px solid var(--kdg-line); border-radius: 7px; box-shadow: 0 4px 16px #182e4524; }
-knowledge-domain-graph .kdg-method-options button { justify-content: flex-start; padding: 8px 10px; border-radius: 4px; }
+knowledge-domain-graph .kdg-method-options { position: absolute; top: calc(100% + 5px); right: 0; display: grid; padding: 4px; min-width: 168px; background: var(--kdg-panel,#fff); border: 1px solid var(--kdg-line); border-radius: 7px; box-shadow: 0 4px 16px #182e4524; }
+knowledge-domain-graph .kdg-method-options button { justify-content: flex-start; padding: 8px 10px; border-radius: 4px; white-space: nowrap; }
 knowledge-domain-graph .kdg-method-options button:hover { background: var(--kdg-hover,#eef4ff); }
 knowledge-domain-graph .kdg-method-options svg { width: 16px; height: 16px; }
 knowledge-domain-graph .kdg-import-mode { display: grid; gap: 6px; font-weight: 600; }

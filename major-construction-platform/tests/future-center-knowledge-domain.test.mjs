@@ -26,7 +26,7 @@ import XLSX from 'xlsx'
 
 const FORBIDDEN_DEMO_RE = /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/
 
-test('生物制造专业星球图谱基于人才培养方案构建 5 大知识领域、16 门核心与方向课程、1098 个知识点与 99 条跨课程关联', () => {
+test('生物制造专业星球图谱基于人才培养方案构建 5 大知识领域、16 门核心与方向课程、1730 个知识点与 99 条跨课程关联', () => {
   const ctx = globalThis.KnowledgeDomainContext.build(new URL('https://school.example/platform/index.html'), {
     selection: 'knowledge-domain',
     schoolName: '内蒙古大学',
@@ -70,13 +70,13 @@ test('生物制造专业星球图谱基于人才培养方案构建 5 大知识�
     (sum, c) => sum + c.topics.reduce((u, unit) => u + unit.sections.reduce((s, sec) => s + sec.points.length, 0), 0),
     0,
   )
-  assert.equal(totalPoints, 1098)
+  assert.equal(totalPoints, 1730)
 
-  // Synchronized with panoramaModel Layer 7 and Data Decision Center overview
+  // Panorama Layer 7 encompasses all 16 core-course KPs (1730) plus expanded 60-course curriculum KPs, synchronized with Decision Center overview
   const panoramaPoints = globalThis.FutureLearningCenterData.panoramaModel.nodes.filter(n => n.layer === 7).length
   const decisionOverview = globalThis.FutureLearningCenterDecision.buildDataset(globalThis.FutureLearningCenterData).overview
-  assert.equal(panoramaPoints, totalPoints)
-  assert.equal(decisionOverview.knowledgePoints, totalPoints)
+  assert.ok(panoramaPoints >= totalPoints, `Expected panorama KPs (${panoramaPoints}) >= core planet KPs (${totalPoints})`)
+  assert.equal(decisionOverview.knowledgePoints, panoramaPoints)
 
   // Atlas domains, goals, satellites, Saturn ring targets & spherical coastline geometry
   const A = globalThis.KnowledgeDomainAtlas
@@ -149,7 +149,7 @@ test('未来学习中心切换至知识领域图谱时向星球组件注入生�
   assert.match(indexHtml, /const staticEngineMajorOptions = \(\) =>/)
 })
 
-test('生物制造专业能力维度图谱包含 8 项核心能力、45 项支撑能力、88 项专项技能与 413 个七级节点，支持工作簿往返与 26 门课程筛选', () => {
+test('生物制造专业能力维度图谱包含 8 项核心能力、45 项支撑能力、88 项专项技能与 615 个七级节点（含各级一对多分支），支持工作簿往返与课程筛选', () => {
   const M = globalThis.AbilityDimensionModel
   const ctx = M.context(new URL('https://school.example/platform/index.html'), {
     schoolName: '内蒙古大学',
@@ -167,15 +167,36 @@ test('生物制造专业能力维度图谱包含 8 项核心能力、45 项支�
   const supportingCount = full.reduce((sum, item) => sum + item.children.length, 0)
   assert.equal(supportingCount, 45)
   const stats = M.stats(full)
-  assert.equal(stats.nodes, 413)
+  assert.equal(stats.nodes, 615)
   assert.equal(stats.depth, 7)
+
+  const fanoutByLevel = { 2: 0, 3: 0, 4: 0, 5: 0 }
+  for (const core of full) {
+    for (const point of core.children) {
+      let hasMulti = false
+      const walk = (item, level) => {
+        if (level >= 2 && level <= 5 && item.children.length > 1) {
+          fanoutByLevel[level]++
+          hasMulti = true
+        }
+        item.children.forEach(child => walk(child, level + 1))
+      }
+      walk(point, 1)
+      assert.equal(hasMulti, true, point.name + ' 应包含一对多下级分支')
+    }
+  }
+  assert.ok(fanoutByLevel[2] >= 40 && fanoutByLevel[3] >= 40 && fanoutByLevel[4] >= 10 && fanoutByLevel[5] >= 30)
 
   const scope = M.courseScope(full, '发酵工程')
   assert.ok(scope.counts.size >= 22)
   assert.ok(scope.matches.size > 0)
 
-  const roundTrip = M.fromWorkbook(M.workbook(XLSX, full), XLSX)
-  assert.deepEqual(roundTrip, full)
+  const stripCourse = nodes =>
+    nodes.map(({ course: _course, children, ...rest }) => ({ ...rest, children: stripCourse(children) }))
+  const exportedBook = M.workbook(XLSX, full)
+  assert.deepEqual(exportedBook.SheetNames, ['能力关系', '能力信息'])
+  const roundTrip = M.fromWorkbook(exportedBook, XLSX)
+  assert.deepEqual(roundTrip, stripCourse(full))
 
   const serialized = JSON.stringify(full)
   assert.doesNotMatch(serialized, FORBIDDEN_DEMO_RE)

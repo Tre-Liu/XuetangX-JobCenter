@@ -10,6 +10,7 @@ declare global {
     portraitGroupScope(jobs: BusinessJob[], options?: { chain?: string; major?: PortraitMajor; majors?: PortraitMajor[]; majorOnly?: boolean; group?: string }, overrides?: Record<string, string>): { groups: BusinessGroup[]; visibleGroups: BusinessGroup[]; group: string; jobs: BusinessJob[] };
     groupName(job: BusinessJob, overrides?: Record<string, string>): string;
     portraitTags(job: BusinessJob | undefined, overrides?: Record<string, string>, groupsEnabled?: boolean): string[];
+    portraitRegionOptions(jobs: BusinessJob[]): string[];
     coverage(job: BusinessJob, courses: unknown[], edits?: Record<string, string[]>): { total: number; matched: number; percent: number };
     filterJobs(jobs: BusinessJob[], filters: Record<string, string | boolean>, state: BusinessState, courses: unknown[]): BusinessJob[];
     load(storage: Storage): BusinessState;

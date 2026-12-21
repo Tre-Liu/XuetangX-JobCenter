@@ -12,11 +12,16 @@ major-panorama {
   --panorama-accent: light-dark(#3455cf, #aec1ff);
   --panorama-control: light-dark(#eff3fb, #13203a);
   --panorama-header: light-dark(#fff, #060d1b);
+  --panorama-floating: light-dark(#fffffff0, #0d162be8);
+  --panorama-shadow: light-dark(#152d591f, #00000066);
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--panorama-header);
   color: var(--panorama-ink);
   color-scheme: light;
@@ -59,7 +64,9 @@ major-panorama [hidden] { display: none !important; }
   box-shadow: 0 1px 4px light-dark(#152d591a, #0006);
 }
 .panorama-header .panorama-theme { width: 34px; height: 34px; padding: 0; border: 1px solid var(--panorama-border); }
-.engine-major-graph major-panorama :is(.opendesign-graph-frame-shell,.panorama-relations) {
+.engine-major-graph major-panorama :is(.opendesign-graph-frame-shell,.panorama-relations,.panorama-empty) {
+  display: flex;
+  flex-direction: column;
   flex: 1 1 0;
   width: 100%;
   height: auto;
@@ -69,7 +76,133 @@ major-panorama [hidden] { display: none !important; }
   overscroll-behavior: none;
 }
 .engine-major-graph major-panorama .opendesign-graph-frame { display: block; height: 100%; border-radius: 0; }
-major-panorama[data-theme=dark] .opendesign-graph-frame-shell { background: #040a15; }
+major-panorama[data-theme=dark] .opendesign-graph-frame-shell,
+major-panorama[data-theme=dark] .panorama-relations { background: #040a15; }
+major-panorama .panorama-initialize {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 4;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--panorama-border);
+  border-radius: 10px;
+  background: var(--panorama-floating);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px var(--panorama-shadow);
+  color: var(--panorama-muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease, background-color .15s ease;
+}
+major-panorama .panorama-initialize:hover {
+  border-color: var(--panorama-accent);
+  color: var(--panorama-ink);
+  background: var(--panorama-header);
+}
+major-panorama .panorama-initialize:focus-visible { outline: 2px solid var(--panorama-accent); outline-offset: 2px; }
+major-panorama .panorama-empty {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 20% 46%, light-dark(#eaf6f8, #09202a80), transparent 58%),
+    radial-gradient(ellipse at 87% 52%, light-dark(#efecfc, #1a133e91), transparent 61%),
+    light-dark(#f6f8fe, #040a15);
+}
+major-panorama .panorama-empty-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 28px 26px;
+  border: 1px solid var(--panorama-border);
+  border-radius: 14px;
+  background: var(--panorama-header);
+  box-shadow: 0 10px 30px var(--panorama-shadow);
+  text-align: center;
+}
+major-panorama .panorama-empty-card h3 { margin: 0; font-size: 17px; font-weight: 650; color: var(--panorama-ink); }
+major-panorama .panorama-empty-card p { margin: 0 0 6px; font-size: 13px; line-height: 1.6; color: var(--panorama-muted); }
+major-panorama .panorama-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--panorama-border);
+  border-radius: 8px;
+  background: var(--panorama-header);
+  color: var(--panorama-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+major-panorama .panorama-btn:hover { background: var(--panorama-control); }
+major-panorama .panorama-btn-primary {
+  border-color: transparent;
+  background: light-dark(#3455cf, #3b66f5);
+  color: #fff;
+}
+major-panorama .panorama-btn-primary:hover {
+  background: light-dark(#2946b3, #2d55db);
+  color: #fff;
+}
+major-panorama .panorama-dialog {
+  inset: 0;
+  width: min(440px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--panorama-border);
+  border-radius: 12px;
+  background: var(--panorama-header);
+  color: var(--panorama-ink);
+  box-shadow: 0 18px 56px var(--panorama-shadow);
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+major-panorama .panorama-dialog[open] { display: flex; flex-direction: column; }
+major-panorama .panorama-dialog::backdrop { background: #090d1675; backdrop-filter: blur(2px); }
+major-panorama .panorama-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--panorama-border);
+}
+major-panorama .panorama-dialog header h3 { margin: 0; font-size: 16px; font-weight: 650; }
+major-panorama .panorama-dialog-close {
+  border: 0;
+  background: transparent;
+  color: var(--panorama-muted);
+  font-size: 20px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+major-panorama .panorama-dialog-close:hover { color: var(--panorama-ink); }
+major-panorama .panorama-dialog-body {
+  padding: 16px 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--panorama-muted);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+major-panorama .panorama-dialog-body p { margin: 0; }
+major-panorama .panorama-dialog-error { margin-top: 8px !important; color: light-dark(#b91c1c, #fca5a5); font-size: 12.5px; }
+major-panorama .panorama-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--panorama-border);
+}
 @media (prefers-reduced-motion: no-preference) {
   @keyframes panorama-enter-left {
     from { opacity: 0; transform: translateX(-18px) scale(.992); }

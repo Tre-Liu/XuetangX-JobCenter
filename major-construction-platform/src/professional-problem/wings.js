@@ -136,10 +136,13 @@
     return {wings, clusters, cards, hub, x0, y0, width, height}
   }
 
-  function markup(l, items, major, idPrefix) {
+  function markup(l, items, major, idPrefix, edit = false, metaInfo = {}) {
     const {wings, clusters, cards, hub, x0, y0, width, height} = l
     const totalPoints = items.reduce((n,item)=>n+item.points.length,0)
     const indCount = wings[0].coreCount, socCount = wings[1].coreCount
+    const hubTitle = metaInfo?.hubTitle || (major.replace(/专业$/,'')+'专业')
+    const hubSubtitle = metaInfo?.hubSubtitle ?? '要解决的关键问题'
+    const hubSummary = metaInfo?.hubSummary || (items.length+' 项核心议题 · '+totalPoints+' 项拆解')
 
     const zonesHtml = wings.map(w => {
       const emptyHint = !w.coreCount && !cards.some(c=>c.wing===w.key)
@@ -220,16 +223,17 @@
       '<path d="M -22 '+(-ringR)+' A '+ringR+' '+ringR+' 0 0 0 -22 '+ringR+'" fill="none" stroke="url(#'+gradInd+')" stroke-width="1.8" stroke-linecap="round"/>'+
       '<path d="M 22 '+(-ringR)+' A '+ringR+' '+ringR+' 0 0 1 22 '+ringR+'" fill="none" stroke="url(#'+gradSoc+')" stroke-width="1.8" stroke-linecap="round"/>'
 
-    const hubHtml = '<button type="button" class="pp-wing-hub" data-pp="hub" style="left:'+(hub.x-x0)+'px;top:'+(hub.y-y0)+'px;width:'+hub.w+'px;height:'+hub.h+'px">'+
-      '<span class="pp-whub-badge">'+esc(major.replace(/专业$/,'')+'专业')+'</span>'+
-      '<b>要解决的关键问题</b>'+
+    const hubAttrs = edit ? ' title="点击编辑核心节点" aria-label="编辑核心节点，'+esc(hubTitle)+'"' : ''
+    const hubHtml = '<button type="button" class="pp-wing-hub'+(edit?' pp-hub-editable':'')+'" data-pp="hub"'+hubAttrs+' style="left:'+(hub.x-x0)+'px;top:'+(hub.y-y0)+'px;width:'+hub.w+'px;height:'+hub.h+'px">'+
+      '<span class="pp-whub-badge">'+esc(hubTitle)+'</span>'+
+      '<b>'+esc(hubSubtitle)+'</b>'+
       '<em class="pp-whub-sub">产业生产力 × 社会公共价值</em>'+
       '<span class="pp-whub-divider" aria-hidden="true"></span>'+
       '<span class="pp-whub-pillars">'+
         '<i class="pp-pillar-ind"><strong>'+indCount+'</strong><small>产业生产力</small></i>'+
         '<i class="pp-pillar-soc"><strong>'+socCount+'</strong><small>社会公共价值</small></i>'+
       '</span>'+
-      '<span class="pp-whub-foot">'+items.length+' 项核心议题 · '+totalPoints+' 项拆解</span>'+
+      '<span class="pp-whub-foot">'+esc(hubSummary)+'</span>'+
       '</button>'
 
     return zonesHtml +

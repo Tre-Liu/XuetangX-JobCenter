@@ -1,7 +1,7 @@
 import { PORTRAIT_JOB_DETAILS } from '../mock/job-research'
 
 export const topModules = [
-  { label: '人才方案管理', icon: '▣' },
+  { label: '人才方案管理', displayLabel: '培养方案', icon: '▣' },
   { label: '专业引擎', icon: '✦' },
   { label: '岗位中心', displayLabel: '产教模型', icon: '◎' },
   { label: '专业模型', icon: '✣' },

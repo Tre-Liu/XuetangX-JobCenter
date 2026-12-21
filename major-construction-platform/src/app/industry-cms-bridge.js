@@ -5,7 +5,7 @@
   var industryDataset = globalThis.INDUSTRY_MAJOR_CHAIN_DATA;
   var industryMajorSelection = globalThis.IndustryMajorSelection;
 
-  // ../packages/industry-core/data/industry-chain-job-counts.json
+  // packages/industry-core/data/industry-chain-job-counts.json
   var industry_chain_job_counts_default = {
     source: {
       workbook: "\u5C97\u4F4D\u7FA4\u6C47\u603B_\u5B9A\u7A3F.xlsx",
@@ -220,7 +220,7 @@
     ]
   };
 
-  // ../packages/data-access/navigation.mjs
+  // packages/data-access/navigation.mjs
   function safeReturnUrl(raw, base) {
     if (typeof raw !== "string" || !raw.trim()) return null;
     try {
@@ -237,7 +237,7 @@
     }
   }
 
-  // ../packages/data-access/industry-state.mjs
+  // packages/data-access/industry-state.mjs
   var INDUSTRY_STATE_KEY = "major-construction-platform:industry-research";
   var HASH_KEY = "industryState";
   var MAX_HASH_LENGTH = 1e6;
@@ -314,7 +314,7 @@
     return safeReturn ? attachState(new URL(safeReturn), state, data) : null;
   }
 
-  // ../packages/data-access/industry-browser.mjs
+  // packages/data-access/industry-browser.mjs
   function createIndustryBrowserBridge(host) {
     let memoryState = null;
     let consumed = false;
@@ -398,6 +398,6 @@
     return { read, write, consume, reset, cmsUrl, legacyRedirectUrl };
   }
 
-  // src/app/industry-cms-bridge-entry.mjs
+  // major-construction-platform/src/app/industry-cms-bridge-entry.mjs
   globalThis.IndustryCmsBridge = createIndustryBrowserBridge(globalThis);
 })();

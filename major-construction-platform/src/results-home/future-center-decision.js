@@ -1,8 +1,9 @@
 /* Future Learning Center — Modular Data Decision Center (数据决策中心)
-   Integrates three connected decision modules:
+   Integrates four connected decision modules:
    1. decision-overview      — 专业全局概览
-   2. decision-ai-course     — AI课程运行
-   3. decision-learning-path — 个性化学习路径
+   2. decision-attainment    — 专业达成度分析
+   3. decision-ai-course     — AI课程运行
+   4. decision-learning-path — 个性化学习路径
    Shared by Vue (App.vue) and directly opened static index.html. */
 ;(function (root) {
   if (root.FutureLearningCenterDecision) return
@@ -26,17 +27,24 @@
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 7.5 12 12 3 7.5 12 3"/><polyline points="3 12.5 12 17 21 12.5"/><polyline points="3 17 12 21.5 21 17"/></svg>',
     },
     {
-      id: 'decision-ai-course',
+      id: 'decision-attainment',
       step: '02',
+      label: '专业达成度分析',
+      shortDesc: '毕业要求与分解指标点达成态势、雷达对比及课程支撑明细',
+      icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3v9l6.2-3.6"/><circle cx="12" cy="12" r="2.2"/></svg>',
+    },
+    {
+      id: 'decision-ai-course',
+      step: '03',
       label: 'AI课程运行',
       shortDesc: 'AI 课程覆盖、智能体应用监测、分日趋势与课程活跃排行',
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></svg>',
     },
     {
       id: 'decision-learning-path',
-      step: '03',
+      step: '04',
       label: '个性化学习路径',
-      shortDesc: '自适应学习方案、高频知识点掌握热力与学生成长画像明细',
+      shortDesc: '自适应学习方案、学习投入趋势与高频知识点掌握热力',
       icon: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2.2"/><circle cx="12" cy="11" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M6.8 16.4l3.4-3.8M13.9 9.7l3.2-2.4"/><path d="M16 6h3v3"/></svg>',
     },
   ]
@@ -179,17 +187,39 @@
     })
   }
 
+  const ATTAINMENT_COURSE_MATRIX = {
+    '2315250250': { objectives: 3, score: 83.4, indicators: ['R1.1', 'R1.2', 'R2.1'] },
+    '2315260800': { objectives: 3, score: 82.6, indicators: ['R1.2', 'R1.3', 'R2.1', 'R2.3'] },
+    '2515270020': { objectives: 3, score: 85.2, indicators: ['R1.3', 'R2.2', 'R2.3'] },
+    '2315250270': { objectives: 3, score: 81.8, indicators: ['R1.1', 'R1.2', 'R3.1'] },
+    '2515270100': { objectives: 4, score: 84.5, indicators: ['R1.3', 'R3.2', 'R4.1', 'R4.3'] },
+    '2515270070': { objectives: 3, score: 79.4, indicators: ['R2.1', 'R4.1', 'R4.2'] },
+    '2315250280': { objectives: 2, score: 80.2, indicators: ['R1.1', 'R1.2', 'R3.1'] },
+    '2515270140': { objectives: 3, score: 81.6, indicators: ['R1.4', 'R2.3', 'R4.1'] },
+    '2515270180': { objectives: 3, score: 83.9, indicators: ['R1.1', 'R2.2', 'R4.2'] },
+    '2515270220': { objectives: 3, score: 82.1, indicators: ['R1.2', 'R1.3', 'R2.2'] },
+    '1915260340': { objectives: 2, score: 77.8, indicators: ['R2.1', 'R4.1', 'R4.2'] },
+    '2515270150': { objectives: 3, score: 80.7, indicators: ['R1.4', 'R3.1', 'R3.2', 'R4.3'] },
+  }
+
+  const ATTAINMENT_VERSIONS = [
+    { id: '2025', label: '2025版培养方案', delta: 0 },
+    { id: '2024', label: '2024版培养方案', delta: -1.85 },
+  ]
+
   function readSavedStore() {
     try {
       const raw = root.localStorage?.getItem(STORAGE_KEY)
-      if (!raw) return { runtime: [], learning: [] }
+      if (!raw) return { runtime: [], learning: [], attainmentThreshold: 70 }
       const parsed = JSON.parse(raw)
+      const threshold = Number(parsed?.attainmentThreshold)
       return {
         runtime: Array.isArray(parsed?.runtime) ? parsed.runtime : [],
         learning: Array.isArray(parsed?.learning) ? parsed.learning : [],
+        attainmentThreshold: Number.isFinite(threshold) && threshold >= 40 && threshold <= 98 ? threshold : 70,
       }
     } catch {
-      return { runtime: [], learning: [] }
+      return { runtime: [], learning: [], attainmentThreshold: 70 }
     }
   }
 
@@ -420,11 +450,232 @@
     })
   }
 
+  function deriveBaselineAttainment(data = {}, options = {}) {
+    const expected = Number.isFinite(Number(options.threshold)) ? Number(options.threshold) : 70
+    const versionDef = ATTAINMENT_VERSIONS.find(v => v.id === options.versionId) || ATTAINMENT_VERSIONS[0]
+    const delta = versionDef.delta || 0
+    const rawCourses = data.courses || []
+    const rawReqs = data.graduationRequirements || []
+
+    const courses = rawCourses.map((course, idx) => {
+      const profile = ATTAINMENT_COURSE_MATRIX[course.code] || {
+        objectives: 3,
+        score: Math.round((80 + ((idx * 1.3) % 5)) * 10) / 10,
+        indicators: [`R${(idx % Math.max(1, rawReqs.length)) + 1}.1`],
+      }
+      const adjustedScore = Math.max(55, Math.min(98, Math.round((profile.score + delta) * 10) / 10))
+      return {
+        code: course.code,
+        name: course.name,
+        teacher: course.teacher || '课程教学团队',
+        semester: course.semester || '第 3 学年',
+        category: course.category || '专业课程',
+        direction: course.direction || 'core',
+        objectives: profile.objectives,
+        hasMethod: true,
+        gradeStatus: 'complete',
+        score: adjustedScore,
+        indicators: [...profile.indicators],
+      }
+    })
+
+    const byIndicator = new Map()
+    for (const c of courses) {
+      for (const indCode of c.indicators) {
+        if (!byIndicator.has(indCode)) byIndicator.set(indCode, [])
+        byIndicator.get(indCode).push(c)
+      }
+    }
+
+    const requirements = rawReqs.map((req, rIdx) => {
+      const rCode = `R${rIdx + 1}`
+      const indicators = (req.indicators || []).map((ind, iIdx) => {
+        const indCode = `R${ind.code || `${rIdx + 1}.${iIdx + 1}`}`
+        const linked = byIndicator.get(indCode) || []
+        const completeCourses = linked.filter(c => c.gradeStatus === 'complete')
+        const rawAvg = linked.length
+          ? linked.reduce((s, c) => s + c.score, 0) / linked.length
+          : (80.5 + delta - rIdx * 0.4 + iIdx * 0.35)
+        const offset = ((rIdx * 3 + iIdx * 5) % 7 - 3) * 0.24
+        const actual = Math.round((rawAvg + offset) * 100) / 100
+        return {
+          code: indCode,
+          shortCode: ind.code || `${rIdx + 1}.${iIdx + 1}`,
+          name: ind.name || '',
+          desc: ind.desc || '',
+          expected,
+          actual,
+          achieved: actual >= expected,
+          completeCount: completeCourses.length,
+          totalCount: linked.length,
+          courses: linked,
+        }
+      })
+
+      const actual = indicators.length
+        ? Math.round((indicators.reduce((s, item) => s + item.actual, 0) / indicators.length) * 100) / 100
+        : Math.round((80 + delta) * 100) / 100
+
+      return {
+        id: req.id || `req:${rIdx + 1}`,
+        code: rCode,
+        badgeLabel: `毕业要求${rCode}`,
+        name: req.name || '',
+        summary: req.summary || '',
+        expected,
+        actual,
+        achieved: actual >= expected,
+        indicators,
+      }
+    })
+
+    const overallScore = requirements.length
+      ? Math.round((requirements.reduce((s, r) => s + r.actual, 0) / requirements.length) * 100) / 100
+      : 0
+    const achievedCount = requirements.filter(r => r.achieved).length
+    const completeCoursesCount = courses.filter(c => c.gradeStatus === 'complete').length
+
+    return {
+      versionId: versionDef.id,
+      versionLabel: versionDef.label,
+      expected,
+      overallScore,
+      overallAchieved: overallScore >= expected,
+      achievedCount,
+      totalRequirements: requirements.length,
+      completeCoursesCount,
+      totalCoursesCount: courses.length,
+      requirements,
+      courses,
+    }
+  }
+
   function buildDataset(data = {}) {
     const overview = countOverviewResources(data)
     const baselineRuntime = deriveBaselineRuntime(data)
     const baselineLearning = deriveBaselineLearning()
-    return { overview, baselineRuntime, baselineLearning }
+    const baselineAttainment = deriveBaselineAttainment(data, { threshold: 70, versionId: '2025' })
+    return { overview, baselineRuntime, baselineLearning, baselineAttainment }
+  }
+
+  function renderAttainmentRadarSvg(requirements) {
+    if (!requirements.length) return '<p>暂无毕业要求</p>'
+    const point = (index, radius) => {
+      const angle = index * Math.PI * 2 / requirements.length
+      return [260 - Math.sin(angle) * radius, 214 - Math.cos(angle) * radius].map(v => +v.toFixed(2))
+    }
+    const polygon = key => requirements.map((req, i) => point(i, req[key] * 1.4).join(',')).join(' ')
+    return `
+      <div class="flc-att-radar-wrap" role="group" aria-label="毕业要求达成度对比">
+        <svg viewBox="0 0 520 464" class="flc-att-radar-svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="flc-att-actual" x1=".31" y1="1" x2=".69" y2="0">
+              <stop stop-color="#446cff" stop-opacity="0"/><stop offset="1" stop-color="#446cff" stop-opacity=".5"/>
+            </linearGradient>
+            <linearGradient id="flc-att-expected" x2="0" y2="1">
+              <stop stop-color="#c362ff" stop-opacity="0"/><stop offset="1" stop-color="#c15eff" stop-opacity=".4"/>
+            </linearGradient>
+          </defs>
+          ${[35, 70, 105, 140].map(r => `<circle cx="260" cy="214" r="${r}" fill="none" stroke="var(--att-radar-ring)"/>`).join('')}
+          ${requirements.map((_, i) => `<path d="M260 214 L${point(i, 140)}" stroke="var(--att-radar-ring)" opacity=".75"/>`).join('')}
+          <polygon points="${polygon('expected')}" fill="url(#flc-att-expected)" stroke="#9244ff" stroke-width="2"/>
+          <polygon points="${polygon('actual')}" fill="url(#flc-att-actual)" stroke="#365fff" stroke-width="2"/>
+        </svg>
+        ${requirements.map((req, i) => {
+          const [x, y] = point(i, 179)
+          const [px, py] = point(i, req.actual * 1.4)
+          const [ex, ey] = point(i, req.expected * 1.4)
+          const label = `毕业要求${i + 1}`
+          return `<div class="flc-att-spoke"><button type="button" class="flc-att-axis" data-dc-act="att-focus-req" data-dc-req="${esc(req.id)}"
+            aria-label="${label} ${esc(req.name)}，实际达成度 ${req.actual}%，期望达成度 ${req.expected}%"
+            style="left:${x / 5.2}%;top:${y / 4.64}%;--align:${x < 250 ? '-100%' : x > 270 ? '0%' : '-50%'}">
+            ${label}
+            <span class="flc-att-tooltip" style="--tip-x:${x < 180 ? '0%' : x > 340 ? '-100%' : '-50%'}">
+              <strong>${esc(req.name)}</strong>
+              <span>实际达成度 <b>${fmtDec(req.actual, 2)}%</b></span>
+              <span>期望达成度 <b>${fmtDec(req.expected, 2)}%</b></span>
+            </span>
+          </button>
+          ${[[px, py], [ex, ey]].map(([u, v]) => `<button type="button" class="flc-att-point" tabindex="-1"
+            aria-label="查看${label}" data-dc-act="att-focus-req" data-dc-req="${esc(req.id)}"
+            style="left:${u / 5.2}%;top:${v / 4.64}%"></button>`).join('')}</div>`
+        }).join('')}
+      </div>
+      <div class="flc-att-legend"><span>实际达成度</span><span>期望达成度</span></div>`
+  }
+
+  function renderAttainmentDistribution(att) {
+    const scores = att.courses.filter(c => c.gradeStatus === 'complete').map(c => c.score)
+    if (!scores.length) return '<p>暂无课程达成度记录</p>'
+    const target = att.expected
+    const high = Math.max(80, target)
+    const bands = [
+      [`未达成（低于${target}%）`, scores.filter(n => n < target).length],
+      [`达成(${target / 100}-0.8)`, scores.filter(n => n >= target && n < high).length],
+      [`高达成（≥${high}%）`, scores.filter(n => n >= high).length],
+    ].filter(([, count]) => count)
+    let start = 222 * Math.PI / 180
+    const slices = bands.map(([label, count], i) => {
+      const portion = count / scores.length
+      const end = start + 2 * Math.PI * portion
+      const middle = (start + end) / 2
+      const offset = portion === 1 ? 0 : 5
+      const x = 140 + Math.cos(middle) * offset
+      const y = 129 + Math.sin(middle) * offset
+      const r = portion > .5 ? 109 : 101
+      const gap = .65 * Math.PI / 180
+      const rim = angle => `${x + r * Math.cos(angle)} ${y + r * Math.sin(angle)}`
+      const shape = portion === 1 ? `<circle cx="${x}" cy="${y}" r="${r}"/>` :
+        `<path d="M${x} ${y} L${rim(start + gap)} A${r} ${r} 0 ${portion > .5 ? 1 : 0} 1 ${rim(end - gap)} Z"/>`
+      start = end
+      const distance = portion < .25 ? 13 : 10
+      const dx = x + Math.cos(middle) * offset * distance
+      const dy = y + Math.sin(middle) * offset * distance
+      const percent = Math.round(portion * 100)
+      return `<radialGradient id="flc-att-pie-${i}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r}">
+          <stop stop-color="#0c0f1d" stop-opacity="0"/><stop offset=".92" stop-color="#4f4cff" stop-opacity=".5"/>
+          <stop offset="1" stop-color="#7d7dde" stop-opacity=".9"/>
+        </radialGradient>
+        <g class="flc-att-slice ${i === 0 ? 'is-current' : ''}" style="--slice:url(#flc-att-pie-${i})"
+          data-att-slice="${i}" role="button" tabindex="0" aria-pressed="${i === 0}" aria-label="${label}，${count} 门课，${percent}%">
+          ${shape}
+          ${portion >= 1 / 6 ? `<g transform="translate(${dx} ${dy})" text-anchor="middle" pointer-events="none">
+            <circle r="18" fill="#ffffff09" stroke="#ffffff30" stroke-width=".5"/>
+            <text y="4" fill="var(--att-bright)" font-size="12" font-weight="500">${percent}%</text>
+            <text y="35" fill="var(--att-copy)" font-size="12">${count}门</text></g>` : ''}
+        </g>`
+    })
+    return `<svg viewBox="0 0 280 280" class="flc-att-pie" aria-label="课程达成度分布">${slices.join('')}</svg>
+      ${bands.map(([label, count], i) => `<div class="flc-att-band" data-att-band="${i}" ${i ? 'hidden' : ''}>
+        <span>${label}</span><span><b>${count}</b> 门课</span></div>`).join('')}`
+  }
+
+  function renderAttainmentSummary(att, learners) {
+    const groups = new Map()
+    for (const course of att.courses) {
+      const group = groups.get(course.category) || { name: course.category, count: 0, total: 0 }
+      group.count++
+      group.total += course.score
+      groups.set(group.name, group)
+    }
+    const types = [...groups.values()]
+    const largest = types.sort((a, b) => b.count - a.count)[0]
+    const best = types.sort((a, b) => b.total / b.count - a.total / a.count)[0]
+    const metrics = [
+      ['score', '总体达成度', att.totalRequirements ? `${fmtDec(att.overallScore, 2)}%` : '—'],
+      ['requirement', '毕业要求指标点', att.totalRequirements],
+      ['course', '支撑课程数', att.totalCoursesCount],
+      ['student', '学生人数', learners || '—'],
+    ]
+    return `<section class="flc-att-summary" aria-label="专业达成度概述" title="根据课程评价档案测算，待教务成绩系统核验。学生人数按学习记录去重统计。">
+      <h2><span>课程达成度分析</span></h2>
+      <div class="flc-att-summary-text">
+        <p>${largest ? `支撑课程共 <b>${types.length}</b> 类，<b>${esc(largest.name)}</b> 课程最多，共 <b>${largest.count}</b> 门。<b>${esc(best.name)}</b> 课程平均达成度最高，为 <b>${fmtDec(best.total / best.count, 2)}%</b>。` : '暂无支撑课程'}</p>
+      </div>
+      <div class="flc-att-metrics">${metrics.map(([icon, name, value]) => `
+        <div class="flc-att-metric is-${icon}"><i aria-hidden="true"></i><span>${name}</span><b>${value}</b></div>`).join('')}
+      </div>
+    </section>`
   }
 
   function renderTrendSvg(dailyRows, field, unitLabel, variant = 'bar') {
@@ -494,8 +745,9 @@
         return `
           <g class="flc-dc-svg-point ${isPeak ? 'is-peak' : ''}" tabindex="0" role="listitem" aria-label="${esc(row.day)}：${displayVal} ${esc(unitLabel)}">
             <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="transparent" />
-            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? '5' : '3.8'}" class="flc-dc-svg-dot" />
-            <text x="${x.toFixed(1)}" y="${Math.max(14, y - 8).toFixed(1)}" text-anchor="middle" class="flc-dc-svg-val">${displayVal}</text>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.5" class="flc-dc-svg-halo" />
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? '4.8' : '3.8'}" class="flc-dc-svg-dot" />
+            <text x="${x.toFixed(1)}" y="${Math.max(14, y - 9).toFixed(1)}" text-anchor="middle" class="flc-dc-svg-val">${displayVal}</text>
           </g>`
       }).join('')
       seriesHtml = `
@@ -562,20 +814,44 @@
         courseCode: '',
         topic: '',
         series: 'hours',
-        sort: 'hours',
-        search: '',
         from: '',
         to: '',
         quickRange: 'all',
-        page: 1,
       }
 
+      const initialReqs = (this.dataset.baselineAttainment?.requirements || []).map(r => r.id)
+      this.attainmentState = {
+        versionId: '2025',
+        threshold: this.saved.attainmentThreshold || 70,
+        editingThreshold: false,
+        displayMode: 'all',
+        expandedReqs: new Set(initialReqs),
+        highlightReqId: '',
+      }
+
+      this._onSlice = event => {
+        const slice = event.target.closest?.('[data-att-slice]')
+        if (!slice) return
+        if (event.type === 'keydown') {
+          if (!['Enter', ' '].includes(event.key)) return
+          event.preventDefault()
+        }
+        const panel = slice.closest('.flc-att-distribution')
+        panel.querySelectorAll('[data-att-slice]').forEach(item => {
+          item.classList.toggle('is-current', item === slice)
+          item.setAttribute('aria-pressed', String(item === slice))
+        })
+        panel.querySelectorAll('[data-att-band]').forEach(item => {
+          item.hidden = item.dataset.attBand !== slice.dataset.attSlice
+        })
+      }
       this._onClick = this.handleClick.bind(this)
       this._onChange = this.handleChange.bind(this)
       this._onInput = this.handleInput.bind(this)
       this._onSubmit = this.handleSubmit.bind(this)
 
       this.container.addEventListener('click', this._onClick)
+      for (const type of ['pointerover', 'focusin', 'keydown', 'click']) this.container.addEventListener(type, this._onSlice)
       this.container.addEventListener('change', this._onChange)
       this.container.addEventListener('input', this._onInput)
       this.container.addEventListener('submit', this._onSubmit)
@@ -584,6 +860,7 @@
 
     destroy() {
       this.container.removeEventListener('click', this._onClick)
+      for (const type of ['pointerover', 'focusin', 'keydown', 'click']) this.container.removeEventListener(type, this._onSlice)
       this.container.removeEventListener('change', this._onChange)
       this.container.removeEventListener('input', this._onInput)
       this.container.removeEventListener('submit', this._onSubmit)
@@ -603,6 +880,13 @@
 
     get isLearningImported() {
       return this.saved.learning.length > 0
+    }
+
+    get attainmentModel() {
+      return deriveBaselineAttainment(this.data, {
+        threshold: this.attainmentState.threshold,
+        versionId: this.attainmentState.versionId,
+      })
     }
 
     setSubTab(subTabId, preserveScroll = false) {
@@ -639,14 +923,19 @@
       const uniquePlans = new Set(lrRows.map(r => r.plan).filter(Boolean)).size
       const uniqueLearners = new Set(lrRows.map(r => r.studentId || r.student).filter(Boolean)).size
 
+      const att = this.attainmentModel
+
       const moduleBadges = {
         'decision-overview': `${overview.goals.length}目标 · ${overview.indicatorCount}指标 · ${overview.totalPlanCourses}门课`,
+        'decision-attainment': `整体达成 ${fmtDec(att.overallScore, 2)} · ${att.achievedCount}/${att.totalRequirements}项达成`,
         'decision-ai-course': `${overview.aiCourses.length}门AI课 · ${fmtInt(totalUses)}次调用`,
         'decision-learning-path': `${uniquePlans}套方案 · ${uniqueLearners}名学生`,
       }
 
       let statusText = '培养方案已核验 · 教学资源由本专业档案实时汇聚'
-      if (this.activeSubTab === 'decision-ai-course') {
+      if (this.activeSubTab === 'decision-attainment') {
+        statusText = `基于${att.versionLabel}毕业要求与 ${att.totalCoursesCount} 门主干课程评价档案测算 · 待教务成绩系统核验`
+      } else if (this.activeSubTab === 'decision-ai-course') {
         statusText = this.isRuntimeImported
           ? '已接入导入的课程运行正式记录'
           : '基于专业课程与智能体档案测算基线 · 待教务运行流核验'
@@ -661,20 +950,21 @@
         toolbarActions = `
           <button type="button" class="flc-dc-btn is-ghost" data-dc-act="open-caliber">数据口径说明</button>
           <button type="button" class="flc-dc-btn" data-flc-jump="talent">查阅培养方案全文 ↗</button>`
+      } else if (this.activeSubTab === 'decision-attainment') {
+        toolbarActions = ''
       } else if (this.activeSubTab === 'decision-ai-course') {
-        toolbarActions = `
-          ${this.isRuntimeImported ? '<button type="button" class="flc-dc-btn is-ghost" data-dc-act="reset-import" data-dc-type="runtime">恢复测算基线</button>' : ''}
-          <button type="button" class="flc-dc-btn is-ghost" data-dc-act="download-tpl" data-dc-type="runtime">下载模板</button>
-          <button type="button" class="flc-dc-btn is-primary" data-dc-act="open-import" data-dc-type="runtime">导入运行记录</button>`
+        toolbarActions = this.isRuntimeImported
+          ? '<button type="button" class="flc-dc-btn is-ghost" data-dc-act="reset-import" data-dc-type="runtime">恢复测算基线</button>'
+          : ''
       } else if (this.activeSubTab === 'decision-learning-path') {
-        toolbarActions = `
-          ${this.isLearningImported ? '<button type="button" class="flc-dc-btn is-ghost" data-dc-act="reset-import" data-dc-type="learning">恢复测算基线</button>' : ''}
-          <button type="button" class="flc-dc-btn is-ghost" data-dc-act="download-tpl" data-dc-type="learning">下载模板</button>
-          <button type="button" class="flc-dc-btn is-primary" data-dc-act="open-import" data-dc-type="learning">导入学习记录</button>`
+        toolbarActions = this.isLearningImported
+          ? '<button type="button" class="flc-dc-btn is-ghost" data-dc-act="reset-import" data-dc-type="learning">恢复测算基线</button>'
+          : ''
       }
 
       let stageHtml = ''
       if (this.activeSubTab === 'decision-overview') stageHtml = this.renderOverviewModule()
+      else if (this.activeSubTab === 'decision-attainment') stageHtml = this.renderAttainmentModule(att, uniqueLearners, statusText)
       else if (this.activeSubTab === 'decision-ai-course') stageHtml = this.renderRuntimeModule()
       else stageHtml = this.renderLearningModule()
 
@@ -685,7 +975,6 @@
               <div class="flc-dc-title-row">
                 <span class="flc-dc-kicker">DATA DECISION CENTER</span>
                 <h1>数据决策中心</h1>
-                <span class="flc-dc-version-chip" title="${esc(overview.version)}">${esc(overview.versionShort)}</span>
               </div>
               <p class="flc-dc-status-note">
                 <i class="flc-dc-status-dot ${(this.activeSubTab === 'decision-overview' || (this.activeSubTab === 'decision-ai-course' && this.isRuntimeImported) || (this.activeSubTab === 'decision-learning-path' && this.isLearningImported)) ? 'is-verified' : 'is-baseline'}" aria-hidden="true"></i>
@@ -708,9 +997,7 @@
               }).join('')}
             </nav>
 
-            <div class="flc-dc-actions">
-              ${toolbarActions}
-            </div>
+            ${toolbarActions.trim() ? `<div class="flc-dc-actions">${toolbarActions}</div>` : ''}
           </header>
 
           ${this.notice ? `<div class="flc-dc-notice" role="status"><span>${esc(this.notice)}</span><button type="button" data-dc-act="dismiss-notice" aria-label="关闭提示">×</button></div>` : ''}
@@ -894,9 +1181,18 @@
                 <span>模块联动</span>
               </header>
               <div class="flc-dc-bridge-list">
+                <button type="button" class="flc-dc-bridge-btn" data-dc-mod="decision-attainment">
+                  <div class="flc-dc-bridge-top">
+                    <span class="flc-dc-bridge-step">02 · 专业达成度分析</span>
+                    <span aria-hidden="true">→</span>
+                  </div>
+                  <strong>整体达成度 ${fmtDec(this.attainmentModel.overallScore, 2)} · ${this.attainmentModel.achievedCount}/${this.attainmentModel.totalRequirements} 项毕业要求达成</strong>
+                  <p>查看毕业要求雷达对比、分解指标点达成明细与课程支撑核验详情。</p>
+                </button>
+
                 <button type="button" class="flc-dc-bridge-btn" data-dc-mod="decision-ai-course">
                   <div class="flc-dc-bridge-top">
-                    <span class="flc-dc-bridge-step">02 · AI课程运行</span>
+                    <span class="flc-dc-bridge-step">03 · AI课程运行</span>
                     <span aria-hidden="true">→</span>
                   </div>
                   <strong>累计调用 ${fmtInt(totalUses)} 次 · 覆盖 ${overview.aiCourses.length} 门 AI 课</strong>
@@ -905,15 +1201,148 @@
 
                 <button type="button" class="flc-dc-bridge-btn" data-dc-mod="decision-learning-path">
                   <div class="flc-dc-bridge-top">
-                    <span class="flc-dc-bridge-step">03 · 个性化学习路径</span>
+                    <span class="flc-dc-bridge-step">04 · 个性化学习路径</span>
                     <span aria-hidden="true">→</span>
                   </div>
                   <strong>${totalPlans} 套进阶方案 · ${uniqueLearners} 名学生修读 ${fmtDec(totalHours, 1)} 小时</strong>
-                  <p>追踪上中下游个性化学习方案完成度、高频知识点掌握率与个体成长画像。</p>
+                  <p>追踪上中下游个性化学习方案完成度、学习投入趋势与高频知识点掌握率。</p>
                 </button>
               </div>
             </section>
           </aside>
+        </div>`
+    }
+
+    renderAttainmentModule(att, uniqueLearners, statusText) {
+      const st = this.attainmentState
+      const isAllIndicators = st.displayMode === 'all'
+      const checkSvg = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="currentColor" fill-opacity="0.18" stroke="none"/><path d="M5 8.2l2 2 4-4.4"/></svg>'
+      const warnSvg = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v3.5M8 11.2h.01"/></svg>'
+
+      return `
+        <div class="flc-dc-stage flc-att-stage">
+          <section class="flc-att-intro" aria-label="专业达成度分析">
+            <div class="flc-att-title">
+              <span lang="en">Analysis of Professional Achievement Degree</span>
+              <h1>专业达成度分析</h1>
+            </div>
+            <div class="flc-att-overview-grid">
+              <label class="flc-att-version-select">
+                <select aria-label="培养方案版本" data-dc-input="att-version">
+                  ${ATTAINMENT_VERSIONS.map(v => `<option value="${esc(v.id)}" ${v.id === st.versionId ? 'selected' : ''}>${esc(v.id)}版本</option>`).join('')}
+                </select>
+              </label>
+              ${renderAttainmentSummary(att, uniqueLearners)}
+              <section class="flc-att-comparison" aria-label="毕业要求达成度对比">
+                ${renderAttainmentRadarSvg(att.requirements)}
+              </section>
+              <section class="flc-att-distribution">
+                <h2>课程达成度分布</h2>
+                ${renderAttainmentDistribution(att)}
+              </section>
+            </div>
+          </section>
+          <p class="flc-att-basis">${esc(statusText)}。学生人数按学习记录去重统计，毕业要求指标点按一级毕业要求统计。</p>
+          <header class="flc-att-header">
+            <div class="flc-att-header-left">
+              <div class="flc-att-threshold-bar">
+                ${st.editingThreshold
+                  ? `<form class="flc-att-threshold-form" data-dc-att-threshold-form>
+                      <label>
+                        <span>期望达成值</span>
+                        <input type="number" name="threshold" min="40" max="98" step="0.5" value="${esc(fmtDec(att.expected, 2))}" required />
+                      </label>
+                      <button type="submit" class="flc-att-mini-btn is-primary">应用</button>
+                      <button type="button" class="flc-att-mini-btn" data-dc-act="att-cancel-threshold">取消</button>
+                    </form>`
+                  : `<button type="button" class="flc-att-threshold-pill" data-dc-act="att-edit-threshold" title="点击调整专业达成度评价期望阈值">
+                      <span>期望达成值</span>
+                      <strong>${fmtDec(att.expected, 2)}</strong>
+                      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11"/><circle cx="6" cy="5" r="1.6" fill="currentColor"/><circle cx="10.5" cy="11" r="1.6" fill="currentColor"/></svg>
+                    </button>`}
+              </div>
+
+              <button type="button" class="flc-att-export-btn" data-dc-act="att-export-report">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5M5 7.5L8 10.5l3-3M3 13h10"/></svg>
+                <span>导出报告</span>
+              </button>
+            </div>
+            <div class="flc-att-header-right">
+              <div class="flc-att-course-stat">
+                <strong><em>${att.completeCoursesCount}</em>门课程</strong>
+                <span>录入完整</span>
+              </div>
+              <button type="button" class="flc-att-detail-btn" data-dc-act="att-open-courses" data-dc-ind="">查看详情</button>
+            </div>
+          </header>
+
+          <!-- 3. Graduation Requirements & Indicator Breakdown Table -->
+          <section class="flc-att-req-panel" aria-label="毕业要求及分解指标点达成明细">
+            <div class="flc-att-req-head">
+              <div class="flc-att-req-head-main">
+                <span>毕业要求</span>
+                <div class="flc-att-mode-switch" role="tablist" aria-label="指标展开模式">
+                  <button type="button" class="${!isAllIndicators ? 'is-active' : ''}" data-dc-act="att-toggle-mode" data-dc-mode="only-req" aria-selected="${!isAllIndicators}">只看指标 (${att.totalRequirements})</button>
+                  <button type="button" class="${isAllIndicators ? 'is-active' : ''}" data-dc-act="att-toggle-mode" data-dc-mode="all" aria-selected="${isAllIndicators}">展开全部分解指标</button>
+                </div>
+              </div>
+              <span class="is-center">期望值</span>
+              <span class="is-center">实际值</span>
+              <span class="is-center">达成情况</span>
+              <span class="is-center">成绩录入完整的课程</span>
+            </div>
+
+            <div class="flc-att-req-list">
+              ${att.requirements.map(req => {
+                const expanded = isAllIndicators && st.expandedReqs.has(req.id)
+                const highlighted = st.highlightReqId === req.id
+                return `
+                  <article class="flc-att-req-block ${expanded ? 'is-expanded' : ''} ${highlighted ? 'is-highlighted' : ''}" data-att-req-block="${esc(req.id)}">
+                    <div class="flc-att-req-row">
+                      <div class="flc-att-req-title-col">
+                        <button type="button" class="flc-att-req-pill" data-dc-act="att-toggle-req" data-dc-req="${esc(req.id)}" aria-expanded="${expanded}">
+                          <span>${esc(req.badgeLabel)}</span>
+                          <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${expanded ? 'M2.5 7.5L6 4l3.5 3.5' : 'M2.5 4.5L6 8l3.5-3.5'}"/></svg>
+                        </button>
+                        <p class="flc-att-req-desc"><strong>${esc(req.name)}：</strong>${esc(req.summary)}</p>
+                      </div>
+                      <div class="flc-att-num-cell is-bold">${fmtDec(req.expected, 2)}</div>
+                      <div class="flc-att-num-cell is-bold">${fmtDec(req.actual, 2)}</div>
+                      <div class="flc-att-status-cell">
+                        <span class="flc-att-status-solid ${req.achieved ? 'is-ok' : 'is-warn'}">
+                          ${req.achieved ? checkSvg : warnSvg}
+                          <span>${req.achieved ? '已达成' : '未达成'}</span>
+                        </span>
+                      </div>
+                      <div class="flc-att-course-cell"></div>
+                    </div>
+
+                    ${expanded ? `
+                      <div class="flc-att-ind-list">
+                        ${req.indicators.map(ind => `
+                          <div class="flc-att-ind-row">
+                            <div class="flc-att-ind-main">
+                              <span class="flc-att-branch" aria-hidden="true"></span>
+                              <span class="flc-att-ind-code">${esc(ind.code)}</span>
+                              <p class="flc-att-ind-desc"><strong>${esc(ind.name)}：</strong>${esc(ind.desc)}</p>
+                            </div>
+                            <div class="flc-att-num-cell">${fmtDec(ind.expected, 2)}</div>
+                            <div class="flc-att-num-cell">${fmtDec(ind.actual, 2)}</div>
+                            <div class="flc-att-status-cell">
+                              <span class="flc-att-status-soft ${ind.achieved ? 'is-ok' : 'is-warn'}">${ind.achieved ? '已达成' : '未达成'}</span>
+                            </div>
+                            <div class="flc-att-course-cell">
+                              <button type="button" class="flc-att-course-link" data-dc-act="att-open-courses" data-dc-ind="${esc(ind.code)}" title="查看支撑 ${esc(ind.code)} 的课程达成详情">
+                                <span>${ind.completeCount}/${ind.totalCount}门</span>
+                                <span aria-hidden="true">›</span>
+                              </button>
+                            </div>
+                          </div>`).join('')}
+                      </div>` : ''}
+                  </article>`
+              }).join('')}
+            </div>
+          </section>
         </div>`
     }
 
@@ -1192,31 +1621,7 @@
       })
 
       const planCount = new Set(filtered.map(r => r.plan).filter(Boolean)).size
-      const studentMap = new Map()
-      for (const row of filtered) {
-        const key = row.studentId || row.student
-        const cur = studentMap.get(key) || {
-          id: key,
-          name: row.student,
-          className: row.className || '生物制造本科班',
-          direction: row.direction || 'core',
-          plans: new Set(),
-          topics: new Set(),
-          hours: 0,
-          chat: 0,
-          answered: 0,
-          correct: 0,
-          points: 0,
-        }
-        if (row.plan) cur.plans.add(row.plan)
-        if (row.topic) cur.topics.add(row.topic)
-        cur.hours = Math.round((cur.hours + (row.hours || 0)) * 10) / 10
-        cur.chat += row.chat || 0
-        cur.answered += row.answered || 0
-        cur.correct += row.correct || 0
-        cur.points += row.points || 0
-        studentMap.set(key, cur)
-      }
+      const studentCount = new Set(filtered.map(r => r.studentId || r.student).filter(Boolean)).size
 
       const totalHours = filtered.reduce((s, r) => s + (r.hours || 0), 0)
       const totalChat = filtered.reduce((s, r) => s + (r.chat || 0), 0)
@@ -1255,29 +1660,6 @@
       const topTopics = [...topicAgg.values()].sort((a, b) => b.points - a.points).slice(0, 10)
       const maxTopicPts = topTopics[0]?.points || 1
 
-      // Student list filter & pagination
-      const students = [...studentMap.values()]
-        .filter(s => {
-          if (!st.search) return true
-          const kw = st.search.toLowerCase()
-          return `${s.id} ${s.name} ${s.className} ${[...s.plans].join(' ')}`.toLowerCase().includes(kw)
-        })
-        .sort((a, b) => {
-          if (st.sort === 'points') return b.points - a.points || b.hours - a.hours
-          if (st.sort === 'accuracy') {
-            const accA = a.answered ? a.correct / a.answered : 0
-            const accB = b.answered ? b.correct / b.answered : 0
-            return accB - accA || b.hours - a.hours
-          }
-          return b.hours - a.hours || b.points - a.points
-        })
-
-      const pageSize = 8
-      const totalPages = Math.max(1, Math.ceil(students.length / pageSize))
-      const curPage = Math.min(totalPages, Math.max(1, st.page))
-      const offset = (curPage - 1) * pageSize
-      const pageRows = students.slice(offset, offset + pageSize)
-
       const focusedCourse = st.courseCode ? overview.aiCourses.find(c => c.code === st.courseCode) : null
       const trendUnit = st.series === 'hours' ? '学习时长（小时）' : '完成知识点（个）'
 
@@ -1307,13 +1689,13 @@
             </article>
             <article class="flc-dc-hero-kpi is-indigo">
               <span class="flc-dc-kpi-tag">使用学生数</span>
-              <strong>${fmtInt(studentMap.size)}<small>人</small></strong>
+              <strong>${fmtInt(studentCount)}<small>人</small></strong>
               <em>覆盖本科教学班与拔尖培养计划</em>
             </article>
             <article class="flc-dc-hero-kpi is-violet">
               <span class="flc-dc-kpi-tag">总学习时长</span>
               <strong>${fmtDec(totalHours, 1)}<small>小时</small></strong>
-              <em>人均修读 ${studentMap.size ? fmtDec(totalHours / studentMap.size, 1) : '0.0'} 小时</em>
+              <em>人均修读 ${studentCount ? fmtDec(totalHours / studentCount, 1) : '0.0'} 小时</em>
             </article>
             <div class="flc-dc-app-metrics" aria-label="应用交互效能概况">
               <div><dt>AI 导学对话</dt><dd><strong>${fmtInt(totalChat)}</strong><small>次</small></dd></div>
@@ -1352,7 +1734,7 @@
               <header class="flc-dc-panel-head">
                 <div>
                   <h3>高频知识点热力榜</h3>
-                  <p>点击任一知识点可联动筛选下方修读学生明细</p>
+                  <p>点击任一知识点可联动筛选上方指标与学习趋势</p>
                 </div>
                 ${st.topic ? `<button type="button" class="flc-dc-inline-link" data-dc-act="clear-learning-topic">清除筛选</button>` : ''}
               </header>
@@ -1376,82 +1758,6 @@
                 </ul>` : '<div class="flc-dc-empty-chart"><span>暂无知识点学习记录</span></div>'}
             </section>
           </div>
-
-          <!-- Bottom: Student Personalized Learning Details Table -->
-          <section class="flc-dc-panel" aria-label="学生个性化学习明细">
-            <header class="flc-dc-panel-head">
-              <div>
-                <h3>学生个性化学习路径明细</h3>
-                <p>汇总个体自适应学习方案进度、习题正确率与 AI 学伴交互频次</p>
-              </div>
-              <div class="flc-dc-toolbar">
-                <label class="flc-dc-field">
-                  <span>检索学生</span>
-                  <input type="search" placeholder="姓名 / 学号 / 班级 / 方案" data-dc-live="learning-search" value="${esc(st.search)}" />
-                </label>
-                <label class="flc-dc-field">
-                  <span>排序依据</span>
-                  <select data-dc-input="learning-sort">
-                    <option value="hours" ${st.sort === 'hours' ? 'selected' : ''}>累计学习时长</option>
-                    <option value="points" ${st.sort === 'points' ? 'selected' : ''}>完成知识点数</option>
-                    <option value="accuracy" ${st.sort === 'accuracy' ? 'selected' : ''}>习题作答正确率</option>
-                  </select>
-                </label>
-              </div>
-            </header>
-
-            <div class="flc-dc-table-wrap">
-              <table class="flc-dc-table">
-                <thead>
-                  <tr>
-                    <th>序号</th>
-                    <th>学号</th>
-                    <th>学生姓名</th>
-                    <th>所属班级</th>
-                    <th>主修路径方向</th>
-                    <th>学习方案数</th>
-                    <th>完成知识点</th>
-                    <th>习题作答</th>
-                    <th>作答正确率</th>
-                    <th>学习时长</th>
-                    <th>AI对话次数</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${pageRows.length ? pageRows.map((row, idx) => {
-                    const acc = row.answered ? row.correct / row.answered : null
-                    return `
-                      <tr>
-                        <td>${offset + idx + 1}</td>
-                        <td class="is-mono">${esc(row.id)}</td>
-                        <td><strong>${esc(row.name)}</strong></td>
-                        <td>${esc(row.className)}</td>
-                        <td><span class="flc-dc-dir-tag is-${esc(row.direction)}">${esc(DIRECTION_META[row.direction]?.label || '专业核心')}</span></td>
-                        <td>${row.plans.size} 份</td>
-                        <td>${fmtInt(row.points)} 个</td>
-                        <td>${fmtInt(row.answered)} 题</td>
-                        <td><strong class="${acc != null && acc >= 0.85 ? 'is-good' : ''}">${fmtPct(acc)}</strong></td>
-                        <td><strong class="is-accent">${fmtDec(row.hours, 1)} h</strong></td>
-                        <td>${fmtInt(row.chat)} 次</td>
-                        <td>
-                          <button type="button" class="flc-dc-link-btn" data-dc-act="student-detail" data-dc-student="${esc(row.id)}">查看画像</button>
-                        </td>
-                      </tr>`
-                  }).join('') : `<tr><td colspan="12" class="flc-dc-empty-cell">暂无符合筛选条件的学生学习记录</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-
-            ${totalPages > 1 ? `
-              <footer class="flc-dc-pagination" aria-label="学生明细分页">
-                <span>第 ${curPage} / ${totalPages} 页 · 共 ${students.length} 名学生</span>
-                <div class="flc-dc-page-btns">
-                  <button type="button" class="flc-dc-btn is-ghost" data-dc-act="learning-page" data-dc-page="${curPage - 1}" ${curPage <= 1 ? 'disabled' : ''}>上一页</button>
-                  <button type="button" class="flc-dc-btn is-ghost" data-dc-act="learning-page" data-dc-page="${curPage + 1}" ${curPage >= totalPages ? 'disabled' : ''}>下一页</button>
-                </div>
-              </footer>` : ''}
-          </section>
         </div>`
     }
 
@@ -1513,21 +1819,18 @@
         this.learningState.courseCode = code
         this.learningState.direction = 'all'
         this.learningState.topic = ''
-        this.learningState.page = 1
         this.setSubTab('decision-learning-path', false)
         return
       }
 
       if (act === 'clear-learning-course') {
         this.learningState.courseCode = ''
-        this.learningState.page = 1
         this.render(true)
         return
       }
 
       if (act === 'clear-learning-topic') {
         this.learningState.topic = ''
-        this.learningState.page = 1
         this.render(true)
         return
       }
@@ -1535,7 +1838,6 @@
       if (act === 'toggle-topic') {
         const topic = actEl.dataset.dcTopic || ''
         this.learningState.topic = this.learningState.topic === topic ? '' : topic
-        this.learningState.page = 1
         this.render(true)
         return
       }
@@ -1560,7 +1862,6 @@
 
       if (act === 'learning-dir') {
         this.learningState.direction = actEl.dataset.dcDir || 'all'
-        this.learningState.page = 1
         this.render(true)
         return
       }
@@ -1573,24 +1874,12 @@
 
       if (act === 'learning-range') {
         this.applyQuickRange(this.learningState, this.learningRecords, actEl.dataset.dcRange || 'all')
-        this.learningState.page = 1
-        this.render(true)
-        return
-      }
-
-      if (act === 'learning-page') {
-        this.learningState.page = Math.max(1, Number(actEl.dataset.dcPage) || 1)
         this.render(true)
         return
       }
 
       if (act === 'runtime-detail') {
         this.openRuntimeDetailModal(actEl.dataset.dcCourse)
-        return
-      }
-
-      if (act === 'student-detail') {
-        this.openStudentDetailModal(actEl.dataset.dcStudent)
         return
       }
 
@@ -1601,6 +1890,63 @@
 
       if (act === 'open-import') {
         this.openImportModal(actEl.dataset.dcType)
+        return
+      }
+
+      if (act === 'att-toggle-mode') {
+        const mode = actEl.dataset.dcMode === 'only-req' ? 'only-req' : 'all'
+        this.attainmentState.displayMode = mode
+        if (mode === 'all') {
+          this.attainmentModel.requirements.forEach(r => this.attainmentState.expandedReqs.add(r.id))
+        }
+        this.render(true)
+        return
+      }
+
+      if (act === 'att-toggle-req') {
+        const reqId = actEl.dataset.dcReq || ''
+        if (this.attainmentState.displayMode !== 'all') {
+          this.attainmentState.displayMode = 'all'
+          this.attainmentState.expandedReqs = new Set([reqId])
+        } else if (this.attainmentState.expandedReqs.has(reqId)) {
+          this.attainmentState.expandedReqs.delete(reqId)
+        } else {
+          this.attainmentState.expandedReqs.add(reqId)
+        }
+        this.render(true)
+        return
+      }
+
+      if (act === 'att-focus-req') {
+        const reqId = actEl.dataset.dcReq || ''
+        this.attainmentState.highlightReqId = reqId
+        this.attainmentState.displayMode = 'all'
+        this.attainmentState.expandedReqs.add(reqId)
+        this.render(true)
+        const target = this.container.querySelector(`[data-att-req-block="${reqId}"]`)
+        target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+        return
+      }
+
+      if (act === 'att-edit-threshold') {
+        this.attainmentState.editingThreshold = true
+        this.render(true)
+        return
+      }
+
+      if (act === 'att-cancel-threshold') {
+        this.attainmentState.editingThreshold = false
+        this.render(true)
+        return
+      }
+
+      if (act === 'att-open-courses') {
+        this.openAttainmentCoursesModal(actEl.dataset.dcInd || '')
+        return
+      }
+
+      if (act === 'att-export-report') {
+        this.exportAttainmentReport()
         return
       }
 
@@ -1629,17 +1975,14 @@
         this.runtimeState.direction = val
       } else if (key === 'runtime-sort') {
         this.runtimeState.sort = val
+      } else if (key === 'att-version') {
+        this.attainmentState.versionId = val
       } else if (key === 'learning-from') {
         this.learningState.from = val
         this.learningState.quickRange = 'custom'
-        this.learningState.page = 1
       } else if (key === 'learning-to') {
         this.learningState.to = val
         this.learningState.quickRange = 'custom'
-        this.learningState.page = 1
-      } else if (key === 'learning-sort') {
-        this.learningState.sort = val
-        this.learningState.page = 1
       }
       this.render(true)
     }
@@ -1650,9 +1993,6 @@
       const val = event.target.value.trim()
       if (live === 'runtime-search') {
         this.runtimeState.search = val
-      } else if (live === 'learning-search') {
-        this.learningState.search = val
-        this.learningState.page = 1
       }
       this.render(true)
       const nextInput = this.container.querySelector(`[data-dc-live="${live}"]`)
@@ -1664,6 +2004,19 @@
     }
 
     handleSubmit(event) {
+      if (event.target.matches('[data-dc-att-threshold-form]')) {
+        event.preventDefault()
+        const raw = Number(event.target.elements.threshold?.value)
+        if (Number.isFinite(raw) && raw >= 40 && raw <= 98) {
+          this.attainmentState.threshold = Math.round(raw * 100) / 100
+          this.saved.attainmentThreshold = this.attainmentState.threshold
+          writeSavedStore(this.saved)
+          this.attainmentState.editingThreshold = false
+          this.notice = `已更新期望达成值阈值为 ${fmtDec(this.attainmentState.threshold, 2)}，达成情况已实时重算。`
+          this.render(true)
+        }
+        return
+      }
       if (event.target.matches('[data-dc-import-form]')) {
         event.preventDefault()
       }
@@ -1724,6 +2077,193 @@
       this.openModal(`${req.code} · ${req.name}`, html, true)
     }
 
+    exportAttainmentReport() {
+      if (!root.Blob || !root.URL?.createObjectURL) return
+      const att = this.attainmentModel
+      const lines = [
+        ['层级', '编号', '毕业要求/分解指标点', '期望值', '实际值', '达成情况', '成绩录入完整课程'].join(','),
+      ]
+      for (const req of att.requirements) {
+        lines.push([
+          '毕业要求',
+          req.code,
+          `"${String(`${req.name}：${req.summary}`).replaceAll('"', '""')}"`,
+          fmtDec(req.expected, 2),
+          fmtDec(req.actual, 2),
+          req.achieved ? '已达成' : '未达成',
+          '',
+        ].join(','))
+        for (const ind of req.indicators) {
+          lines.push([
+            '分解指标点',
+            ind.code,
+            `"${String(`${ind.name}：${ind.desc}`).replaceAll('"', '""')}"`,
+            fmtDec(ind.expected, 2),
+            fmtDec(ind.actual, 2),
+            ind.achieved ? '已达成' : '未达成',
+            `${ind.completeCount}/${ind.totalCount}门`,
+          ].join(','))
+        }
+      }
+      const blob = new root.Blob(['\ufeff', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+      const url = root.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `生物制造专业达成度分析报告-${att.versionId}版.csv`
+      link.click()
+      setTimeout(() => root.URL.revokeObjectURL(url), 1000)
+      this.notice = `已导出《生物制造专业达成度分析报告（${att.versionLabel}）》。`
+      this.render(true)
+    }
+
+    openAttainmentCoursesModal(initialIndicator = '') {
+      if (!this.host?.openDetailModal) return
+      const att = this.attainmentModel
+      const allIndicators = att.requirements.flatMap(r => r.indicators.map(i => i.code))
+      const allSemesters = [...new Set(att.courses.map(c => c.semester).filter(Boolean))]
+      const state = {
+        status: 'all',
+        query: '',
+        indicator: initialIndicator || '',
+        semester: '',
+      }
+
+      const statusDefs = [
+        { id: 'all', label: '全部课程', count: att.courses.length, tone: 'primary' },
+        { id: 'no-obj', label: '缺少课程目标', count: att.courses.filter(c => !c.objectives).length, tone: 'warn' },
+        { id: 'no-method', label: '缺少评价方式', count: att.courses.filter(c => !c.hasMethod).length, tone: 'warn' },
+        { id: 'no-grade', label: '未录入成绩', count: att.courses.filter(c => c.gradeStatus === 'none').length, tone: 'warn' },
+        { id: 'partial', label: '成绩录入不完整', count: att.courses.filter(c => c.gradeStatus === 'partial').length, tone: 'warn' },
+        { id: 'complete', label: '成绩录入完整', count: att.completeCoursesCount, tone: 'ok' },
+      ]
+
+      const buildModalHtml = () => {
+        const q = state.query.trim().toLowerCase()
+        const filtered = att.courses.filter(c => {
+          if (state.status === 'no-obj' && c.objectives > 0) return false
+          if (state.status === 'no-method' && c.hasMethod) return false
+          if (state.status === 'no-grade' && c.gradeStatus !== 'none') return false
+          if (state.status === 'partial' && c.gradeStatus !== 'partial') return false
+          if (state.status === 'complete' && c.gradeStatus !== 'complete') return false
+          if (state.indicator && !c.indicators.includes(state.indicator)) return false
+          if (state.semester && c.semester !== state.semester) return false
+          if (q && !`${c.code} ${c.name} ${c.teacher}`.toLowerCase().includes(q)) return false
+          return true
+        })
+
+        return `
+          <div class="flc-att-course-modal" data-att-course-modal>
+            <div class="flc-att-cm-subbar">
+              <span class="flc-att-cm-pill">${att.totalRequirements}项毕业要求 · ${att.totalCoursesCount}门核心支撑课程</span>
+              ${state.indicator ? `<button type="button" class="flc-att-cm-clear" data-att-cm-clear>当前筛选：${esc(state.indicator)} ×</button>` : ''}
+            </div>
+
+            <div class="flc-att-cm-cards">
+              ${statusDefs.map(card => `
+                <button type="button" class="flc-att-cm-card ${state.status === card.id ? 'is-active' : ''}" data-att-cm-status="${card.id}">
+                  <span>${esc(card.label)}</span>
+                  <strong class="is-${card.tone}">${card.count}<small>门</small></strong>
+                </button>`).join('')}
+            </div>
+
+            <div class="flc-att-cm-filters">
+              <input type="search" class="flc-dc-input" data-att-cm-query value="${esc(state.query)}" placeholder="搜索课程名称 / 代码 / 主讲团队" />
+              <select class="flc-dc-select" data-att-cm-ind aria-label="受影响的毕业要求">
+                <option value="">受影响的毕业要求：全部</option>
+                ${allIndicators.map(code => `<option value="${esc(code)}" ${state.indicator === code ? 'selected' : ''}>${esc(code)}</option>`).join('')}
+              </select>
+              <select class="flc-dc-select" data-att-cm-sem aria-label="开课学期">
+                <option value="">开课学期：全部</option>
+                ${allSemesters.map(sem => `<option value="${esc(sem)}" ${state.semester === sem ? 'selected' : ''}>${esc(sem)}</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="flc-dc-modal-table-wrap flc-att-cm-table-wrap">
+              <table class="flc-dc-table">
+                <thead>
+                  <tr>
+                    <th>课程代码</th>
+                    <th>课程名称</th>
+                    <th>主讲团队</th>
+                    <th class="is-center">课程目标</th>
+                    <th class="is-center">评价方式</th>
+                    <th class="is-center">课程达成度</th>
+                    <th>受影响的毕业要求</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filtered.length
+                    ? filtered.map(c => {
+                      const ok = c.score >= att.expected
+                      return `
+                        <tr>
+                          <td class="is-mono">${esc(c.code)}</td>
+                          <td><strong>${esc(c.name)}</strong></td>
+                          <td>${esc(c.teacher)}</td>
+                          <td class="is-center"><strong>${c.objectives}</strong></td>
+                          <td class="is-center"><span class="flc-att-cm-check" aria-label="已配置评价方式">✓</span></td>
+                          <td class="is-center"><span class="flc-att-score-chip ${ok ? 'is-ok' : 'is-warn'}">${fmtDec(c.score, 1)}</span></td>
+                          <td>
+                            <div class="flc-att-ind-chips">
+                              ${c.indicators.map(code => `<span class="flc-att-ind-chip ${state.indicator === code ? 'is-active' : ''}">${esc(code)}</span>`).join('')}
+                            </div>
+                          </td>
+                        </tr>`
+                    }).join('')
+                    : '<tr><td colspan="7" class="flc-dc-empty-cell">当前筛选条件下暂无支撑课程</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>`
+      }
+
+      const modalTitle = initialIndicator ? `课程详情 · 指标点 ${initialIndicator} 支撑课程` : '课程详情'
+      this.host.openDetailModal(modalTitle, buildModalHtml(), { wide: true })
+
+      const bindModal = () => {
+        const dialog = this.host?.querySelector?.('.flc-detail-overlay')
+        const body = dialog?.querySelector?.('.flc-detail-body')
+        if (!body) return
+        const rerender = focusSelector => {
+          body.innerHTML = buildModalHtml()
+          bindModal()
+          if (focusSelector) {
+            const el = body.querySelector(focusSelector)
+            if (el) {
+              el.focus()
+              if (el.setSelectionRange && el.value) {
+                try { el.setSelectionRange(el.value.length, el.value.length) } catch { /* ignore */ }
+              }
+            }
+          }
+        }
+        body.querySelectorAll('[data-att-cm-status]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.status = btn.dataset.attCmStatus || 'all'
+            rerender()
+          })
+        })
+        body.querySelector('[data-att-cm-clear]')?.addEventListener('click', () => {
+          state.indicator = ''
+          rerender()
+        })
+        body.querySelector('[data-att-cm-query]')?.addEventListener('input', ev => {
+          state.query = ev.target.value
+          rerender('[data-att-cm-query]')
+        })
+        body.querySelector('[data-att-cm-ind]')?.addEventListener('change', ev => {
+          state.indicator = ev.target.value
+          rerender()
+        })
+        body.querySelector('[data-att-cm-sem]')?.addEventListener('change', ev => {
+          state.semester = ev.target.value
+          rerender()
+        })
+      }
+
+      bindModal()
+    }
+
     openCaliberModal() {
       const { overview } = this.dataset
       const html = `
@@ -1746,7 +2286,7 @@
             <strong>三、个性化学习路径（测算基线 + 正式记录导入）</strong>
             <ul>
               <li>未导入正式学情记录时，依据上中下游 16 套自适应学习方案与专业核心知识点体系生成学习路径测算基线（待学习行为分析引擎正式记录核验）。</li>
-              <li>支持通过“导入学习记录”上传 CSV 或 XLSX 正式学情表，导入后实时更新运行概况、高频知识点热力与学生个体画像。</li>
+              <li>支持通过“导入学习记录”上传 CSV 或 XLSX 正式学情表，导入后实时更新运行概况、学习趋势与高频知识点热力。</li>
             </ul>
           </div>
         </div>`
@@ -1799,61 +2339,14 @@
       this.openModal(title, html, true)
     }
 
-    openStudentDetailModal(studentId) {
-      const rows = this.learningRecords
-        .filter(r => (r.studentId || r.student) === studentId)
-        .sort((a, b) => b.day.localeCompare(a.day))
-      if (!rows.length) return
-      const first = rows[0]
-      const totalHours = rows.reduce((s, r) => s + (r.hours || 0), 0)
-      const totalPoints = rows.reduce((s, r) => s + (r.points || 0), 0)
-      const totalAns = rows.reduce((s, r) => s + (r.answered || 0), 0)
-      const totalCor = rows.reduce((s, r) => s + (r.correct || 0), 0)
-      const plans = [...new Set(rows.map(r => r.plan).filter(Boolean))]
-
-      const html = `
-        <div class="flc-dc-modal-body">
-          <div class="flc-dc-modal-pills">
-            <span>学号：<strong>${esc(first.studentId)}</strong></span>
-            <span>班级：<strong>${esc(first.className || '生物制造本科班')}</strong></span>
-            <span>累计修读：<strong>${fmtDec(totalHours, 1)} 小时</strong></span>
-            <span>完成知识点：<strong>${fmtInt(totalPoints)} 个</strong></span>
-            <span>平均正确率：<strong>${fmtPct(totalAns ? totalCor / totalAns : null)}</strong></span>
-          </div>
-          <div class="flc-modal-block">
-            <strong>正在修读的个性化学习方案（${plans.length} 份）：</strong>
-            <ul>${plans.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
-          </div>
-          <div class="flc-dc-modal-table-wrap">
-            <table class="flc-dc-table">
-              <thead>
-                <tr><th>日期</th><th>学习方案</th><th>攻克知识点</th><th>习题正确率</th><th>学习时长</th><th>AI对话</th></tr>
-              </thead>
-              <tbody>
-                ${rows.map(r => `
-                  <tr>
-                    <td class="is-mono">${esc(r.day)}</td>
-                    <td>${esc(r.plan)}</td>
-                    <td>${esc(r.topic)}</td>
-                    <td>${r.answered ? `${r.correct}/${r.answered}（${fmtPct(r.correct / r.answered)}）` : '—'}</td>
-                    <td>${fmtDec(r.hours, 1)} h</td>
-                    <td>${fmtInt(r.chat)} 次</td>
-                  </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>`
-      this.openModal(`${first.student} · 个性化学习路径画像`, html, true)
-    }
-
     openImportModal(type) {
       if (!this.host?.openDetailModal) return
       const isRuntime = type === 'runtime'
-      const title = isRuntime ? '导入 AI 课程运行记录' : '导入学生个性化学习记录'
+      const title = isRuntime ? '导入 AI 课程运行记录' : '导入个性化学习记录'
       const headers = IMPORT_HEADERS[type] || []
       const html = `
         <form class="flc-dc-import-form" data-dc-modal-import="${esc(type)}">
-          <p class="flc-modal-block">支持上传 <strong>.csv</strong>、<strong>.xlsx</strong> 或 <strong>.xls</strong> 文件。导入后当前模块指标、趋势图与明细表将即时切换为正式记录。</p>
+          <p class="flc-modal-block">支持上传 <strong>.csv</strong>、<strong>.xlsx</strong> 或 <strong>.xls</strong> 文件。导入后当前模块指标、趋势图与${isRuntime ? '课程排行' : '知识点热力'}将即时切换为正式记录。</p>
           <div class="flc-modal-block">
             <strong>标准表头字段：</strong>
             <p class="flc-dc-header-code">${esc(headers.join(' ， '))}</p>
@@ -1916,6 +2409,7 @@
     DIRECTION_META,
     IMPORT_HEADERS,
     buildDataset,
+    deriveBaselineAttainment,
     importRuntimeRows,
     importLearningRows,
     parseCsvText,

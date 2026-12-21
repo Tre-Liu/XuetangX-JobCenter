@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#172554"/>
+      <stop offset="56%" stop-color="#4338ca"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="76%" cy="44%" r="48%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#60a5fa" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#172554" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect width="1280" height="720" fill="url(#grid)"/>
+  <rect width="1280" height="720" fill="url(#glow)"/>
+  <g transform="translate(760,150)" fill="none" stroke="#60a5fa" stroke-width="2.8" stroke-linejoin="round">
+        <polygon points="150,20 280,95 150,170 20,95" fill="#60a5fa" fill-opacity="0.26"/>
+        <polygon points="20,95 150,170 150,320 20,245" fill="#60a5fa" fill-opacity="0.14"/>
+        <polygon points="280,95 150,170 150,320 280,245" fill="#fff" fill-opacity="0.12"/>
+        <circle cx="150" cy="170" r="12" fill="#fff"/>
+      </g>
+  <g fill="#ffffff" fill-opacity="0.55">
+    <circle cx="140" cy="140" r="4"/><circle cx="210" cy="540" r="3"/><circle cx="520" cy="110" r="5"/>
+    <circle cx="1140" cy="140" r="4.5"/><circle cx="1180" cy="580" r="3.5"/><circle cx="620" cy="610" r="4"/>
+  </g>
+</svg>

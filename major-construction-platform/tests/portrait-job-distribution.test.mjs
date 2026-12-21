@@ -47,9 +47,48 @@ test('reference maps and rankings remain consistent without the removed note', (
   }
 })
 
-test('both entries end the portrait with distribution after major matching', async () => {
+test('hot regions render 5 tags and support separate region dropdown and job-name filtering', async () => {
+  await import('../src/industry-domain/model.js')
+  const domain = globalThis.IndustryDomain
+  for (const job of ['BIM建模工程师', 'AI模型部署工程师', '工业视觉检测工程师']) {
+    const regions = distribution.getHotRegions(job)
+    assert.equal(regions.length, 5)
+    const html = distribution.renderHotRegions(job)
+    assert.match(html, /<h3>热门地区<\/h3>/)
+    assert.equal((html.match(/<li>/g) || []).length, 5)
+    for (const region of regions) assert.ok(html.includes(`<li>${region}</li>`))
+  }
+  const jobs = [
+    { name: 'BIM建模工程师', chain: '智能建造', node: 'BIM设计', summary: '建模', skills: ['Revit'], abilities: { 技能: ['装配式深化'] } },
+    { name: '工业视觉检测工程师', chain: '智能制造', node: '质检', summary: '视觉检测', skills: ['OpenCV'], abilities: { 技能: ['BIM协同'] } },
+  ]
+  const regionOptions = domain.portraitRegionOptions(jobs)
+  assert.ok(regionOptions.includes('深圳'))
+  assert.ok(regionOptions.includes('苏州'))
+  assert.ok(regionOptions.includes('北京'))
+  const suzhouMatches = domain.filterJobs(jobs, { region: '苏州', groupsEnabled: false })
+  assert.deepEqual(suzhouMatches.map(j => j.name), ['工业视觉检测工程师'])
+  const jiangsuMatches = domain.filterJobs(jobs, { region: '江苏省', groupsEnabled: false })
+  assert.deepEqual(jiangsuMatches.map(j => j.name), ['工业视觉检测工程师'])
+  const beijingMatches = domain.filterJobs(jobs, { region: '北京市', groupsEnabled: false })
+  assert.deepEqual(beijingMatches.map(j => j.name), ['BIM建模工程师'])
+  const shenzhenMatches = domain.filterJobs(jobs, { region: '深圳', groupsEnabled: false })
+  assert.equal(shenzhenMatches.length, 2)
+  const combinedMatches = domain.filterJobs(jobs, { region: '深圳', name: 'BIM', groupsEnabled: false })
+  assert.deepEqual(combinedMatches.map(j => j.name), ['BIM建模工程师'])
+  const mismatchedCombined = domain.filterJobs(jobs, { region: '苏州', name: 'BIM', groupsEnabled: false })
+  assert.equal(mismatchedCombined.length, 0)
+  const nameDoesNotMatchRegion = domain.filterJobs(jobs, { name: '苏州', groupsEnabled: false })
+  assert.equal(nameDoesNotMatchRegion.length, 0)
+})
+
+test('both entries end the portrait with distribution and hot regions after major matching', async () => {
   const vue = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8')
-  assert.match(vue, /data-portrait-major-matching[\s\S]*data-portrait-job-distribution[^\n]*<\/section>\s*<\/div>\s*<\/section>/)
-  assert.match(html, /data-portrait-major-matching[\s\S]*PortraitJobDistribution\.render\(job.name\)[^\n]*<\/section><\/div><\/section>/)
+  assert.match(vue, /data-portrait-major-matching[\s\S]*data-portrait-job-distribution[^\n]*<\/section>\s*<section[^>]*data-portrait-hot-regions[^\n]*<\/section>\s*<\/div>\s*<\/section>/)
+  assert.match(html, /data-portrait-major-matching[\s\S]*PortraitJobDistribution\.render\(job\.name\)[^\n]*<\/section><section[^>]*data-portrait-hot-regions>\$\{window\.PortraitJobDistribution\.renderHotRegions\(job\.name\)\}<\/section><\/div><\/section>/)
+  assert.match(vue, /const portraitSearchField = ref/)
+  assert.match(vue, /v-model="portraitSearchInput"/)
+  assert.match(html, /let staticPortraitSearchField = 'name'/)
+  assert.match(html, /data-static-portrait-search-input/)
 })

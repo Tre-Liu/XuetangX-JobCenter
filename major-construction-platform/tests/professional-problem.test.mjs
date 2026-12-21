@@ -28,9 +28,17 @@ test('预置拟题按专业课程和岗位能力取数，不跨项目复用', ()
 
 test('鱼骨上下交错，完整呈现每个问题，编辑新增占位受一级问题上限约束', () => {
   const cores = new Set(items.map((_,i)=>fish.pathKey(i,[])))
-  const compact = fish.layout(items,false)
-  assert.equal(compact.cards.filter(c=>c.kind==='point').length,0)
-  assert.equal(compact.toggles.filter(t=>t.core).length,items.length)
+  const defaultOpen = fish.layout(items,false)
+  const defaultPoints = defaultOpen.cards.filter(c=>c.kind==='point')
+  assert.equal(defaultPoints.length,25)
+  assert.ok(defaultPoints.every(c=>c.depth===2))
+  for (const bone of defaultOpen.bones) {
+    if (bone.rows.length > 1) {
+      const first = bone.rows.find(r => r.k === 0)
+      const last = bone.rows.find(r => r.k === bone.rows.length - 1)
+      assert.ok(Math.abs(first.by) > Math.abs(last.by))
+    }
+  }
   for (const editing of [true,false]) {
     const {bones,cards,hx}=fish.layout(items,editing,editing?undefined:cores)
     assert.deepEqual(bones.map(b=>Math.sign(b.ey)),[-1,1,-1,1,-1,1,-1,1])
@@ -70,16 +78,38 @@ test('双翼汇聚图按产业与社会分翼对称排布，所有卡片与核�
   assert.deepEqual(underLimit.map(c=>c.defaultDim),['产业发展','社会共性'])
 })
 
-test('工作簿往返保留多级描述、答案、来源且兼容四列参考模板', () => {
+test('工作簿往返保留一至五级描述与答案，按五张层级工作表导出且不含编制依据列，并兼容标准模板导入', async () => {
+  const { readFileSync } = await import('node:fs')
   const book = m.workbook(XLSX,items)
-  assert.deepEqual(book.SheetNames,['填写说明','一级问题','二级问题','下级问题'])
-  const rows=m.parseWorkbook(XLSX,book)
-  assert.deepEqual(m.preview([],rows,'replace','教师上传').items,items)
-  for (const title of book.SheetNames.slice(1)) {
-    const values=XLSX.utils.sheet_to_json(book.Sheets[title],{header:1})
-    book.Sheets[title]=XLSX.utils.aoa_to_sheet(values.map(row=>row.slice(0,4)))
+  assert.deepEqual(book.SheetNames,['一级问题','二级问题','三级问题','四级问题','五级问题'])
+  for (const title of book.SheetNames) {
+    const sheetRows = XLSX.utils.sheet_to_json(book.Sheets[title], { header: 1 })
+    assert.equal(sheetRows[1].length, 4)
+    assert.ok(!sheetRows[1].some(col => String(col).includes('编制依据')))
   }
-  assert.equal(m.preview([],m.parseWorkbook(XLSX,book),'replace','教师上传').items[0].source,'教师上传')
+  const rows=m.parseWorkbook(XLSX,book)
+  const stripSource = list => list.map(n => {
+    const out = { ...n }; delete out.source
+    if (out.points) out.points = stripSource(out.points)
+    return out
+  })
+  const imported = m.preview([],rows,'replace','教师上传')
+  assert.equal(imported.issues.length, 0)
+  assert.deepEqual(stripSource(imported.items), stripSource(items))
+  assert.equal(imported.items[0].source, '教师上传')
+  // Check empty 4th/5th level sheets import cleanly
+  const tplBytes = readFileSync(new URL('../src/professional-problem/专业问题图谱导入模板.xlsx', import.meta.url))
+  const tplBook = XLSX.read(tplBytes, { type: 'buffer' })
+  assert.deepEqual(tplBook.SheetNames, ['一级问题', '二级问题', '三级问题', '四级问题', '五级问题'])
+  for (const title of tplBook.SheetNames) {
+    const sheetRows = XLSX.utils.sheet_to_json(tplBook.Sheets[title], { header: 1 })
+    assert.equal(sheetRows[1].length, 4)
+    assert.ok(!sheetRows[1].some(col => String(col).includes('编制依据')))
+  }
+  const tplResult = m.preview([], m.parseWorkbook(XLSX, tplBook), 'replace', '模板导入')
+  assert.equal(tplResult.issues.length, 0)
+  assert.ok(tplResult.items.length >= 2)
+  assert.ok(tplResult.items[0].points[0].points?.length >= 1)
 })
 
 test('增量导入可只填写二级问题，保留空字段并报告超限和未知上级', () => {
@@ -140,6 +170,484 @@ test('鱼骨图逐级展开至五级问题，展开后卡片互不重叠', () =>
         assert.ok(a.x+a.w <= b.x || b.x+b.w <= a.x || a.y+a.h <= b.y || b.y+b.h <= a.y, JSON.stringify([a.path,b.path,a.i,b.i]))
       }
     }
-    assert.ok(fish.markup(l,items,ctx.major,'t').includes('data-pp="toggle"'))
+    const html = fish.markup(l,items,ctx.major,'t')
+    assert.ok(html.includes('data-pp="toggle"'))
+    assert.ok(html.includes('<text class="pp-hub-major"'))
+    assert.ok(html.includes('class="pp-hub-subtitle"') && html.includes('>要解决的关键问题</text>'))
+    assert.ok(!html.includes('面向产业发展与社会需求'))
+    assert.ok(html.indexOf('class="pp-hub-major"') < html.indexOf('class="pp-hub-subtitle"'))
   }
+})
+
+test('复用课程问题图谱可读取课程体系 AI 课并按所选课程组合专业问题图谱', () => {
+  const bioCtx = globalThis.AbilityDimensionModel.context(new URL('file:///workspace/index.html'), { majorName: '生物制造专业', schoolName: '内蒙古大学' })
+  const bioCourses = m.aiCourses(bioCtx)
+  assert.equal(bioCourses.length, 12)
+  assert.ok(bioCourses.every(c => c.id && c.name && c.coreCount > 0 && c.pointCount > 0))
+  const bioPartial = m.composeFromAiCourses(bioCtx, ['2515270070', '1915260340'])
+  assert.equal(bioPartial.courses.length, 2)
+  assert.equal(bioPartial.coreCount, 2)
+  assert.ok(bioPartial.pointCount >= 6)
+  const bioAll = m.composeFromAiCourses(bioCtx, bioCourses.map(c => c.id))
+  assert.equal(bioAll.coreCount, 8)
+
+  const consCourses = m.aiCourses(ctx)
+  assert.equal(consCourses.length, 13)
+  const consPartial = m.composeFromAiCourses(ctx, ['B261315', 'B261321'])
+  assert.equal(consPartial.coreCount, 2)
+  assert.ok(consPartial.items[0].points.length >= 3)
+
+  assert.throws(() => m.composeFromAiCourses(bioCtx, []), /至少选择/)
+  const otherCtx = globalThis.AbilityDimensionModel.context(new URL('file:///workspace/index.html?majorName=护理'))
+  assert.equal(m.aiCourses(otherCtx).length, 0)
+})
+
+test('专业问题图谱 AI智能创建支持上传资料并直接生成落盘，不再提示联网受限或停留在草稿预览', async () => {
+  const { readFileSync } = await import('node:fs')
+  const elSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+  const cssSrc = readFileSync(new URL('../src/professional-problem/workspace.css', import.meta.url), 'utf8')
+  const authorBlock = elSrc.slice(elSrc.indexOf('author(kind)'), elSrc.indexOf('addMaterials(fileList)'))
+  const generateBlock = elSrc.slice(elSrc.indexOf('async generate('), elSrc.indexOf('apply(confirmed=false)'))
+  const localBlock = elSrc.slice(elSrc.indexOf("case 'local':"), elSrc.indexOf("case 'template':"))
+  assert.doesNotMatch(elSrc, /联网生成可在平台服务页面使用/)
+  assert.doesNotMatch(elSrc, /按课程与岗位资料整理/)
+  assert.match(authorBlock, /AI智能创建/)
+  assert.match(authorBlock, /name="materials"/)
+  assert.match(authorBlock, /开始生成/)
+  assert.match(generateBlock, /this\.applyGenerated\(/)
+  assert.doesNotMatch(generateBlock, /this\.showPreview\(/)
+  assert.match(localBlock, /this\.applyGenerated\(/)
+  assert.doesNotMatch(localBlock, /this\.showPreview\(/)
+  assert.match(cssSrc, /\.pp-dropzone/)
+  assert.match(cssSrc, /\.pp-file-list/)
+})
+
+test('专业问题图谱在 file:// 下点击 AI智能创建可添加资料并点击开始生成直接落盘', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/professional-problem/model.js', import.meta.url), 'utf8')
+  const fishSrc = readFileSync(new URL('../src/professional-problem/fishbone.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+  let Element
+  const store = new Map()
+  const makeDialog = () => {
+    const classes = new Set()
+    return {
+      className: '',
+      innerHTML: '',
+      classList: { add: c => classes.add(c), contains: c => classes.has(c) },
+      setAttribute() {},
+      addEventListener() {},
+      showModal() {},
+      close() {},
+      remove() {},
+      querySelector() { return null },
+    }
+  }
+  const env = vm.createContext({
+    HTMLElement: class { dataset = {}; contains() { return true }; append(el) { this._dialog = el } },
+    AbortController,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    dispatchEvent() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    document: { createElement: () => makeDialog() },
+    location: { protocol: 'file:', href: 'file:///workspace/index.html' },
+    localStorage: {
+      getItem: k => store.has(k) ? store.get(k) : null,
+      setItem: (k, v) => store.set(k, v),
+      removeItem: k => store.delete(k),
+    },
+    structuredClone,
+  })
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(fishSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const el = new Element()
+  el.input = { major: '生物制造专业', scope: 'imu::bio', courses: [], skills: [] }
+  el.key = 'professional-problem:v1:imu::bio'
+  el.saved = null
+  el.original = structuredClone(items.slice(0, 2))
+  el.items = []
+  el.history = []
+  el.expanded = new Set()
+  let rendered = 0
+  let listHtml = ''
+  let dropTitle = ''
+  el.render = () => { rendered++ }
+  el.querySelector = sel => {
+    if (sel === 'dialog') return el._dialog || null
+    if (sel === '.pp-file-list') return { set innerHTML(v) { listHtml = v } }
+    if (sel === '.pp-dropzone strong') return { set textContent(v) { dropTitle = v } }
+    if (sel === '.pp-dialog [name="focus"]') return { value: '聚焦发酵工艺放大难题' }
+    return null
+  }
+
+  el.author('ai')
+  assert.ok(el._dialog)
+  assert.match(el._dialog.innerHTML, /AI智能创建/)
+  assert.match(el._dialog.innerHTML, /name="materials"/)
+  assert.match(el._dialog.innerHTML, /data-pp="local"[^>]*>开始生成</)
+  assert.doesNotMatch(el._dialog.innerHTML, /联网生成可在平台服务页面使用/)
+
+  el.addMaterials([{ name: '产业调研报告.docx', size: 4096 }])
+  assert.equal(el.draft.files.length, 1)
+  assert.match(listHtml, /产业调研报告\.docx/)
+  assert.match(dropTitle, /已添加 1 份资料/)
+
+  const genBtn = { dataset: { pp: 'local' }, closest: s => s === 'button[data-pp]' ? genBtn : null }
+  el.onClick({ target: genBtn })
+  assert.equal(el.items.length, 2)
+  assert.ok(el.basis.materials.includes('产业调研报告.docx'))
+  assert.equal(el.basis.focus, '聚焦发酵工艺放大难题')
+  assert.equal(rendered, 1)
+  assert.equal(el.draft, null)
+})
+
+test('成果页与工作台展示的专业问题图谱统一采用鱼骨图样式，不显示双翼视图切换', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/professional-problem/model.js', import.meta.url), 'utf8')
+  const fishSrc = readFileSync(new URL('../src/professional-problem/fishbone.js', import.meta.url), 'utf8')
+  const wingsSrc = readFileSync(new URL('../src/professional-problem/wings.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+  let Element
+  const session = new Map([['professional-problem:view', 'wings']])
+  const noopEl = () => ({
+    style: {},
+    clientWidth: 1200,
+    clientHeight: 700,
+    textContent: '',
+    setAttribute() {},
+    removeAttribute() {},
+    addEventListener() {},
+    querySelectorAll() { return [] },
+    querySelector() { return null },
+    insertAdjacentHTML() {},
+  })
+  const store = new Map([
+    ['professional-problem:v1:imu::bio', JSON.stringify({ problems: items.slice(0, 2), basis: null })],
+  ])
+  const env = vm.createContext({
+    HTMLElement: class {
+      dataset = {}
+      innerHTML = ''
+      contains() { return true }
+      querySelector(sel) {
+        if (sel === '.pp-scene') return this._scene || (this._scene = noopEl())
+        if (sel === '.pp-stage') return this._stage || (this._stage = noopEl())
+        if (sel === '.pp-tools output') return this._output || (this._output = noopEl())
+        return null
+      }
+      querySelectorAll() { return [] }
+    },
+    ResizeObserver: class { observe() {}; disconnect() {} },
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    location: { protocol: 'file:', href: 'file:///workspace/index.html' },
+    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+    sessionStorage: { getItem: k => session.get(k) ?? null, setItem: (k, v) => session.set(k, v) },
+    setTimeout() { return 1 },
+    clearTimeout() {},
+    structuredClone,
+  })
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(fishSrc, env)
+  vm.runInContext(wingsSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const resultsEl = new Element()
+  resultsEl.dataset.presentation = 'results'
+  resultsEl.input = { major: '生物制造专业', scope: 'imu::bio', courses: [], skills: [] }
+  resultsEl.bindCanvas = () => {}
+  resultsEl.detail = () => {}
+  resultsEl.load()
+
+  assert.equal(resultsEl.viewMode, 'fishbone')
+  assert.match(resultsEl.innerHTML, /data-layout="fishbone"/)
+  assert.match(resultsEl.innerHTML, /aria-label="专业问题鱼骨图画布"/)
+  assert.doesNotMatch(resultsEl.innerHTML, /pp-views|switch-view|双翼汇聚/)
+
+  const switchBtn = { dataset: { pp: 'switch-view', view: 'wings' }, closest: s => s === 'button[data-pp]' ? switchBtn : null }
+  resultsEl.onClick({ target: switchBtn })
+  assert.equal(resultsEl.viewMode, 'fishbone')
+  assert.match(resultsEl.innerHTML, /data-layout="fishbone"/)
+
+  const workspaceEl = new Element()
+  workspaceEl.input = { major: '生物制造专业', scope: 'imu::bio', courses: [], skills: [] }
+  workspaceEl.bindCanvas = () => {}
+  workspaceEl.detail = () => {}
+  workspaceEl.load()
+
+  assert.equal(workspaceEl.viewMode, 'fishbone')
+  assert.match(workspaceEl.innerHTML, /<b>问题图谱<\/b>/)
+  assert.match(workspaceEl.innerHTML, /data-layout="fishbone"/)
+  assert.doesNotMatch(workspaceEl.innerHTML, /pp-views|switch-view|双翼汇聚/)
+})
+
+test('编辑弹窗移除编制依据与跨级跳转，问题维度支持自定义文字输入，并支持编辑起点与核心节点', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/professional-problem/model.js', import.meta.url), 'utf8')
+  const fishSrc = readFileSync(new URL('../src/professional-problem/fishbone.js', import.meta.url), 'utf8')
+  const wingsSrc = readFileSync(new URL('../src/professional-problem/wings.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+
+  // 1. Model & Fishbone support custom dimension text
+  const customItems = structuredClone(items.slice(0, 2))
+  customItems[0].dimension = '产教融合协同'
+  const normalized = m.normalize(customItems)
+  assert.equal(normalized[0].dimension, '产教融合协同')
+  assert.equal(fish.meta('产教融合协同').key, 'custom')
+  assert.ok(fish.meta('产教融合协同').color.startsWith('#'))
+  const importReport = m.preview([], { cores: [{ cells: ['自定义维度问题？', '绿色低碳转型', '场景描述', '交付方案'] }], points: [] }, 'replace', '导入')
+  assert.equal(importReport.issues.length, 0)
+  assert.equal(importReport.items[0].dimension, '绿色低碳转型')
+
+  // 2. Fishbone & Wings render custom hub metadata and editable state in edit mode
+  const customMeta = { originTitle: '岗位痛点', originSubtitle: '企业 · 产线', hubTitle: '生物制造工程专业', hubSubtitle: '行业核心攻坚议题', hubSummary: '共 2 项核心议题' }
+  const lEdit = fish.layout(normalized, true, new Set(), customMeta)
+  const htmlEdit = fish.markup(lEdit, normalized, '生物制造专业', 's1', true, customMeta)
+  assert.match(htmlEdit, /pp-hub-editable/)
+  assert.match(htmlEdit, /生物制造工程专业/)
+  assert.match(htmlEdit, /行业核心攻坚议题/)
+  assert.match(htmlEdit, /共 2 项核心议题/)
+  const htmlView = fish.markup(fish.layout(normalized, false, new Set(), customMeta), normalized, '生物制造专业', 's2', false, customMeta)
+  assert.doesNotMatch(htmlView, /pp-hub-editable/)
+
+  const wingsHtml = wings.markup(wings.layout(normalized, true), normalized, '生物制造专业', 'w1', true, customMeta)
+  assert.match(wingsHtml, /pp-hub-editable/)
+  assert.match(wingsHtml, /生物制造工程专业/)
+  assert.match(wingsHtml, /行业核心攻坚议题/)
+
+  // 3. Element modals & interactions
+  let Element
+  const store = new Map()
+  const makeDialog = () => {
+    const classes = new Set()
+    return {
+      className: '',
+      innerHTML: '',
+      classList: { add: c => classes.add(c), contains: c => classes.has(c) },
+      setAttribute() {},
+      addEventListener() {},
+      showModal() {},
+      close() {},
+      remove() {},
+      querySelector() { return { focus() {} } },
+    }
+  }
+  const env = vm.createContext({
+    HTMLElement: class { dataset = {}; contains() { return true }; append(el) { this._dialog = el } },
+    AbortController,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    dispatchEvent() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    document: { createElement: () => makeDialog() },
+    location: { protocol: 'file:', href: 'file:///workspace/index.html' },
+    localStorage: {
+      getItem: k => store.has(k) ? store.get(k) : null,
+      setItem: (k, v) => store.set(k, v),
+      removeItem: k => store.delete(k),
+    },
+    structuredClone,
+  })
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(fishSrc, env)
+  vm.runInContext(wingsSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const el = new Element()
+  el.input = { major: '生物制造专业', scope: 'imu::bio', courses: [], skills: [] }
+  el.key = 'professional-problem:v1:imu::bio'
+  el.saved = null
+  el.original = structuredClone(items.slice(0, 2))
+  el.items = structuredClone(items.slice(0, 2))
+  el.basis = null
+  el.graphMeta = {}
+  el.edit = true
+  el.history = []
+  el.expanded = new Set()
+  el.render = () => {}
+
+  const fieldValues = {}
+  el.querySelector = sel => {
+    if (sel === 'dialog') return el._dialog || null
+    const mName = sel.match(/dialog \[name="([^"]+)"\]/)
+    if (mName) return { value: fieldValues[mName[1]] ?? '' }
+    return null
+  }
+
+  // Level-1 editor: custom text input for dimension, no source field, no editor links
+  el.editor(0, null, false)
+  assert.match(el._dialog.innerHTML, /<input type="text"[^>]*name="dimension"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /<select[^>]*name="dimension"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /编制依据|name="source"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /pp-editor-link|添加二级问题/)
+
+  // Save with custom dimension text
+  fieldValues.name = el.items[0].name
+  fieldValues.dimension = '智能制造前沿'
+  fieldValues.description = el.items[0].description
+  fieldValues.answer = el.items[0].answer
+  el.save()
+  assert.equal(el.items[0].dimension, '智能制造前沿')
+
+  // Level-3 editor: no source field, no 返回二级问题 / 添加四级问题
+  el.editor(0, [0, 0], false)
+  assert.doesNotMatch(el._dialog.innerHTML, /编制依据|name="source"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /返回二级问题|添加四级问题|pp-editor-link/)
+
+  // Origin editor in edit mode
+  const originBtn = { dataset: { pp: 'origin' }, closest: s => s === 'button[data-pp]' ? originBtn : null }
+  el.onClick({ target: originBtn })
+  assert.match(el._dialog.innerHTML, /name="originTitle"/)
+  assert.match(el._dialog.innerHTML, /name="originSubtitle"/)
+  fieldValues.originTitle = '产业真题'
+  fieldValues.originSubtitle = '企业 · 现场'
+  el.saveMeta('origin', false)
+  assert.equal(el.graphMeta.originTitle, '产业真题')
+  assert.equal(el.graphMeta.originSubtitle, '企业 · 现场')
+
+  // Hub editor in edit mode
+  const hubBtn = { dataset: { pp: 'hub' }, closest: s => s === 'button[data-pp]' ? hubBtn : null }
+  el.onClick({ target: hubBtn })
+  assert.match(el._dialog.innerHTML, /name="hubTitle"/)
+  assert.match(el._dialog.innerHTML, /name="hubSubtitle"/)
+  assert.match(el._dialog.innerHTML, /name="hubSummary"/)
+  fieldValues.hubTitle = '合成生物制造专业'
+  fieldValues.hubSubtitle = '产教攻关核心问题'
+  fieldValues.hubSummary = '8 大议题 · 校企共研'
+  el.saveMeta('hub', false)
+  assert.equal(el.graphMeta.hubTitle, '合成生物制造专业')
+  assert.equal(el.graphMeta.hubSubtitle, '产教攻关核心问题')
+  assert.equal(el.graphMeta.hubSummary, '8 大议题 · 校企共研')
+
+  // Undo restores previous graphMeta
+  const undoBtn = { dataset: { pp: 'undo' }, closest: s => s === 'button[data-pp]' ? undoBtn : null }
+  el.onClick({ target: undoBtn })
+  assert.equal(el.graphMeta.hubTitle, undefined)
+  assert.equal(el.graphMeta.originTitle, '产业真题')
+})
+
+test('专业问题图谱首屏挂载、同步注入 context 与数据填充均能触发鱼骨分阶段入场动画', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/professional-problem/model.js', import.meta.url), 'utf8')
+  const fishSrc = readFileSync(new URL('../src/professional-problem/fishbone.js', import.meta.url), 'utf8')
+  const wingsSrc = readFileSync(new URL('../src/professional-problem/wings.js', import.meta.url), 'utf8')
+  const presentationSrc = readFileSync(new URL('../src/app/graph-presentation.js', import.meta.url), 'utf8')
+  const presentationCss = readFileSync(new URL('../src/app/graph-presentation.css', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+
+  let Element
+  const store = new Map()
+  const rafQueue = []
+  let svgAttrs = new Map()
+  let svgClasses = new Set()
+
+  const env = vm.createContext({
+    HTMLElement: class {
+      localName = 'professional-problem-graph'
+      dataset = {}
+      isConnected = true
+      innerHTML = ''
+      addEventListener() {}
+      removeEventListener() {}
+      dispatchEvent() {}
+      querySelector(sel) {
+        if (sel === 'svg.cx-svg') {
+          return {
+            offsetWidth: 960,
+            setAttribute(k, v) { svgAttrs.set(k, v) },
+            removeAttribute(k) { svgAttrs.delete(k) },
+            hasAttribute(k) { return svgAttrs.has(k) },
+            classList: {
+              add: c => svgClasses.add(c),
+              remove: c => svgClasses.delete(c),
+              contains: c => svgClasses.has(c),
+            },
+          }
+        }
+        return null
+      }
+      querySelectorAll() { return [] }
+    },
+    URL,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    document: { addEventListener() {}, removeEventListener() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: fn => { rafQueue.push(fn); return rafQueue.length },
+    cancelAnimationFrame() {},
+    setTimeout() { return 1 },
+    clearTimeout() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    location: { protocol: 'file:', href: 'file:///workspace/index.html?view=professional-problem-graph' },
+    localStorage: {
+      getItem: k => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+      removeItem: k => store.delete(k),
+    },
+    AbilityDimensionModel: {
+      context: () => structuredClone(ctx),
+    },
+    structuredClone,
+  })
+  env.globalThis = env
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(fishSrc, env)
+  vm.runInContext(wingsSrc, env)
+  vm.runInContext(presentationSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const el = new Element()
+  el.bindCanvas = () => {}
+  el.fit = () => {}
+  el.paint = () => {}
+  const origRender = el.render.bind(el)
+  el.render = (...args) => {
+    svgAttrs = new Map()
+    svgClasses = new Set()
+    return origRender(...args)
+  }
+
+  // 1. 首次挂载并同步更新 context
+  el.connectedCallback()
+  assert.equal(svgAttrs.get('data-graph-enter'), '')
+  assert.equal(svgClasses.has('cx-enter'), true)
+  el.context = { ...structuredClone(ctx), scope: ctx.scope + ':sync' }
+  assert.equal(svgAttrs.get('data-graph-enter'), '')
+
+  // 验证鱼骨 SVG 包含分阶段入场动画元素和顺序变量
+  assert.match(el.innerHTML, /class="pb-spine-bar"/)
+  assert.match(el.innerHTML, /class="pb-bone-main" pathLength="1"/)
+  assert.match(el.innerHTML, /class="pb-twig" pathLength="1"/)
+  assert.match(el.innerHTML, /class="pb-joint"/)
+  assert.match(el.innerHTML, /class="cx-node hub"[^>]*><g class="cx-anim">/)
+  assert.match(el.innerHTML, /class="cx-node pq1"[^>]*--pp-o:[^>]*><g class="cx-anim">/)
+  assert.match(el.innerHTML, /class="cx-node pq2"[^>]*--pp-k:[^>]*><g class="cx-anim">/)
+
+  // 2. 首帧后同视图重绘不重复播放入场动画
+  while (rafQueue.length) rafQueue.shift()()
+  el.render()
+  assert.equal(svgAttrs.has('data-graph-enter'), false)
+
+  // 3. 初始化清空后再次数据填充，重新触发入场动画
+  el.initializeData()
+  assert.equal(el.hasGraphData(), false)
+  el.fillData()
+  assert.equal(el.hasGraphData(), true)
+  assert.equal(svgAttrs.get('data-graph-enter'), '')
+
+  // 4. 样式规则匹配当前 SVG 鱼骨图并使用 backwards
+  assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pb-spine-bar[\s\S]*backwards/)
+  assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pbone:not\(\.gh\) \.pb-bone-main[\s\S]*backwards/)
+  assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pq1 > \.cx-anim[\s\S]*backwards/)
+  assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pq2 > \.cx-anim[\s\S]*backwards/)
 })

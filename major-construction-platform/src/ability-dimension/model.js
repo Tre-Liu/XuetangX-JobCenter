@@ -5,19 +5,28 @@
   const limit = 1500
   const maxName = 160
   const clean = value => String(value ?? '').trim()
+  const stripMark = value => clean(value).replace(/[*＊]/g, '')
   const node = name => ({ name, children: [] })
+  function matchLevelHeader(row) {
+    if (!Array.isArray(row)) return null
+    return [levels, legacyLevels].find(fields =>
+      fields.every((label, i) => stripMark(row[i]) === label) && !row.slice(fields.length).some(value => clean(value))) || null
+  }
   function fromSheet(rows) {
-    const header = rows[0] || []
-    const columns = [levels, legacyLevels].find(fields =>
-      fields.every((label, i) => clean(header[i]) === label) && !header.slice(fields.length).some(value => clean(value)))
+    let headerIndex = 0
+    let columns = matchLevelHeader(rows[0])
+    if (!columns && rows.length > 1) {
+      columns = matchLevelHeader(rows[1])
+      if (columns) headerIndex = 1
+    }
     if (!columns) throw new Error('能力路径表头不匹配，请使用图谱导入模板。')
     const roots = []
     let count = 0
-    rows.slice(1).forEach((values, i) => {
+    rows.slice(headerIndex + 1).forEach((values, i) => {
       const cells = Array.from(values, value => String(value ?? '').trim())
       while (cells.length && !cells.at(-1)) cells.pop()
       if (!cells.length) return
-      const where = '第 ' + (i + 2) + ' 行'
+      const where = '第 ' + (i + headerIndex + 2) + ' 行'
       if (cells.length > columns.length) throw new Error(where + '超出当前模板的层级，请调整能力路径。')
       if (cells.some(name => !name)) throw new Error(where + '缺少上级节点，请从核心能力起连续填写。')
       if (cells.some(name => name.length > maxName)) throw new Error(where + '的节点名称超过 160 字。')
@@ -109,20 +118,37 @@
     if (stats(result).nodes > limit) throw new Error('每张图谱最多可容纳 '+limit+' 个节点。')
     return result
   }
+  function matchSimpleHeader(row, expected) {
+    if (!Array.isArray(row)) return false
+    const trimmed = row.map(stripMark)
+    while (trimmed.length && !trimmed.at(-1)) trimmed.pop()
+    if (trimmed.length !== expected.length) return false
+    return expected.every((options, i) => (Array.isArray(options) ? options.includes(trimmed[i]) : trimmed[i] === options))
+  }
   function workbook(xlsx, tree = []) {
     const book = xlsx.utils.book_new()
-    const add = (name, rows, widths) => {
-      const sheet = xlsx.utils.aoa_to_sheet(rows)
+    const relationHeader = ['能力名称*', '上级能力']
+    const detailHeader = ['能力名称*', '能力描述']
+    const notices = {
+      能力关系: '模板使用说明：\n* 为必填字段。每行维护一个能力节点及其直接上级，用于构建多级能力树（最多支持七级，即核心能力及六级下钻）。\n1. 「能力名称」必填；顶级核心能力的「上级能力」留空，下级能力填写其直接上级的「能力名称」。\n2. 能力名称建议全局唯一，同一上级下不可重复；上级能力须在本表中存在，且不可循环引用。\n3. 如需维护能力描述等实体信息，请在「能力信息」工作表中按「能力名称」对应填写。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      能力信息: '模板使用说明：\n* 为必填字段。本表为选填项，用于维护「能力关系」中各能力实体的详细信息。\n1. 「能力名称」须与「能力关系」工作表中的能力名称完全一致，且不可重复填写。\n2. 「能力描述」用于补充该能力的目标说明、操作要点或评价标准等内容（不超过 1200 字）。\n3. 未在本表维护的能力节点可省略，导入时仅保留其层级关系。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+    }
+    const add = (name, header, dataRows, widths, noticeHeight = 110) => {
+      const sheet = xlsx.utils.aoa_to_sheet([[notices[name]], header, ...dataRows])
+      sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }]
       sheet['!cols'] = widths.map(wch => ({wch}))
+      sheet['!rows'] = [{ hpt: noticeHeight }, { hpt: 22 }]
       xlsx.utils.book_append_sheet(book, sheet, name)
     }
-    add('能力路径', [levels, ...paths(tree)], levels.map(() => 28))
-    add('节点信息', [[...levels,'所属课程','节点描述'], ...metadata(tree).map(({path,course,description}) =>
-      [...levels.map((_,i) => path[i] || ''), course, description])], [...levels.map(() => 28),28,55])
-    add('填写说明', [
-      ['填写说明'], ['在“能力路径”中逐行填写，以核心能力为起点，下钻最多六级。路径可提前结束，中间层级不可留空。'],
-      ['“节点信息”选填，按完整路径定位节点。未填写课程的下级节点沿用最近上级的课程。'],
-    ], [95])
+    const relationRows = []
+    const detailRows = []
+    walk(tree, (item, path) => {
+      relationRows.push([item.name, path.length > 1 ? path[path.length - 2] : ''])
+      const description = clean(item.description)
+      if (description) detailRows.push([item.name, description])
+    })
+    add('能力关系', relationHeader, relationRows, [32, 32], 118)
+    add('能力信息', detailHeader, detailRows, [32, 64], 104)
     return book
   }
   function fromWorkbook(book, xlsx) {
@@ -132,6 +158,105 @@
       const range = xlsx.utils.decode_range(sheet['!ref'])
       if (range.e.r > 5000 || range.e.c > 50) throw new Error('工作表范围过大，请仅保留图谱数据。')
       return xlsx.utils.sheet_to_json(sheet,{header:1,range:0,raw:false,blankrows:true})
+    }
+    const relationSheetName = book.Sheets['能力关系']
+      ? '能力关系'
+      : (!book.Sheets['能力路径'] && !book.Sheets['核心能力'] ? book.SheetNames[0] : '')
+    const relationRows = relationSheetName ? rows(relationSheetName) : []
+    let relationHeaderIndex = -1
+    if (relationRows.length && matchSimpleHeader(relationRows[0], ['能力名称', '上级能力'])) relationHeaderIndex = 0
+    else if (relationRows.length > 1 && matchSimpleHeader(relationRows[1], ['能力名称', '上级能力'])) relationHeaderIndex = 1
+    if (book.Sheets['能力关系'] && relationHeaderIndex === -1) {
+      throw new Error('能力关系表头不匹配，请使用图谱导入模板。')
+    }
+    if (relationHeaderIndex !== -1) {
+      const records = []
+      const byName = new Map()
+      for (const [index, row] of relationRows.slice(relationHeaderIndex + 1).entries()) {
+        if (!Array.isArray(row) || !row.some(value => clean(value))) continue
+        const line = index + relationHeaderIndex + 2
+        if (row.slice(2).some(value => clean(value))) {
+          throw new Error('能力关系第 ' + line + ' 行包含多余列，请使用图谱导入模板。')
+        }
+        const name = clean(row[0])
+        const parent = clean(row[1])
+        if (!name) throw new Error('能力关系第 ' + line + ' 行缺少能力名称。')
+        if (name.length > maxName || parent.length > maxName) {
+          throw new Error('能力关系第 ' + line + ' 行的能力名称超过 ' + maxName + ' 字。')
+        }
+        if (records.length + 1 > limit) throw new Error('每张图谱最多可容纳 ' + limit + ' 个节点。')
+        const record = { line, name, parent, node: node(name), path: null }
+        records.push(record)
+        if (!byName.has(name)) byName.set(name, [])
+        byName.get(name).push(record)
+      }
+      if (!records.length) throw new Error('请至少填写一项核心能力。')
+
+      const byPath = new Map()
+      function pathOf(record, trail = new Set()) {
+        if (record.path) return record.path
+        if (trail.has(record)) throw new Error('能力关系第 ' + record.line + ' 行存在循环引用。')
+        if (trail.size >= levels.length) throw new Error('能力关系第 ' + record.line + ' 行超出当前模板的层级（最多支持七级）。')
+        let parentPath = []
+        if (record.parent) {
+          const parents = byName.get(record.parent) || []
+          if (!parents.length) throw new Error('能力关系第 ' + record.line + ' 行找不到上级能力“' + record.parent + '”。')
+          if (parents.length > 1) throw new Error('能力关系第 ' + record.line + ' 行存在同名上级能力“' + record.parent + '”，请调整能力名称避免重名。')
+          const nextTrail = new Set(trail)
+          nextTrail.add(record)
+          parentPath = pathOf(parents[0], nextTrail)
+        }
+        if (parentPath.length >= levels.length) {
+          throw new Error('能力关系第 ' + record.line + ' 行超出当前模板的层级（最多支持七级）。')
+        }
+        record.path = [...parentPath, record.name]
+        return record.path
+      }
+
+      for (const record of records) {
+        const key = JSON.stringify(pathOf(record))
+        if (byPath.has(key)) throw new Error('能力关系第 ' + record.line + ' 行与同一上级下的能力名称重复。')
+        byPath.set(key, record.node)
+      }
+
+      const roots = []
+      for (const record of records) {
+        if (record.path.length === 1) roots.push(record.node)
+        else byPath.get(JSON.stringify(record.path.slice(0, -1))).children.push(record.node)
+      }
+      if (!roots.length) throw new Error('请至少填写一项核心能力。')
+
+      const infoSheetName = book.Sheets['能力信息']
+        ? '能力信息'
+        : book.Sheets['节点信息']
+          ? '节点信息'
+          : (book.SheetNames.find(name => name !== relationSheetName && name !== '编制依据') || '')
+      const details = infoSheetName ? rows(infoSheetName) : []
+      if (details.some(row => Array.isArray(row) && row.some(value => clean(value)))) {
+        let infoHeaderIndex = -1
+        if (matchSimpleHeader(details[0], ['能力名称', ['能力描述', '节点描述']])) infoHeaderIndex = 0
+        else if (details.length > 1 && matchSimpleHeader(details[1], ['能力名称', ['能力描述', '节点描述']])) infoHeaderIndex = 1
+        if (infoHeaderIndex === -1) throw new Error('能力信息表头不匹配，请使用图谱导入模板。')
+        const seenInfo = new Set()
+        for (const [index, row] of details.slice(infoHeaderIndex + 1).entries()) {
+          if (!Array.isArray(row) || !row.some(value => clean(value))) continue
+          const line = index + infoHeaderIndex + 2
+          if (row.slice(2).some(value => clean(value))) {
+            throw new Error('能力信息第 ' + line + ' 行包含多余列，请使用图谱导入模板。')
+          }
+          const name = clean(row[0])
+          const description = clean(row[1])
+          if (!name) throw new Error('能力信息第 ' + line + ' 行缺少能力名称。')
+          if (seenInfo.has(name)) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”重复。')
+          seenInfo.add(name)
+          if (description.length > 1200) throw new Error('能力信息第 ' + line + ' 行的能力描述超过 1200 字。')
+          const matches = byName.get(name) || []
+          if (!matches.length) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”在「能力关系」中不存在。')
+          if (matches.length > 1) throw new Error('能力信息第 ' + line + ' 行存在同名能力“' + name + '”，请调整能力名称避免重名。')
+          if (description) matches[0].node.description = description
+        }
+      }
+      return roots
     }
     if (!book.Sheets['能力路径'] && book.Sheets['核心能力'] && book.Sheets['能力点']) {
       const cores = new Map()
@@ -170,8 +295,12 @@
     const details = rows('节点信息')
     if (!details.length) return tree
     const header = [...levels,'所属课程','节点描述']
-    if (!header.every((label,i) => clean(details[0][i]) === label)) throw new Error('节点信息表头不匹配，请使用图谱导入模板。')
-    return applyMetadata(tree, details.slice(1).filter(row => row.some(value => clean(value))).map(row => {
+    const matchInfo = row => Array.isArray(row) && header.every((label,i) => stripMark(row[i]) === label)
+    let infoHeaderIndex = -1
+    if (matchInfo(details[0])) infoHeaderIndex = 0
+    else if (details.length > 1 && matchInfo(details[1])) infoHeaderIndex = 1
+    if (infoHeaderIndex === -1) throw new Error('节点信息表头不匹配，请使用图谱导入模板。')
+    return applyMetadata(tree, details.slice(infoHeaderIndex + 1).filter(row => row.some(value => clean(value))).map(row => {
       const path = levels.map((_,i) => clean(row[i]))
       while (path.length && !path.at(-1)) path.pop()
       return {path,course:row[levels.length],description:row[levels.length+1]}
@@ -393,7 +522,221 @@
     ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','发酵菌渣单细胞蛋白转化与母液水梯级回用','检测饲用菌渣粗蛋白氨基酸谱、重金属霉菌毒素及外源基因PCR阴性指标','提交资源化副产物安全检测报告、车间水平衡图与零废弃改造核算书'],
     ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','ISO 14067全生命周期LCA碳足迹与TEA评估','对蒸汽单耗、电力排放因子及糖耗转化率开展±15%双因素敏感性分析','归档LCA系统边界图、碳足迹因子来源清单及减碳效益对比表'],
     ['GMP质量合规与绿色数智制造','多组学Python建模与数字孪生调控','贝叶斯培养基主动优化与发酵数字孪生MPC监控','在留出测试批次上盲测对比数字孪生软测量预测曲线与离线实测滴度误差','提交Git版本化建模代码、SHAP特征归因图及中试罐在线联调验证记录'],
+
+    // Additional one-to-many branching at levels 4->5 (multiple reviews per criterion) and 5->6 (multiple evidences per review)
+    ['分子表征与工业菌种创制','特色工业微生物分离鉴定','无菌单菌落纯化与染色镜检','交叉抽检平板空白对照与油镜视野菌体均一性','归档空白对照培养记录与革兰氏标准质控菌复验单'],
+    ['分子表征与工业菌种创制','特色工业微生物分离鉴定','16S与ITS分子分类学鉴定','比对近缘模式菌株并核查系统发育树自展支持率','输出系统发育树拓扑图与分类鉴定复核结论'],
+    ['分子表征与工业菌种创制','酶学活性与生物大分子测定','酶催化米氏动力学参数测定','复核热失活空白底物自发水解扣除项','留存底物浓度梯度配制记录与酶活单位换算表'],
+    ['分子表征与工业菌种创制','定向诱变与适应性进化育种','适应性实验室进化耐逆驯化','对比驯化株与出发株在高胁迫下的糖耗与副产物谱','提交驯化阶段生长曲线对比图与代谢副产物台账'],
+    ['分子表征与工业菌种创制','工程菌种建库保藏与复壮','三级种子库甘油冻存与冻干保藏','抽检冻存满3个月工作种子复苏活率与噬菌体阴性指标','归档冻存管双码标识清册与噬菌体检查阴性报告'],
+    ['分子表征与工业菌种创制','色谱波谱多层次生物分析','高效液相色谱代谢物定量分析','核查不同稀释倍数加标样品的线性回收一致性','归档前处理稀释台账与加标回收率汇总表'],
+
+    ['基因工程与重组表达构建','多片段载体无缝组装','Golden Gate与Gibson等温组装','对照设计序列逐碱基核查跨接缝区Sanger测序图谱','登记重组工程菌保藏编号与测序比对一致性报告'],
+    ['基因工程与重组表达构建','多片段载体无缝组装','Golden Gate与Gibson等温组装','复核质粒双酶切电泳图谱与理论片段长度吻合度','归档酶切电泳原图与重组质粒构建电子图谱'],
+    ['基因工程与重组表达构建','原核可溶性与包涵体表达','大肠杆菌诱导温度与IPTG梯度优化','采用灰度扫描与比酶活双指标复核可溶目标蛋白产量','留存全菌/上清/沉淀三组分电泳灰度占比分析表'],
+    ['基因工程与重组表达构建','酵母高密度分泌表达构建','毕赤酵母线性化整合与高拷贝筛选','复查高拷贝候选株摇瓶生长速率与外源基因拷贝数稳定性','形成高拷贝筛选梯度统计表与摇瓶产率排序单'],
+    ['基因工程与重组表达构建','哺乳动物CHO稳转株开发','单克隆源性影像验证与传代稳定性','双人独立复审第0天单细胞孔位明场与荧光全孔扫描图像','归档细胞库支原体与无菌放行检测合格报告'],
+    ['基因工程与重组表达构建','重组菌株生物安全溯源管控','基因工程实验废弃物高压灭活核验','每锅次核对灭菌腔体冷点温度探头曲线与生物指示剂培养结果','保存危废交接联单与灭菌锅年度校验合格证书'],
+    ['基因工程与重组表达构建','真核细胞器分选与抗凋亡改造','内质网折叠应激缓解与抗凋亡评估','使用单染管与同型对照复核流式荧光补偿矩阵','输出流式凋亡时序曲线与IVCD增量统计对比表'],
+
+    ['智能基因编辑与细胞工厂设计','CRISPR多靶点精准编辑','单碱基编辑与无痕基因敲入验证','针对预测前5位潜在脱靶位点开展靶向深度测序核查','归档编辑前后Sanger峰图对照与无抗性验证平板照片'],
+    ['智能基因编辑与细胞工厂设计','CRISPR多靶点精准编辑','CRISPRi多基因转录梯度弱化','核查多靶点共抑制条件下竞争支路副产物降幅','提交多靶点组合代谢流分配图与产率提升核算单'],
+    ['智能基因编辑与细胞工厂设计','标准化元件与动态基因线路','群体感应生长生产动态解耦开关','在台式罐补料条件下复验动态开关触发时点与摇瓶的一致性','留存诱导前背景表达检测单与摇瓶-台式罐放大对照表'],
+    ['智能基因编辑与细胞工厂设计','最小基因组与耐逆底盘重构','前噬菌体与转座不稳定区精简敲除','丝裂霉素C诱导胁迫检验精简底盘无噬菌体颗粒释放','归档基因组缺失位点坐标清册与稳定性传代对比表'],
+    ['智能基因编辑与细胞工厂设计','DBTL自动化铸造与微流控筛选','液体工作站高通量DNA组装编排','抽检对角孔位空白阴性对照排查气溶胶或移液交叉污染','留存液体工作站脚本版本号与多孔板质控热图'],
+    ['智能基因编辑与细胞工厂设计','无细胞体系快速原型验证','遗传防火墙与非天然氨基酸生物遏制','在10⁹细胞高接种量下开展无非天然氨基酸固体平板逃逸率挑战测试','归档生物遏制逃逸挑战实验原始计数表与风险评估单'],
+
+    ['代谢通量重编与蛋白质智能工程','基因组尺度代谢通量分析','GEM网络重构与FBA最大理论得率核算','采用通量变异性分析FVA排查替代最优路径与辅因子伪循环','保存基因敲除模拟结果表与碳收率理论上限对比图'],
+    ['代谢通量重编与蛋白质智能工程','限速途径强化与溢流阻断','乙酸乳酸溢流副产物削减改造','在高糖脉冲补料压力下复测工程株溶氧波动与副产有机酸峰值','归档改造株与出发株碳平衡核算对比表'],
+    ['代谢通量重编与蛋白质智能工程','辅因子再生与混合糖共利用','非粮木质纤维素混合糖同步转化','在真实秸秆酶解液基质中复验糠醛乙酸抑制物耐受与混合糖耗尽时间','提交秸秆酶解液抑制物耐受评估单与得率统计表'],
+    ['代谢通量重编与蛋白质智能工程','AI蛋白结构预测与分子对接','底物分子对接与热稳定性ΔΔG计算','对比单点与组合突变体的折叠自由能协同叠加效应','输出候选突变组合优先级清单与ΔΔG热图'],
+    ['代谢通量重编与蛋白质智能工程','工业酶定向进化与共固定化','多酶级联磁性微球与载体共固定化','检测连续反应洗脱液游离蛋白浓度排查酶脱落泄漏','留存10批次套用残余活力曲线与游离蛋白泄漏检测单'],
+    ['代谢通量重编与蛋白质智能工程','天然产物异源生物合成重构','中蒙药萜类黄酮P450途径酵母组装','核查酵母内质网膜定位与多步途径中间体蓄积比例','提交LC-MS定量谱图与异源合成路径收率平衡表'],
+
+    ['高密度发酵工艺与中试放大','大宗原料培养基响应面优化','Plackett-Burman与响应面RSM配方寻优','更换不同供应商玉米浆批次复测最优配方的产率稳健性','留存工业原料吨产单耗成本测算与降本对照表'],
+    ['高密度发酵工艺与中试放大','连续灭菌与无菌空气系统运行','实消与连消塔灭菌F0值热力核算','取连消出口样品开展37℃与30℃双温无菌保温7天挑战验证','归档连消维持管流速标定表与蒸汽节能核算单'],
+    ['高密度发酵工艺与中试放大','多级种子罐扩培与移种调度','摇瓶至多级种子罐种龄与接种量控制','对比提前2小时与推迟2小时移种对主罐产酸/产酶峰值时间的影响','归档多级种子罐扩培批次追踪单与无菌抽检记录'],
+    ['高密度发酵工艺与中试放大','补料分批高密度发酵调控','指数流加与DO-stat/pH-stat耦合补料','复验DO反跳联锁阈值与补料泵最小脉冲周期稳定性','保存DO-stat补料脉冲日志与残糖离线复核曲线'],
+    ['高密度发酵工艺与中试放大','染菌诊断应急与批次经济核算','尾气溶氧异常判读与杂菌噬菌体溯源','对取样阀、补料针阀及空气过滤器冷凝水逐点涂布排查死角','归档异常批次处置报告与车间消杀复产验证记录'],
+    ['高密度发酵工艺与中试放大','中试技术经济与项目风险管理','中试车间排程预算与放大FMEA风险评估','对照中试实测水电气表计读数校准吨产品制造成本敏感度模型','归档中试批直接成本敏感度表与公用工程负荷图'],
+
+    ['生物反应器设计与过程自动控制','反应器构型选型与流场剪切校核','搅拌槽多相流CFD流场与死区仿真','用示踪剂电导混匀实验实测混合时间校核CFD仿真预测精度','归档网格收敛性验证报告与挡板分布器改进图纸'],
+    ['生物反应器设计与过程自动控制','气液传质kLa与发酵热交换衡算','峰值发酵热负荷与夹套蛇管换热面积核算','复核最高环境湿球温度下冷却塔供水温度对主罐温控裕量的影响','提交夹套与内盘管水力压降计算及冷却水流量校核表'],
+    ['生物反应器设计与过程自动控制','跨尺度相似放大与生产线规划','工艺流程PFD与带控制点PID工程制图','逐项核对PID仪表联锁清单与设备接口尺寸一致性','归档受控版设备一览表与工艺仪表联锁逻辑矩阵'],
+    ['生物反应器设计与过程自动控制','在线电极标定与PID级联整定','转速-风量-罐压-纯氧四级溶氧级联整定','模拟补料泵启停与消泡剂滴加扰动测试溶氧控制回路恢复时间','归档溶氧分程切换参数表与纯氧单耗优化对比单'],
+    ['生物反应器设计与过程自动控制','PAT光谱软测量与ISA-88批控制','在线拉曼/近红外PLS底物产物软测量','监控跨批次光谱马氏距离异常值并触发离线HPLC抽样重校准','归档光谱预处理脚本与离线HPLC参比对账清单'],
+    ['生物反应器设计与过程自动控制','PAT光谱软测量与ISA-88批控制','ISA-88自动SIP/CIP顺控与防混流互锁编制','在纯水试车阶段逐项注入冷点温度不足与气源跌落故障测试联锁停机','保存CIP电导率/流速验收曲线与防混流阀互锁测试单'],
+    ['生物反应器设计与过程自动控制','动态过程机理仿真与缩小实验','双罐Scale-down底物溶氧梯度缩小模拟','比对缩小实验与工业罐批次副产物积累轨迹一致性','提交双罐缩小实验设计书与底盘耐梯度鲁棒性报告'],
+
+    ['生物分离纯化与生物药制剂开发','发酵液预处理与高压破壁复性','高压均质细胞破碎与包涵体稀释柱上复性','复核包涵体洗涤去杂纯度与复性后内毒素残留水平','归档包涵体洗涤电泳图与复性蛋白纯度收率台账'],
+    ['生物分离纯化与生物药制剂开发','切向流超滤浓缩与膜再生维护','截留分子量选型与TMP-通量拐点优化','检测透过液目标物漏出率并核算渗滤换液缓冲液消耗倍数','保存渗滤缓冲液消耗统计单与透过液漏出检测报告'],
+    ['生物分离纯化与生物药制剂开发','多模式色谱层析捕获与精纯','捕获-中度纯化-精纯三步正交层析集成','汇总三步层析前后总蛋白、比活、HCP、DNA及内毒素逐级清除总表','归档填料清洗再生验证单与寿命周期批次台账'],
+    ['生物分离纯化与生物药制剂开发','结晶真空冻干与三步收率核算','真空冷冻干燥共晶点测定与升华曲线设计','开展40℃加速稳定性试验复核冻干制剂残余水分、复溶浊度与效价保持率','提交冻干保护剂处方筛选单与加速稳定性复检表'],
+    ['生物分离纯化与生物药制剂开发','重组疫苗与靶向递药CMC开发','微流控脂质纳米粒LNP封装与粒径包封率表征','采用动态光散射DLS与RiboGreen荧光法复测冻融前后粒径与游离核酸泄漏率','归档LNP透射电镜形貌图与冻融稳定性复测记录'],
+    ['生物分离纯化与生物药制剂开发','天然产物提取与生物医用材料制备','中蒙药活性成分提取富集与可降解支架表征','按国标开展L929成纤维细胞CCK-8细胞毒性与支架孔隙率扫描电镜评价','归档提取物含量测定图谱与支架降解动力学曲线'],
+
+    ['GMP质量合规与绿色数智制造','洁净区环境监测与无菌模拟验证','A–D级洁净室悬浮粒子与沉降浮游菌监测','按季度绘制洁净室环境微生物趋势警戒图并复核优势菌谱鉴定结果','留存洁净室压差连续监控曲线与高效过滤器检漏报告'],
+    ['GMP质量合规与绿色数智制造','理化杂质谱与内毒素放行检验','SEC/CE-SDS纯度及HCP与残留DNA痕量检测','核查电子色谱工作站审计追踪日志确认无手动违规积分或序列重命名','保存原始电子图谱审计追踪复核单与对照品溯源表'],
+    ['GMP质量合规与绿色数智制造','偏差OOS调查与CAPA合规放行','ALCOA+数据完整性核查与OOS根因CAPA闭环','在后续连续3个生产批次中回访验证CAPA预防措施的实际执行效果','归档电子记录权限审计清单与CAPA培训签认记录'],
+    ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','ISO 14067全生命周期LCA碳足迹与TEA评估','对蒸汽单耗、电力排放因子及糖耗转化率开展±15%双因素敏感性分析','留存原料与能源排放因子数据库版本及核查说明'],
+    ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','ISO 14067全生命周期LCA碳足迹与TEA评估','核查不同原料路线与绿电替代情景下的边际减碳成本','输出多情景减碳路径对比表与技术经济可行性结论'],
+    ['GMP质量合规与绿色数智制造','多组学Python建模与数字孪生调控','贝叶斯培养基主动优化与发酵数字孪生MPC监控','评估在线模型预测控制对补料能耗与批次波动的改善幅度','提交MPC闭环对比批记录与在线漂移预警阈值单'],
   ]
+
+  // One-to-many branching sub-paths at levels 2->3 (task non-empty) and 3->4 (task === '' targets primary task)
+  const bioSubBranches = [
+    // 1. 分子表征与工业菌种创制
+    ['分子表征与工业菌种创制','特色工业微生物分离鉴定','无菌单菌落纯化与染色镜检','','梯度稀释涂布计数落于30–300 CFU有效区间且重复偏差受控'],
+    ['分子表征与工业菌种创制','特色工业微生物分离鉴定','无菌单菌落纯化与染色镜检','开展三区划线纯化与过氧化氢酶及氧化酶初筛','划线末端获得孤立单菌落且触酶反应现象明确'],
+    ['分子表征与工业菌种创制','特色工业微生物分离鉴定','益生菌耐酸耐胆盐表型筛选','测定候选益生菌自聚率与细胞表面疏水黏附特性','三次平行测定疏水黏附率RSD低于10%且数据可复现'],
+    ['分子表征与工业菌种创制','酶学活性与生物大分子测定','蛋白质电泳与纯度定量表征','','平行孔BCA吸光度RSD低于5%且空白对照无干扰'],
+    ['分子表征与工业菌种创制','酶学活性与生物大分子测定','蛋白质电泳与纯度定量表征','优化样品还原变性上样量并开展凝胶灰度积分扫描','主条带灰度占比清晰可量化且泳道无拖尾过载'],
+    ['分子表征与工业菌种创制','酶学活性与生物大分子测定','酶催化米氏动力学参数测定','','Lineweaver-Burk与非线性拟合Km偏差在允许范围内'],
+    ['分子表征与工业菌种创制','定向诱变与适应性进化育种','理化诱变致死率曲线与正突变初筛','建立高通量微孔板显色初筛并核算正突变率','初筛高产候选株经三次传代复筛产率保持稳定'],
+    ['分子表征与工业菌种创制','定向诱变与适应性进化育种','适应性实验室进化耐逆驯化','','连续传代驯化终点菌株表型回测无明显退化'],
+    ['分子表征与工业菌种创制','工程菌种建库保藏与复壮','三级种子库甘油冻存与冻干保藏','优化冻干保护剂配方并监控预冻与升华真空曲线','冻干菌粉形态疏松易复溶且复水活菌数达标'],
+    ['分子表征与工业菌种创制','工程菌种建库保藏与复壮','退化菌株单孢子纯化与活力复壮','','单孢子分离株形态特征与原始主库菌株保持一致'],
+    ['分子表征与工业菌种创制','色谱波谱多层次生物分析','高效液相色谱代谢物定量分析','优化发酵液离心除蛋白与微孔滤膜前处理流程','进样样品澄清无颗粒堵塞且目标峰基线平稳'],
+    ['分子表征与工业菌种创制','色谱波谱多层次生物分析','液质联用目标物结构确证','','正负离子模式下母离子加合峰与同位素丰度吻合'],
+
+    // 2. 基因工程与重组表达构建
+    ['基因工程与重组表达构建','多片段载体无缝组装','引物同源臂设计与高保真PCR扩增','开展梯度退火温度优化并回收纯化目标扩增片段','胶回收DNA浓度与纯度满足多片段等摩尔组装要求'],
+    ['基因工程与重组表达构建','多片段载体无缝组装','Golden Gate与Gibson等温组装','','菌落PCR筛选阳性转化子并验证插入方向正确'],
+    ['基因工程与重组表达构建','原核可溶性与包涵体表达','大肠杆菌诱导温度与IPTG梯度优化','实施低温长时诱导并对比超声破菌前后可溶组分','低温诱导下包涵体比例显著下降且可溶蛋白条带清晰'],
+    ['基因工程与重组表达构建','原核可溶性与包涵体表达','分子伴侣共表达与密码子适配','','双质粒共转化抗性平板菌落形态均一且传代稳定'],
+    ['基因工程与重组表达构建','酵母高密度分泌表达构建','毕赤酵母线性化整合与高拷贝筛选','开展MD与MM平板表型鉴定区分Mut+与Muts重组子','表型鉴定与AOX1位点PCR验证结果完全一致'],
+    ['基因工程与重组表达构建','酵母高密度分泌表达构建','信号肽切割效率与分泌瓶颈评测','','不同信号肽构建体胞外分泌滴度对比结论明确'],
+    ['基因工程与重组表达构建','哺乳动物CHO稳转株开发','无血清悬浮细胞转染与加压建株','优化电转脉冲参数并监测转染后48小时细胞活率恢复','加压筛池阶段细胞倍增时间稳定且目标蛋白表达量递增'],
+    ['基因工程与重组表达构建','哺乳动物CHO稳转株开发','单克隆源性影像验证与传代稳定性','','60代连续传代期间细胞比生长速率与代谢谱无漂移'],
+    ['基因工程与重组表达构建','重组菌株生物安全溯源管控','重组微生物风险分级与台账溯源','核查工程菌生物安全分级审批及跨室转移交接单','台账记录覆盖宿主、载体、抗性及存放位点无缺项'],
+    ['基因工程与重组表达构建','重组菌株生物安全溯源管控','基因工程实验废弃物高压灭活核验','','化学变色指示卡均匀变色且灭菌周期压力曲线合规'],
+    ['基因工程与重组表达构建','真核细胞器分选与抗凋亡改造','内质网折叠应激缓解与抗凋亡评估','','高密度培养平台期活细胞密度与存活率同步延长'],
+    ['基因工程与重组表达构建','真核细胞器分选与抗凋亡改造','内质网折叠应激缓解与抗凋亡评估','测定未折叠蛋白响应标志基因转录水平评估内质网压力','改造株UPR应激标志基因表达下降且分泌通量提升'],
+
+    // 3. 智能基因编辑与细胞工厂设计
+    ['智能基因编辑与细胞工厂设计','CRISPR多靶点精准编辑','sgRNA靶点评分与脱靶风险预测','设计同源臂修复供体并验证PAM突变防重复切割位点','供体序列同源臂长度与沉默突变设计无移码风险'],
+    ['智能基因编辑与细胞工厂设计','CRISPR多靶点精准编辑','单碱基编辑与无痕基因敲入验证','','温敏质粒消除后平板抗性复检确认完全脱质粒'],
+    ['智能基因编辑与细胞工厂设计','标准化元件与动态基因线路','启动子与RBS强度梯度库表征','绘制不同碳源与生长期下启动子表达动力学响应曲线','跨培养阶段元件相对强度排序稳定且批间CV达标'],
+    ['智能基因编辑与细胞工厂设计','标准化元件与动态基因线路','群体感应生长生产动态解耦开关','','动态切换阈值与目标产物合成速率匹配且无明显泄漏'],
+    ['智能基因编辑与细胞工厂设计','最小基因组与耐逆底盘重构','前噬菌体与转座不稳定区精简敲除','测定多轮大片段删减后底盘比生长速率与碳源利用率','精简底盘核心生长性能无衰减且外源质粒稳定性提升'],
+    ['智能基因编辑与细胞工厂设计','最小基因组与耐逆底盘重构','细胞膜与外排泵产物耐受性重塑','','高浓度产物胁迫下细胞膜完整性碘化丙啶染色占比达标'],
+    ['智能基因编辑与细胞工厂设计','DBTL自动化铸造与微流控筛选','液体工作站高通量DNA组装编排','生成多孔板样品条码映射并执行移液体积称重校准','移液精度误差在允许范围内且孔板追溯编码无冲突'],
+    ['智能基因编辑与细胞工厂设计','DBTL自动化铸造与微流控筛选','生物传感器偶联微流控液滴分选','','微液滴粒径分布均一且荧光分选门控假阳性率受控'],
+    ['智能基因编辑与细胞工厂设计','无细胞体系快速原型验证','裂解物无细胞多酶通路快速测试','优化能量再生缓冲体系与镁钾离子浓度延长体外反应时长','无细胞反应体系持续合成窗口稳定且批次重现性良好'],
+    ['智能基因编辑与细胞工厂设计','无细胞体系快速原型验证','遗传防火墙与非天然氨基酸生物遏制','','非天然氨基酸补加浓度梯度下工程菌生长恢复曲线正常'],
+
+    // 4. 代谢通量重编与蛋白质智能工程
+    ['代谢通量重编与蛋白质智能工程','基因组尺度代谢通量分析','GEM网络重构与FBA最大理论得率核算','开展基因敲除单双靶点模拟预测代谢重编程潜在靶标','候选敲除与过表达靶标排序合理且兼顾生长偶联特性'],
+    ['代谢通量重编与蛋白质智能工程','基因组尺度代谢通量分析','13C同位素示踪胞内代谢流反演','','蛋白水解氨基酸GC-MS碎片质量分布测定重复性良好'],
+    ['代谢通量重编与蛋白质智能工程','限速途径强化与溢流阻断','反馈抑制解除与多模块途径平衡','测定关键限速酶胞内比活力与中间代谢物蓄积水平','多模块表达强度匹配且限速步中间体无明显积聚'],
+    ['代谢通量重编与蛋白质智能工程','限速途径强化与溢流阻断','乙酸乳酸溢流副产物削减改造','','高糖补料阶段溶氧消耗平稳且主产物碳转化率提高'],
+    ['代谢通量重编与蛋白质智能工程','辅因子再生与混合糖共利用','NADPH/NADH氧化还原池平衡改造','定量测定胞内还原型与氧化型辅酶比值评估电子供给','高产期辅因子再生速率匹配产物合成需求且副产物下降'],
+    ['代谢通量重编与蛋白质智能工程','辅因子再生与混合糖共利用','非粮木质纤维素混合糖同步转化','','葡萄糖与木糖同步消耗曲线平滑且残糖达标'],
+    ['代谢通量重编与蛋白质智能工程','AI蛋白结构预测与分子对接','AlphaFold多聚体预测与活性口袋评估','利用界面接触图与进化保守性分析定位关键变构热点','活性口袋与二聚体界面保守残基标注清晰无误'],
+    ['代谢通量重编与蛋白质智能工程','AI蛋白结构预测与分子对接','底物分子对接与热稳定性ΔΔG计算','','结合自由能排序与理性设计突变体构象稳定性一致'],
+    ['代谢通量重编与蛋白质智能工程','工业酶定向进化与共固定化','聚焦饱和突变文库构建与MLDE寻优','建立序列-活性回归模型预测高活性组合突变体','预测集与实测酶活相关性高且迭代轮次筛选效率提升'],
+    ['代谢通量重编与蛋白质智能工程','工业酶定向进化与共固定化','多酶级联磁性微球与载体共固定化','','磁性微球外磁场回收快捷且重复套用无明显机械破损'],
+    ['代谢通量重编与蛋白质智能工程','天然产物异源生物合成重构','中蒙药萜类黄酮P450途径酵母组装','','目标天然活性产物标准品保留时间与二级质谱碎片吻合'],
+    ['代谢通量重编与蛋白质智能工程','天然产物异源生物合成重构','中蒙药萜类黄酮P450途径酵母组装','优化细胞色素P450与CPR还原酶配比及血红素前体供给','关键羟基化步骤转化率显著提升且副产物减少'],
+
+    // 5. 高密度发酵工艺与中试放大
+    ['高密度发酵工艺与中试放大','大宗原料培养基响应面优化','工业糖蜜玉米浆原料筛选与分消设计','测定不同批次玉米浆氨基氮与还原糖含量制定补正方案','原料批次波动补偿后发酵滴度变异系数受控'],
+    ['高密度发酵工艺与中试放大','大宗原料培养基响应面优化','Plackett-Burman与响应面RSM配方寻优','','中心组合设计残差正态性检验与预测区间验证通过'],
+    ['高密度发酵工艺与中试放大','连续灭菌与无菌空气系统运行','实消与连消塔灭菌F0值热力核算','核算板式换热器余热回收效率与维持罐温度波动幅值','冷热介质换热温差稳定且蒸汽消耗较实消明显降低'],
+    ['高密度发酵工艺与中试放大','连续灭菌与无菌空气系统运行','除菌空气滤芯完整性泡点与在位灭菌','','灭菌后疏水滤芯吹干压差正常且无冷凝水积液'],
+    ['高密度发酵工艺与中试放大','多级种子罐扩培与移种调度','摇瓶至多级种子罐种龄与接种量控制','建立二级种子罐离线镜检与在线尾气CO2联判移种指标','移种窗口判定客观一致且主发酵起酵迅速'],
+    ['高密度发酵工艺与中试放大','多级种子罐扩培与移种调度','压差无菌移种与管道蒸汽屏障操作','','移种管道蒸汽灭菌冷点温度达标且保压冷却无负压'],
+    ['高密度发酵工艺与中试放大','补料分批高密度发酵调控','指数流加与DO-stat/pH-stat耦合补料','依据比耗糖速率修正补料方程防止高密度后期底物溢流','发酵全程残糖受控在低水平且无乙酸等副产抑制'],
+    ['高密度发酵工艺与中试放大','补料分批高密度发酵调控','分阶段变温诱导与泡沫逃液防控','','诱导降温速率与消泡剂累计添加量处于工艺窗内'],
+    ['高密度发酵工艺与中试放大','染菌诊断应急与批次经济核算','尾气溶氧异常判读与杂菌噬菌体溯源','开展发酵液双层平板噬菌斑测定与杂菌镜检快速鉴别','准确区分细菌、酵母污染与噬菌体裂解并启动对应预案'],
+    ['高密度发酵工艺与中试放大','染菌诊断应急与批次经济核算','中试批次物料水电气单耗与收率复盘','','中试收率与小试偏差归因明确并形成下批参数清单'],
+    ['高密度发酵工艺与中试放大','中试技术经济与项目风险管理','中试车间排程预算与放大FMEA风险评估','','高RPN失效模式均落实预防监控指标与责任闭环'],
+    ['高密度发酵工艺与中试放大','中试技术经济与项目风险管理','中试车间排程预算与放大FMEA风险评估','核算蒸汽、冰水及压缩空气公用工程错峰负荷曲线','多罐并行排程无公用工程瓶颈且能耗峰值受控'],
+
+    // 6. 生物反应器设计与过程自动控制
+    ['生物反应器设计与过程自动控制','反应器构型选型与流场剪切校核','机械搅拌与气升式反应器选型设计','校核不同组合桨叶通气功率准数与液泛气速边界','操作气速远离液泛区且搅拌电机功率余量充足'],
+    ['生物反应器设计与过程自动控制','反应器构型选型与流场剪切校核','搅拌槽多相流CFD流场与死区仿真','','气含率与湍流耗散率云图清晰识别补料低速死区'],
+    ['生物反应器设计与过程自动控制','气液传质kLa与发酵热交换衡算','动态法与气体平衡法测定体积传质系数kLa','对比不同搅拌转速与通气比组合构建kLa操作曲面','实测kLa覆盖峰值摄氧需求且能耗配比合理'],
+    ['生物反应器设计与过程自动控制','气液传质kLa与发酵热交换衡算','峰值发酵热负荷与夹套蛇管换热面积核算','','总传热系数与污垢热阻取值合规且换热面积余量充分'],
+    ['生物反应器设计与过程自动控制','跨尺度相似放大与生产线规划','等kLa与等P/V准则跨尺度比例放大','核算工业大罐液柱静压对溶氧饱和度与尾气CO2分压影响','大罐通气背压与扫气风量补偿方案论证充分'],
+    ['生物反应器设计与过程自动控制','跨尺度相似放大与生产线规划','工艺流程PFD与带控制点PID工程制图','','洁净管路坡度、零死角阀门与呼吸器配置符合规范'],
+    ['生物反应器设计与过程自动控制','在线电极标定与PID级联整定','高温灭菌pH/DO/电容活细胞电极标定','比对在线电容生物量信号与离线细胞干重建立线性回归','在线活细胞密度预测误差受控且抗气泡干扰稳定'],
+    ['生物反应器设计与过程自动控制','在线电极标定与PID级联整定','转速-风量-罐压-纯氧四级溶氧级联整定','','各分程控制段平滑衔接无执行机构频繁抖动'],
+    ['生物反应器设计与过程自动控制','PAT光谱软测量与ISA-88批控制','在线拉曼/近红外PLS底物产物软测量','执行光谱基线校正与SNV预处理消除菌体浊度散射干扰','交叉验证决定系数R²达标且高菌浓区间预测稳健'],
+    ['生物反应器设计与过程自动控制','PAT光谱软测量与ISA-88批控制','ISA-88自动SIP/CIP顺控与防混流互锁编制','','顺控阶段转移条件完备且异常中断可安全回退'],
+    ['生物反应器设计与过程自动控制','动态过程机理仿真与缩小实验','双罐Scale-down底物溶氧梯度缩小模拟','','缩小实验定量揭示梯度胁迫对副产物与产率的敏感度'],
+    ['生物反应器设计与过程自动控制','动态过程机理仿真与缩小实验','双罐Scale-down底物溶氧梯度缩小模拟','调节旁路循环停留时间分布复现大罐补料局部过浓区','循环周期与大罐CFD混合时间分布吻合度高'],
+
+    // 7. 生物分离纯化与生物药制剂开发
+    ['生物分离纯化与生物药制剂开发','发酵液预处理与高压破壁复性','絮凝离心与错流微滤固液澄清','评估不同絮凝剂剂量对滤饼比阻与目标物吸附损失影响','清液透光率达标且絮凝引入杂质不干扰后续层析'],
+    ['生物分离纯化与生物药制剂开发','发酵液预处理与高压破壁复性','高压均质细胞破碎与包涵体稀释柱上复性','','复性氧化还原对比例与稀释终浓度控制无明显沉淀聚集'],
+    ['生物分离纯化与生物药制剂开发','切向流超滤浓缩与膜再生维护','截留分子量选型与TMP-通量拐点优化','设计等体积连续渗滤换液并监控电导率与pH置换终点','换液后缓冲体系电导pH达标且无蛋白剪切聚集'],
+    ['生物分离纯化与生物药制剂开发','切向流超滤浓缩与膜再生维护','超滤膜包在线清洗CIP与水通量NWP检定','','膜包保存液置换规范且跨批次复用清洗验证合格'],
+    ['生物分离纯化与生物药制剂开发','多模式色谱层析捕获与精纯','亲和与离子交换动态载量突破曲线测定','测定柱效理论塔板数与不对称因子验证层析柱装填质量','HETP与As双指标处于合格窗且峰形对称无沟流'],
+    ['生物分离纯化与生物药制剂开发','多模式色谱层析捕获与精纯','捕获-中度纯化-精纯三步正交层析集成','','各步层析收率与工艺杂质对数清除率衔接平衡'],
+    ['生物分离纯化与生物药制剂开发','结晶真空冻干与三步收率核算','过饱和度晶种控制结晶与粒度调控','优化晶种粒度与添加时机抑制二次爆发成核与细晶拖尾','晶体粒度分布集中且离心过滤洗涤耗时显著缩短'],
+    ['生物分离纯化与生物药制剂开发','结晶真空冻干与三步收率核算','真空冷冻干燥共晶点测定与升华曲线设计','','一次升华终判压力升测试合格且解析干燥水分受控'],
+    ['生物分离纯化与生物药制剂开发','重组疫苗与靶向递药CMC开发','重组亚单位/VLP动物疫苗纯化与佐剂配伍','评估抗原吸附率与不同储存温度下乳剂黏度稳定性','乳剂外观均一不分层且加速留样效价稳定'],
+    ['生物分离纯化与生物药制剂开发','重组疫苗与靶向递药CMC开发','微流控脂质纳米粒LNP封装与粒径包封率表征','','微流控总流速与水醇相比例窗口可稳定复现目标粒径'],
+    ['生物分离纯化与生物药制剂开发','天然产物提取与生物医用材料制备','中蒙药活性成分提取富集与可降解支架表征','','可降解水凝胶支架孔径分布与力学压缩模量符合设计'],
+    ['生物分离纯化与生物药制剂开发','天然产物提取与生物医用材料制备','中蒙药活性成分提取富集与可降解支架表征','测定大孔树脂静态与动态吸附解吸曲线优化洗脱醇度','树脂富集倍数高、洗脱曲线集中且溶剂回收率达标'],
+
+    // 8. GMP质量合规与绿色数智制造
+    ['GMP质量合规与绿色数智制造','洁净区环境监测与无菌模拟验证','A–D级洁净室悬浮粒子与沉降浮游菌监测','执行高效过滤器PAO检漏与风速换气次数年度确认','洁净区压差梯度与自净时间符合GMP分级标准'],
+    ['GMP质量合规与绿色数智制造','洁净区环境监测与无菌模拟验证','低pH孵育与除病毒纳滤验证及无菌灌装模拟','','无菌模拟灌装干预清单完整且全数培养无浑浊污染'],
+    ['GMP质量合规与绿色数智制造','理化杂质谱与内毒素放行检验','SEC/CE-SDS纯度及HCP与残留DNA痕量检测','完成分析方法专属性、定量限与精密度方法学确认','检测限与定量限满足药典残留控制要求且RSD合格'],
+    ['GMP质量合规与绿色数智制造','理化杂质谱与内毒素放行检验','鲎试剂动态显色内毒素与细胞相对效价测定','','平行线四参数拟合斜率比与EC50置信区间符合放行规程'],
+    ['GMP质量合规与绿色数智制造','偏差OOS调查与CAPA合规放行','ALCOA+数据完整性核查与OOS根因CAPA闭环','区分实验室差错与工艺偏差并执行阶段一二规范升级调查','调查流程严守审批时限且根因判定证据链完整无缺失'],
+    ['GMP质量合规与绿色数智制造','偏差OOS调查与CAPA合规放行','乳品食品HACCP关键控制点与批记录QA放行审核','','批生产与批检验记录数据交叉一致且偏差均已关闭'],
+    ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','发酵菌渣单细胞蛋白转化与母液水梯级回用','评估超滤与反渗透浓水盐分归趋并核算中水回用比例','浓水减量明显且工艺水梯级回用不影响菌体发酵性能'],
+    ['GMP质量合规与绿色数智制造','零废弃发酵资源化与碳足迹核算','高浓发酵废水UASB厌氧产沼与脱氮深度处理','','厌氧颗粒污泥活性稳定且沼气脱硫后硫化氢达标'],
+    ['GMP质量合规与绿色数智制造','多组学Python建模与数字孪生调控','转录代谢多组学通路富集与Python批次清洗建模','构建多批次发酵传感器时序对齐与异常段自动标注流水线','清洗后批次特征矩阵无缺失断层且动力学拟合稳定'],
+    ['GMP质量合规与绿色数智制造','多组学Python建模与数字孪生调控','贝叶斯培养基主动优化与发酵数字孪生MPC监控','','主动学习迭代轮次内最优配方滴度稳步抬升'],
+  ]
+
+  function ensureChild(parent, name) {
+    let item = parent.children.find(child => child.name === name)
+    if (!item) {
+      item = node(name)
+      parent.children.push(item)
+    }
+    return item
+  }
+
+  function applySubBranches(tree, branches) {
+    for (const [core, point, skill, task, criterion] of branches || []) {
+      const skillNode = tree.find(row => row.name === core)?.children.find(row => row.name === point)
+        ?.children.find(row => row.name === skill)
+      if (!skillNode) continue
+      const taskNode = task ? ensureChild(skillNode, task) : skillNode.children[0]
+      if (taskNode && criterion) ensureChild(taskNode, criterion)
+    }
+    return tree
+  }
+
+  function applyExtensions(tree, extensions) {
+    for (const entry of extensions || []) {
+      const [core, point, skill] = entry
+      const skillNode = tree.find(row => row.name === core)?.children.find(row => row.name === point)
+        ?.children.find(row => row.name === skill)
+      if (!skillNode) continue
+      if (entry.length === 5) {
+        const [, , , review, evidence] = entry
+        const criterion = skillNode.children[0]?.children[0]
+        if (!criterion) continue
+        const reviewNode = ensureChild(criterion, review)
+        if (evidence) ensureChild(reviewNode, evidence)
+      } else if (entry.length >= 6) {
+        const [, , , taskName, criterionName, review, evidence] = entry
+        const taskNode = taskName ? skillNode.children.find(child => child.name === taskName) : skillNode.children[0]
+        const criterion = criterionName ? taskNode?.children.find(child => child.name === criterionName) : taskNode?.children[0]
+        if (!criterion || !review) continue
+        const reviewNode = ensureChild(criterion, review)
+        if (evidence) ensureChild(reviewNode, evidence)
+      }
+    }
+    return tree
+  }
 
   function isBioMajor(major, school, workspace, id, bio) {
     if (!bio || workspace) return false
@@ -421,6 +764,7 @@
     const isBio = clean(ctx?.major).replace(/专业$/, '') === '生物制造'
     const dataset = isBio ? biomanufacturing : construction
     const notes = isBio ? bioCoreNotes : coreNotes
+    const subBranches = isBio ? bioSubBranches : constructionSubBranches
     const rows = dataset.filter(row => skills.has(row[2]))
     if (!rows.length) return []
     const tree = fromSheet([levels,...rows.map(row => row.slice(0,5))])
@@ -434,24 +778,161 @@
         {path:[core,point],course:matchedCourse,description:'结合'+point+'的工程实践要求，完成'+rows.filter(row => row[0] === core && row[1] === point).map(row => row[2]).join('、')+'。'},
         {path:[core,point,skill],course:matchedCourse,description:'训练任务：'+task+'。成果要求：'+criterion+'。'})
     }
-    return applyMetadata(tree,records)
+    applyMetadata(tree,records)
+    return applySubBranches(tree, subBranches)
   }
+  const constructionSubBranches = [
+    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','','构件命名与分类编码符合项目建模标准'],
+    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','核查模型轴网标高与结构建筑底图基准一致性','各专业模型共享坐标与楼层标高零偏移'],
+    ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','','管综净高满足设计限值并标注支吊架空间'],
+    ['装配式建造与生产','构件拆分设计','装配式构件拆分','核验预制构件接缝构造与预留灌浆套筒定位','拆分详图清晰标注接缝宽度与钢筋避让尺寸'],
+    ['智能施工组织与实施','施工计划编制','施工进度计划编排','校核关键线路工期浮时与劳动力机械峰值配置','进度计划资源均衡且关键节点工期可控'],
+    ['现场感知与智能测量','工程测量与定位','智能测量数据采集','执行全站仪闭合导线测量并核算平差精度','闭合差满足规范限值且观测手簿记录完整'],
+    ['工程质量与安全管控','质量安全巡检','质量安全巡检记录','跟踪高风险分部分项整改复验与闭环销项','整改前后影像资料齐全且责任人签认完整'],
+    ['智能装备与工地运维','机器人作业配置','建筑机器人路径配置','设置作业区边界围挡与急停联锁保护点位','试运行避障响应及时且安全联锁无失效'],
+  ]
+  const constructionExtensions = [
+    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','对比标高差异明细','按变更图号记录复核结论'],
+    ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','对比标高差异明细','归档楼层标高偏差校核表与模型版本日志'],
+    ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','复查碰撞处置结果','关联修订模型与闭合记录'],
+    ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','核验净高优化后的机电管线综合排布','输出管综剖面确认图与碰撞清零报告'],
+    ['现场感知与智能测量','工程测量与定位','智能测量数据采集','对照控制点复测','登记复测条件与偏差'],
+    ['工程质量与安全管控','质量安全巡检','质量安全巡检记录','复核隐患整改证据','填写销项依据和复查结论'],
+  ]
+
+  const bioAiCourseDefs = [
+    { code: '2315250250', name: '生物化学 B', aiName: '生物化学 B-AI课', category: '专业核心课', semester: '第 2 学年秋', credits: '4.0 学分', matchCourses: ['生物化学 B'] },
+    { code: '2315250270', name: '微生物学 B', aiName: '微生物学 B-AI课', category: '专业核心课', semester: '第 1 学年春', credits: '3.0 学分', matchCourses: ['微生物学 B'] },
+    { code: '2315250280', name: '遗传学 B', aiName: '遗传学 B-AI课', category: '专业核心课', semester: '第 3 学年秋', credits: '3.0 学分', matchCourses: ['遗传学 B'] },
+    { code: '2315260800', name: '基因工程', aiName: '基因工程-AI课', category: '上游核心技术', semester: '第 3 学年春', credits: '2.0 学分', matchCourses: ['基因工程'] },
+    { code: '2515270020', name: '智能基因编辑与合成生物学', aiName: '智能基因编辑与合成生物学-AI课', category: '上游核心技术', semester: '第 3 学年秋', credits: '2.0 学分', matchCourses: ['智能基因编辑与合成生物学'] },
+    { code: '2515270220', name: '代谢工程', aiName: '代谢工程-AI课', category: '上游核心技术', semester: '第 3 学年春', credits: '2.0 学分', matchCourses: ['代谢工程'] },
+    { code: '2515270100', name: '发酵工程与绿色制造技术', aiName: '发酵工程与绿色制造技术-AI课', category: '中游规模生产', semester: '第 2-3 学年', credits: '4.0 学分', matchCourses: ['发酵工程', '发酵工程绿色制造技术'] },
+    { code: '2515270070', name: '生物反应器设计与优化', aiName: '生物反应器设计与优化-AI课', category: '中游规模生产', semester: '第 3 学年春', credits: '2.0 学分', matchCourses: ['生物反应器设计与优化'] },
+    { code: '1915260340', name: '生物分离工程', aiName: '生物分离工程-AI课', category: '下游应用与跨专业', semester: '第 2 学年春', credits: '2.0 学分', matchCourses: ['生物分离工程'] },
+    { code: '2515270140', name: '生物药物设计与开发', aiName: '生物药物设计与开发-AI课', category: '下游应用与跨专业', semester: '第 3 学年春', credits: '2.0 学分', matchCourses: ['生物药物设计与开发', '精准智能递药与靶向治疗'] },
+    { code: '2515270150', name: '生物制品质量控制', aiName: '生物制品质量控制-AI课', category: '下游应用与跨专业', semester: '第 3 学年春', credits: '2.0 学分', matchCourses: ['生物制品质量控制'] },
+    { code: '2515270180', name: '生物制造与智能控制', aiName: '生物制造与智能控制-AI课', category: '下游应用与跨专业', semester: '第 3 学年秋', credits: '2.0 学分', matchCourses: ['生物制造与智能控制', '过程控制与自动化'] },
+  ]
+
+  const constructionAiCourseDefs = [
+    { code: 'B261306', name: '建筑信息模型基础', aiName: '建筑信息模型基础-智能体', category: '专业基础必修', semester: '第3学期', credits: '2 学分', matchCourses: ['建筑信息模型基础'] },
+    { code: 'B261307', name: '智能测量技术', aiName: '智能测量技术-智能体', category: '专业基础必修', semester: '第4学期', credits: '3 学分', matchCourses: ['智能测量技术'] },
+    { code: 'B261311', name: '智能建造施工技术', aiName: '智能建造施工技术-智能体', category: '专业核心必修', semester: '第5学期', credits: '3 学分', matchCourses: ['智能建造施工技术'] },
+    { code: 'B261314', name: '智能机械与机器人', aiName: '智能机械与机器人-智能体', category: '专业核心必修', semester: '第5学期', credits: '2 学分', matchCourses: ['智能机械与机器人'] },
+    { code: 'B261315', name: '建筑信息模型应用', aiName: '建筑信息模型应用-智能体', category: '专业核心必修', semester: '第6学期', credits: '3 学分', matchCourses: ['建筑信息模型应用'] },
+    { code: 'B261317', name: '工程项目智慧管理', aiName: '工程项目智慧管理-智能体', category: '专业核心必修', semester: '第6学期', credits: '3 学分', matchCourses: ['工程项目智慧管理'] },
+    { code: 'B261320', name: '装配式深化设计协同与应用', aiName: '装配式深化设计协同与应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', matchCourses: ['装配式深化设计协同与应用'] },
+    { code: 'B261321', name: '无人机智能建造应用', aiName: '无人机智能建造应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', matchCourses: ['无人机智能建造应用'] },
+    { code: 'B261322', name: '建筑机器人操作与维护', aiName: '建筑机器人操作与维护-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', matchCourses: ['建筑机器人操作与维护'] },
+    { code: 'B261324', name: '5G与物联网在智慧工地应用', aiName: '5G与物联网在智慧工地应用-智能体', category: '专业拓展选修', semester: '第4学期', credits: '2 学分', matchCourses: ['5G与物联网在智慧工地应用'] },
+    { code: 'B261327', name: '装配式建筑构件生产与管理', aiName: '装配式建筑构件生产与管理-智能体', category: '专业拓展选修', semester: '第5学期', credits: '2 学分', matchCourses: ['装配式建筑构件生产与管理'] },
+    { code: 'B261332', name: '钢结构BIM深化设计', aiName: '钢结构BIM深化设计-智能体', category: '专业拓展选修', semester: '第5学期', credits: '2 学分', matchCourses: ['钢结构BIM深化设计'] },
+    { code: 'B261338', name: '装配式混凝土构件深化设计', aiName: '装配式混凝土构件深化设计-智能体', category: '集中实践必修', semester: '第7学期', credits: '1 学分', matchCourses: ['装配式混凝土构件深化设计'] },
+    { code: 'B261340', name: '智慧工地平台部署与管理', aiName: '智慧工地平台部署与管理-智能体', category: '集中实践必修', semester: '第7学期', credits: '1 学分', matchCourses: ['智慧工地平台部署与管理'] },
+    { code: 'B261341', name: '建筑结构智能检测与健康监测', aiName: '建筑结构智能检测与健康监测-智能体', category: '集中实践必修', semester: '第7学期', credits: '1 学分', matchCourses: ['建筑结构智能检测与健康监测'] },
+  ]
+
+  function buildTreeFromRows(rows, notes, extensions, availableCourses = [], subBranches = []) {
+    if (!rows.length) return []
+    const tree = fromSheet([levels, ...rows.map(row => row.slice(0, 5))])
+    const courses = new Set(availableCourses)
+    const normalizeCourseName = value => clean(value).replace(/\s+/g, '')
+    const canonicalCourseMap = new Map([...courses].map(name => [normalizeCourseName(name), name]))
+    const records = []
+    for (const [core, point, skill, task, criterion, course] of rows) {
+      const matchedCourse = courses.size
+        ? (courses.has(course) ? course : (canonicalCourseMap.get(normalizeCourseName(course)) || course))
+        : course
+      records.push(
+        { path: [core], description: notes.get(core) || '' },
+        { path: [core, point], course: matchedCourse, description: '结合' + point + '的工程实践要求，完成' + rows.filter(row => row[0] === core && row[1] === point).map(row => row[2]).join('、') + '。' },
+        { path: [core, point, skill], course: matchedCourse, description: '训练任务：' + task + '。成果要求：' + criterion + '。' },
+      )
+    }
+    applyMetadata(tree, records)
+    applySubBranches(tree, subBranches)
+    applyExtensions(tree, extensions)
+    return tree
+  }
+
+  function aiCourses(ctx) {
+    const cleanMajor = clean(ctx?.major).replace(/专业$/, '')
+    const isBio = cleanMajor === '生物制造'
+    const isConstruction = cleanMajor === '智能建造工程'
+    if (!isBio && !isConstruction) return []
+    const dataset = isBio ? biomanufacturing : construction
+    const notes = isBio ? bioCoreNotes : coreNotes
+    const extensions = isBio ? bioExtensions : constructionExtensions
+    const subBranches = isBio ? bioSubBranches : constructionSubBranches
+    const normalizeName = value => clean(value).replace(/\s+/g, '')
+    const defs = isBio
+      ? bioAiCourseDefs.map(def => {
+          const live = Array.isArray(root.FutureLearningCenterData?.courses)
+            ? root.FutureLearningCenterData.courses.find(item => item.code === def.code || normalizeName(item.name) === normalizeName(def.name))
+            : null
+          return {
+            ...def,
+            name: live?.name || def.name,
+            category: live?.category || def.category,
+            semester: live?.semester || def.semester,
+            credits: live?.credits || def.credits,
+          }
+        })
+      : constructionAiCourseDefs
+    return defs.map(def => {
+      const matchSet = new Set(def.matchCourses.map(normalizeName))
+      const rows = dataset.filter(row => matchSet.has(normalizeName(row[5])))
+      const tree = buildTreeFromRows(rows, notes, extensions, [], subBranches)
+      const info = stats(tree)
+      return {
+        id: def.code,
+        code: def.code,
+        name: def.name,
+        aiName: def.aiName,
+        category: def.category,
+        semester: def.semester,
+        credits: def.credits,
+        matchCourses: [...def.matchCourses],
+        coreAbilities: [...new Set(rows.map(row => row[0]))],
+        supportingAbilities: [...new Set(rows.map(row => row[1]))],
+        skillCount: rows.length,
+        nodeCount: info.nodes,
+      }
+    }).filter(course => course.skillCount > 0)
+  }
+
+  function composeFromAiCourses(ctx, selectedIds) {
+    const pickedIds = new Set((selectedIds || []).map(value => clean(value)).filter(Boolean))
+    if (!pickedIds.size) throw new Error('请至少选择 1 门 AI 课。')
+    const catalog = aiCourses(ctx)
+    const selected = catalog.filter(course => pickedIds.has(course.id) || pickedIds.has(course.name))
+    if (!selected.length) throw new Error('未找到所选 AI 课对应的课程能力图谱。')
+    const cleanMajor = clean(ctx?.major).replace(/专业$/, '')
+    const isBio = cleanMajor === '生物制造'
+    const dataset = isBio ? biomanufacturing : construction
+    const notes = isBio ? bioCoreNotes : coreNotes
+    const extensions = isBio ? bioExtensions : constructionExtensions
+    const subBranches = isBio ? bioSubBranches : constructionSubBranches
+    const normalizeName = value => clean(value).replace(/\s+/g, '')
+    const courseAliasMap = new Map()
+    for (const course of selected) {
+      for (const alias of course.matchCourses) courseAliasMap.set(normalizeName(alias), course.name)
+    }
+    const rows = dataset
+      .filter(row => courseAliasMap.has(normalizeName(row[5])))
+      .map(row => [row[0], row[1], row[2], row[3], row[4], courseAliasMap.get(normalizeName(row[5])) || row[5]])
+    const tree = buildTreeFromRows(rows, notes, extensions, ctx?.courses || [], subBranches)
+    if (!tree.length) throw new Error('所选 AI 课暂未包含可复用的能力节点。')
+    return { tree, courses: selected, stats: stats(tree) }
+  }
+
   function initialTree(ctx) {
     const cleanMajor = clean(ctx?.major).replace(/专业$/, '')
     if (!ctx?.scope || (cleanMajor !== '智能建造工程' && cleanMajor !== '生物制造')) return []
     const tree = localTree(ctx)
-    const extensions = cleanMajor === '生物制造' ? bioExtensions : [
-      ['数字建模与设计协同','建筑信息建模','BIM模型创建与校核','对比标高差异明细','按变更图号记录复核结论'],
-      ['数字建模与设计协同','跨专业图模协同','多专业模型协同检查','复查碰撞处置结果','关联修订模型与闭合记录'],
-      ['现场感知与智能测量','工程测量与定位','智能测量数据采集','对照控制点复测','登记复测条件与偏差'],
-      ['工程质量与安全管控','质量安全巡检','质量安全巡检记录','复核隐患整改证据','填写销项依据和复查结论'],
-    ]
-    for (const [core,point,skill,review,evidence] of extensions) {
-      const criterion = tree.find(row => row.name === core)?.children.find(row => row.name === point)
-        ?.children.find(row => row.name === skill)?.children[0]?.children[0]
-      if (criterion) criterion.children.push({name:review,children:[node(evidence)]})
-    }
-    return tree
+    const extensions = cleanMajor === '生物制造' ? bioExtensions : constructionExtensions
+    return applyExtensions(tree, extensions)
   }
   async function readMaterials(files) {
     const selected = Array.from(files || [])
@@ -519,5 +1000,5 @@
       return generated(JSON.parse(output),data.maxDepth)
     } finally {session.destroy()}
   }
-  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, initialTree, readMaterials, generated, instructions, format, browserAvailable, browserTree}
+  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, initialTree, aiCourses, composeFromAiCourses, readMaterials, generated, instructions, format, browserAvailable, browserTree}
 })(globalThis)

@@ -35,8 +35,24 @@
     }
     state.revisionNoteSeedVersion=1;return true
   }
+  const initializeActivityPresets=state=>{
+    if(!Array.isArray(D.activityPresets)||!D.activityPresets.length)return false
+    const plans=[{...D.existing,id:'existing'},state.draft,...(state.drafts||[]),...(state.results||[])].filter(plan=>plan&&plan.activitySeedPolicy!=='blank'&&!(state.deletedPlanIds||[]).includes(plan.id)&&!(plan.id==='existing'&&state.existingPlanHidden))
+    const initialized=Object.values(state.planRecords||{}).some(record=>record.activity?.some(item=>item.provenance?.kind==='generated-activity-scenario'))
+    if(state.activitySeedVersion===1&&(initialized||!plans.length))return false
+    const presets=D.activityPresets||[],lastDate=Math.max(...presets.map(n=>Date.parse(n.at)))
+    for(const plan of plans){
+      const record=ensureRecord(state,plan.id),boundary=Date.parse(plan.savedAt||plan.updatedAt),shift=Number.isFinite(boundary)&&boundary<=lastDate?lastDate-boundary+7*86400000:0
+      for(const preset of presets){
+        const id='preset-'+preset.id;if(record.activity.some(a=>a.id===id))continue
+        const at=new Date(Date.parse(preset.at)-shift).toISOString()
+        record.activity.push(cleanActivity({id,type:preset.type,action:preset.action,module:preset.module,object:preset.object,detail:preset.detail,at,actor:preset.actor,provenance:{kind:'generated-activity-scenario',version:1,source:'TalentPlanData.activityPresets',generatedAt:'2026-12-14'}},plan.id))
+      }
+    }
+    state.activitySeedVersion=1;return true
+  }
   const cleanChange=value=>value===undefined?undefined:value===null||['string','number','boolean'].includes(typeof value)?value:typeof value==='object'?copy(value):String(value)
-  const cleanActivity=(row,planId)=>({id:row.id,planId,type:activityTypes.some(t=>t.id===row.type)?row.type:'legacy',action:textValue(row.action),module:textValue(row.module),object:textValue(row.object),detail:textValue(row.detail),at:textValue(row.at),actor:cleanActor(row.actor),...(row.before!==undefined?{before:cleanChange(row.before)}:{}),...(row.after!==undefined?{after:cleanChange(row.after)}:{})})
+  const cleanActivity=(row,planId)=>({id:row.id,planId,type:activityTypes.some(t=>t.id===row.type)?row.type:'legacy',action:textValue(row.action),module:textValue(row.module),object:textValue(row.object),detail:textValue(row.detail),at:textValue(row.at),actor:cleanActor(row.actor),...(row.before!==undefined?{before:cleanChange(row.before)}:{}),...(row.after!==undefined?{after:cleanChange(row.after)}:{}),...(row.provenance?.kind==='generated-activity-scenario'?{provenance:{kind:row.provenance.kind,version:1,source:textValue(row.provenance.source),generatedAt:textValue(row.provenance.generatedAt)}}:{})})
   const appendActivity=(state,planId,fields,actor)=>{
     const row=cleanActivity({...fields,id:uid('activity'),at:new Date().toISOString(),actor},planId)
     ensureRecord(state,planId).activity.push(row);return row
@@ -164,7 +180,7 @@
   const majorOptions = d => (root.TalentPlanStandards?.majors||[]).filter(m=>m.level===d.level)
   const blank = () => ({version:1,draft:null,results:[]})
   const createDraft = (mode='upload') => ({
-    id:uid('plan'), mode, revisionNotesPolicy:'blank', templateId:'undergraduate-school', step:1, name:'智能建造工程2026级人才培养方案', major:'智能建造工程', code:'240302', year:'2026', level:'职业本科', years:4,
+    id:uid('plan'), mode, revisionNotesPolicy:'blank', activitySeedPolicy:'blank', templateId:'undergraduate-school', step:1, name:'智能建造工程2026级人才培养方案', major:'智能建造工程', code:'240302', year:'2026', level:'职业本科', years:4,
     region:'辽宁省', direction:'数字建造与智慧施工', source:null, standardId:'gb-goals', jobIds:[],courseIds:[],customCourses:[], relations:[], chapters:{},chapterHtml:{}, baseline:{},citations:[],history:[], generated:false, updatedAt:new Date().toISOString()
   })
   const validateFile = file => !/\.(pdf|docx|txt)$/i.test(file.name || '') ? '支持 PDF、DOCX、TXT 文件' : !file.size ? '文件为空，请重新选择' : file.size > 30*1024*1024 ? '文件不能超过 30 MB' : ''
@@ -301,6 +317,7 @@
     if(!value || typeof value!=='object' || Array.isArray(value))return null
     const defaults=createDraft(),d={...defaults,...value}
     if(value.revisionNotesPolicy!=='blank')delete d.revisionNotesPolicy
+    if(value.activitySeedPolicy!=='blank')delete d.activitySeedPolicy
     for(const key of ['id','name','major','code','year','level','region','direction','updatedAt'])d[key]=typeof value[key]==='string'?value[key]:defaults[key]
     if(!['普通本科','职业本科','高职专科','中职'].includes(d.level))d.level='职业本科'
     d.years=Number.isFinite(Number(value.years))&&Number(value.years)>=1&&Number(value.years)<=8?Number(value.years):defaults.years
@@ -338,11 +355,12 @@
     if(d.step>3 && validateStep(d,3))d.step=3
     return d
   }
-  const sanitize = value => value?.version===1 ? migrateRecords({version:1,...(value.revisionNoteSeedVersion===1?{revisionNoteSeedVersion:1}:{}),...(value.existingPlanHidden===true?{existingPlanHidden:true}:{}),...(Array.isArray(value.deletedPlanIds)?{deletedPlanIds:[...new Set(value.deletedPlanIds.filter(id=>typeof id==='string'))]}:{}),draft:sanitizeDraft(value.draft),...(Array.isArray(value.drafts)?{drafts:value.drafts.map(sanitizeDraft).filter(Boolean).slice(-10)}:{}),results:Array.isArray(value.results)?value.results.filter(r=>r && typeof r.id==='string' && r.chapters && typeof r.chapters==='object').map(sanitizeDraft).filter(Boolean).slice(-30):[],planRecords:value.planRecords}) : blank()
+  const sanitize = value => value?.version===1 ? migrateRecords({version:1,...(value.revisionNoteSeedVersion===1?{revisionNoteSeedVersion:1}:{}),...(value.activitySeedVersion===1?{activitySeedVersion:1}:{}),...(value.existingPlanHidden===true?{existingPlanHidden:true}:{}),...(Array.isArray(value.deletedPlanIds)?{deletedPlanIds:[...new Set(value.deletedPlanIds.filter(id=>typeof id==='string'))]}:{}),draft:sanitizeDraft(value.draft),...(Array.isArray(value.drafts)?{drafts:value.drafts.map(sanitizeDraft).filter(Boolean).slice(-10)}:{}),results:Array.isArray(value.results)?value.results.filter(r=>r && typeof r.id==='string' && r.chapters && typeof r.chapters==='object').map(sanitizeDraft).filter(Boolean).slice(-30):[],planRecords:value.planRecords}) : blank()
   const load = storage => {try{return sanitize(JSON.parse(storage.getItem(storageKey)))}catch{return blank()}}
   const mergeState=(current,remote,lastSavedStamp)=>{
     const next=copy(current),latest=sanitize(remote)
     if(latest.revisionNoteSeedVersion===1)next.revisionNoteSeedVersion=1
+    if(latest.activitySeedVersion===1)next.activitySeedVersion=1
     const records=mergeRecords(migrateRecords(next).planRecords,latest.planRecords);if(Object.keys(records).length)next.planRecords=records
     const deleted=new Set([...(next.deletedPlanIds||[]),...(latest.deletedPlanIds||[])])
     if(deleted.size)next.deletedPlanIds=[...deleted]
@@ -355,7 +373,7 @@
     const results=new Map([...latest.results,...(next.results||[])].map(r=>[r.id,r]))
     const drafts=new Map([...(latest.drafts||[]),...(next.drafts||[])].map(d=>[d.id,d]))
     if(latest.draft && next.draft && latest.draft.id===next.draft.id && lastSavedStamp && latest.draft.updatedAt!==lastSavedStamp){
-      drafts.set(latest.draft.id,latest.draft);next.draft.id=uid('plan');next.draft.history=[];next.draft.revisionNotesPolicy='blank';Object.assign(ensureRecord(next,next.draft.id),{sourcePlanId:latest.draft.id,relation:'conflict'})
+      drafts.set(latest.draft.id,latest.draft);next.draft.id=uid('plan');next.draft.history=[];next.draft.revisionNotesPolicy='blank';next.draft.activitySeedPolicy='blank';Object.assign(ensureRecord(next,next.draft.id),{sourcePlanId:latest.draft.id,relation:'conflict'})
       appendActivity(next,next.draft.id,{type:'create',action:'保留多窗口修订分支',module:'方案管理',object:next.draft.name,detail:'另一窗口已更新同一草稿，当前修改作为独立草稿保存'},null)
     }else if(latest.draft && latest.draft.id!==next.draft?.id && (latest.draft.source||latest.draft.jobIds.length||latest.draft.generated))drafts.set(latest.draft.id,latest.draft)
     drafts.delete(next.draft?.id)
@@ -363,5 +381,5 @@
     return next
   }
   const exportHtml = d => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${esc(d.name)}</title><style>body{font-family:Arial,'Microsoft YaHei',sans-serif;max-width:800px;margin:40px auto;color:#223;line-height:1.9}h1{text-align:center}h2{font-size:20px;border-bottom:1px solid #ddd;padding-top:20px}p{white-space:pre-wrap}small{color:#667}table{border-collapse:collapse;width:100%;margin:18px 0}td,th{border:1px solid #ccd4df;padding:7px;text-align:left}th{background:#f2f5fa}img{max-width:100%;height:auto}li{margin:4px 0}</style></head><body><h1>${esc(d.name)}</h1><p>${esc(d.major)} · ${esc(d.code)} · ${esc(d.level)} · ${esc(d.year)}级</p>${chapterDefs(d).map((c,i)=>`<section><h2>${i+1}. ${esc(c.title)}</h2>${root.TalentPlanRichText?root.TalentPlanRichText.chapter(d,c.id):`<p>${esc(d.chapters[c.id]||'待补充')}</p>`}</section>`).join('')}<h2>参考依据</h2>${(d.citations||[]).map(c=>`<p>${esc(c.source)} · ${esc(c.section)} · ${esc(c.level)}<br>${esc(c.url)}</p>`).join('') || '<p>暂无已引用资料</p>'}<small>本文件为培养方案建议稿，具体要求以学校审定版本为准。</small></body></html>`
-  root.TalentPlanModel={activityTypes,roleLabel,actorLabel,canEditRevisions,planById,planRecord,ensureRecord,initializeRevisionNotes,appendActivity,activityList,saveRevision,mergeRecords,majorOptions,addChapter,renameChapter,moveChapter,removeChapter,courseCatalog,addCourse,courseHours,mergeState,replaceSource,regenerate,templates,engineeringOutcomes,chapterRules,isEngineering,storageKey,copy,esc,uid,undergraduate,chapterDefs,references,createDraft,parseText,validateFile,selectedJobs,selectedCourses,match,metrics,validateStep,generate,insertReference,snapshot,sanitize,load,exportHtml,blank}
+  root.TalentPlanModel={activityTypes,roleLabel,actorLabel,canEditRevisions,planById,planRecord,ensureRecord,initializeRevisionNotes,initializeActivityPresets,appendActivity,activityList,saveRevision,mergeRecords,majorOptions,addChapter,renameChapter,moveChapter,removeChapter,courseCatalog,addCourse,courseHours,mergeState,replaceSource,regenerate,templates,engineeringOutcomes,chapterRules,isEngineering,storageKey,copy,esc,uid,undergraduate,chapterDefs,references,createDraft,parseText,validateFile,selectedJobs,selectedCourses,match,metrics,validateStep,generate,insertReference,snapshot,sanitize,load,exportHtml,blank}
 })(globalThis)

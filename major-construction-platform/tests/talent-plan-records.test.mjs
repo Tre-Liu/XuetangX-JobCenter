@@ -92,7 +92,10 @@ test('release-note dialog exposes editing only to the responsible role while ope
  assert.match(editable,/data-tp="new-revision"/);assert.match(editable,/data-tp="edit-revision"/)
  assert.doesNotMatch(readonly,/data-tp="(?:new|edit|save)-revision"/);assert.match(readonly,/只读/)
  const activity=V.recordDialog({...base,identity:leader,recordDialog:{kind:'activity',planId:s.draft.id,keyword:'',type:''}})
- assert.match(activity,/data-record-search/);assert.match(activity,/data-record-filter/);assert.doesNotMatch(activity,/data-tp="save-revision"/)
+ assert.match(activity,/data-record-search/);assert.doesNotMatch(activity,/data-record-filter/);assert.doesNotMatch(activity,/tp-record-identity/);assert.doesNotMatch(activity,/data-tp="save-revision"/)
+ assert.match(activity,/<table class="tp-activity-table">/)
+ for(const header of ['操作内容','操作人','功能模块','操作说明','操作时间'])assert.match(activity,new RegExp(`<th[^>]*>${header}</th>`))
+ assert.doesNotMatch(activity,/<th[^>]*>操作类型<\/th>/)
  for(const html of [editable,readonly,activity])assert.doesNotMatch(html,/演示|Demo|demo|模拟数据|示例数据|测试数据/)
 })
 
@@ -341,4 +344,37 @@ test('an initialization marker without any generated notes recovers eligible pla
  const partial=state();partial.revisionNoteSeedVersion=1;partial.planRecords={existing:M.copy(M.planRecord(s,'existing'))}
  delete partial.draft.revisionNotesPolicy
  assert.equal(M.initializeRevisionNotes(partial),false);assert.equal(M.planRecord(partial,partial.draft.id).revisionNotes.length,0)
+})
+
+test('activity presets populate existing plans with all talent-plan operations once and without forbidden demo wording',()=>{
+ const s=state();delete s.draft.activitySeedPolicy
+ M.appendActivity(s,s.draft.id,{type:'generate',action:'生成方案建议稿',module:'方案管理',detail:'按结构化规则组织12个章节'},leader)
+ assert.equal(M.initializeActivityPresets(s),true)
+ const list=M.activityList(s,s.draft.id,{})
+ assert.equal(list.length,36)
+ assert.equal(M.activityList(s,'existing',{}).length,35)
+ const modules=new Set(list.map(x=>x.module))
+ for(const mod of ['培养目标','毕业要求','课程管理','培养目标与毕业要求矩阵','课程与毕业要求矩阵','支撑等级权重规则','版本管理'])assert.ok(modules.has(mod),mod)
+ assert.equal(M.activityList(s,s.draft.id,{keyword:'课程管理'}).length,9)
+ const html=V.recordDialog({state:s,identity:leader,recordDialog:{kind:'activity',planId:s.draft.id,keyword:'',type:''}})
+ assert.match(html,/共 36 条操作记录/)
+ assert.doesNotMatch(html,/演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+ const restored=M.sanitize(s)
+ assert.equal(restored.activitySeedVersion,1)
+ assert.equal(M.initializeActivityPresets(restored),false)
+ assert.equal(M.activityList(restored,s.draft.id,{}).length,36)
+})
+
+test('plan cards display only the single latest operation record',()=>{
+ const s=state()
+ const older=M.appendActivity(s,s.draft.id,{type:'import',action:'载入现有培养方案',module:'方案管理',detail:'旧操作'},leader)
+ older.at='2026-10-16T09:00:00.000Z'
+ const latest=M.appendActivity(s,s.draft.id,{type:'generate',action:'生成方案建议稿',module:'方案管理',detail:'最新操作'},leader)
+ latest.at='2026-10-16T10:00:00.000Z'
+ s.existingPlanHidden=true
+ const html=V.home({state:s,identity:leader})
+ const previews=html.match(/class="tp-activity-preview"/g)||[]
+ assert.equal(previews.length,1)
+ assert.match(html,/生成方案建议稿/)
+ assert.doesNotMatch(html,/载入现有培养方案/)
 })

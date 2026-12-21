@@ -2689,18 +2689,21 @@
   content: "";
 }
 
-.portrait-detail-dialog [data-portrait-recommended-courses] {
+.portrait-detail-dialog [data-portrait-recommended-courses],
+.portrait-detail-dialog [data-portrait-hot-regions] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
 }
 
-.portrait-detail-dialog [data-portrait-recommended-courses] h3 {
+.portrait-detail-dialog [data-portrait-recommended-courses] h3,
+.portrait-detail-dialog [data-portrait-hot-regions] h3 {
   margin-bottom: 0;
 }
 
-.portrait-course-tags {
+.portrait-course-tags,
+.portrait-region-tags {
   display: flex;
   flex-wrap: wrap;
   flex: 1 1 260px;
@@ -2711,7 +2714,8 @@
   list-style: none;
 }
 
-.portrait-course-tags li {
+.portrait-course-tags li,
+.portrait-region-tags li {
   min-width: 0;
   max-width: 100%;
   padding: 3px 9px;

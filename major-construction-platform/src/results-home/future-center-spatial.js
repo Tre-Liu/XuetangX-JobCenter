@@ -136,11 +136,11 @@
         y: 24.5,
         accent: '#06b6d4',
         targetTab: 'resource-courseware',
-        tagline: '交互课件 · 百宝箱 · 智能体 · 任务库',
-        summary: '汇聚沉浸式仿真课件、分课程教学微工具、学科智能体及学习型工作任务库，支撑课岗转化与混合式教学。',
+        tagline: '交互课件 · 百宝箱 · 智能体 · 任务库 · 课程资源',
+        summary: '汇聚沉浸式仿真课件、分课程教学微工具、学科智能体、学习型工作任务库及全周期课程资源，支撑课岗转化与混合式教学。',
         metrics: [
           { label: '交互课件', value: `${courseware.length || 5} 套` },
-          { label: '教学工具', value: `${toolbox.length || 46} 个` },
+          { label: '课程资源', value: `${(data.courseResources || []).length || 30} 门` },
           { label: '智能体 / 任务', value: `${agents.length || 6} / ${tasks.length || 8}` },
         ],
         subLinks: [
@@ -148,6 +148,7 @@
           { label: '教学百宝箱', desc: '按课程与场景聚合的教学微工具库', tab: 'resource-toolbox' },
           { label: '智能体', desc: '学科导学、实验诊断与工艺分析智能体', tab: 'resource-agents' },
           { label: '学习任务库', desc: '衔接岗位典型任务的课程工作任务库', tab: 'resource-tasks' },
+          { label: '课程资源', desc: '按学期与课程类型编排的全周期课程资源矩阵', tab: 'resource-courses' },
         ],
         connections: ['hub', 'problem', 'industry', 'learning'],
       },
@@ -246,8 +247,8 @@
         y: 71.5,
         accent: '#2563eb',
         targetTab: 'decision-overview',
-        tagline: '专业全局概览 · AI课程运行 · 个性化学习路径',
-        summary: decision.subtitle || '贯通生物制造专业全局概览、AI课程运行监测与学生个性化学习路径的数智决策驾驶舱。',
+        tagline: '专业全局概览 · 专业达成度分析 · AI课程运行 · 个性化学习路径',
+        summary: decision.subtitle || '贯通生物制造专业全局概览、专业达成度分析、AI课程运行监测与学生个性化学习路径的数智决策驾驶舱。',
         metrics: [
           { label: '毕业指标覆盖', value: decisionKpis[0]?.value || '12 / 12' },
           { label: '实践学分占比', value: decisionKpis[1]?.value || '30.0%' },
@@ -255,6 +256,7 @@
         ],
         subLinks: [
           { label: '专业全局概览', desc: '培养目标、毕业要求、课程体系与数智资源映射', tab: 'decision-overview' },
+          { label: '专业达成度分析', desc: '毕业要求雷达对比、指标点达成与支撑课程明细', tab: 'decision-attainment' },
           { label: 'AI课程运行', desc: 'AI课程调用态势、智能体筛选与课程活跃排行', tab: 'decision-ai-course' },
           { label: '个性化学习路径', desc: '自适应学习方案、知识点热力与学生成长画像', tab: 'decision-learning-path' },
         ],
@@ -1867,6 +1869,7 @@
             edges: model.edges,
             intro: false,
             industryEnabled: true,
+            majorName: this.data?.majorName || '生物制造专业',
             wheelZoom: 'pinch',
           })
         } else if (stage) {

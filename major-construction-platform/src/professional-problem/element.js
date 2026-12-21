@@ -1,666 +1,2234 @@
+// Problem Graph (问题图谱) Web Component — fishbone design restored from 3图谱-8.html.
 ;(function (root) {
   if (!root.customElements || customElements.get('professional-problem-graph')) return
-  const model = root.ProfessionalProblemModel, fish = root.ProfessionalProblemFishbone, esc = fish.escape
-  const getWings = () => root.ProfessionalProblemWings
-  const button = (action,label,attrs='') => '<button type="button" data-pp="'+action+'" '+attrs+'>'+label+'</button>'
-  const primary = 'class="pp-primary"'
-  const tool = (action,title,label) => button(action,label,'aria-label="'+title+'" title="'+title+'"')
-  const themeKey = 'professional-problem:theme', viewKey = 'professional-problem:view'
-  const levels = fish.levels, pathKey = fish.pathKey, maxDepth = model.maxDepth || 5
-  const pathAttr = path => path.join('.')
-  const parsePath = value => value ? String(value).split('.').map(Number) : null
-  const samePath = (a,b) => (a ? pathAttr(a) : '')===(b ? pathAttr(b) : '')
-  const pointSelector = (i,path) => '.pp-scene [data-pp="point"][data-i="'+i+'"][data-path="'+pathAttr(path)+'"]'
+  const model = root.ProfessionalProblemModel
+  const fish = root.ProfessionalProblemFishbone
+  const esc = fish.escape
+  const levels = fish.levels
+  const pathKey = fish.pathKey
+  const maxDepth = model.maxDepth || 5
+  const themeKey = 'professional-problem:theme'
+  const presetDims = ['产业发展', '岗位动态', '技术演进', '社会共性', '人才培养', '政策标准', '其他']
+
+  const pathAttr = path => (path ? path.join('.') : '')
+  const parsePath = value => (value !== undefined && value !== null && value !== '' ? String(value).split('.').map(Number) : null)
+  const samePath = (a, b) => pathAttr(a) === pathAttr(b)
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+  const f1 = v => Math.round(v * 10) / 10
+
+  const TYPE_COLOR = {
+    pdf: '#d9483b',
+    doc: '#2b6fd9',
+    docx: '#2b6fd9',
+    xls: '#1f9d6b',
+    xlsx: '#1f9d6b',
+    ppt: '#de7a2e',
+    pptx: '#de7a2e',
+    txt: '#6b7a99',
+    md: '#6b7a99',
+  }
+
+  const ICONS = {
+    view: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',
+    edit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg>',
+    imp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M8 5v5.5M5.5 8.5L8 11l2.5-2.5"/></svg>',
+    ai: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M7 1.8l1.2 3.3 3.3 1.2-3.3 1.2L7 10.8 5.8 7.5 2.5 6.3l3.3-1.2zM12 9.5l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/></svg>',
+    aiLg: '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
+    aiDlg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
+    impLg: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V10"/><path d="M19.5 4.5L12 12M12 7.5V12h4.5"/></svg>',
+    impDlg: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V10"/><path d="M19.5 4.5L12 12M12 7.5V12h4.5"/></svg>',
+    upload: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h-.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 17.6 9 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 12.5v8M9 15l3-3 3 3"/></svg>',
+    close: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    closeSm: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    zoomIn: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>',
+    zoomFit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
+    zoomOut: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
+    moon: '<svg class="moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M16.2 12.4A6.8 6.8 0 0 1 7.6 3.8a6.8 6.8 0 1 0 8.6 8.6z"/></svg>',
+    sun: '<svg class="sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10h1.8M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M4.5 15.5l1.3-1.3M14.2 5.8l1.3-1.3"/></svg>',
+    download: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5M5.3 7.5 8 10.2l2.7-2.7M2.8 11.5v1.3a1 1 0 0 0 1 1h8.4a1 1 0 0 0 1-1v-1.3"/></svg>',
+    chevron: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 6.2 3.5 3.6 3.5-3.6"/></svg>',
+    image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5" fill="currentColor" stroke="none"/><path d="m21 16-5-5-4 4-2.5-2.5L4 18"/></svg>',
+  }
+
+  const button = (action, label, attrs = '') => '<button type="button" data-pp="' + action + '" ' + attrs + '>' + label + '</button>'
+  const primary = 'class="btn-pri pp-primary"'
+  const secondary = 'class="btn-sec"'
+
   let instance = 0
+
   class ProfessionalProblemGraph extends HTMLElement {
     constructor() {
       super()
-      this.spineId='pp-spine-'+(++instance)
+      this.spineId = 'pp-fish-' + (++instance)
+      this.viewMode = 'fishbone'
+      this.cam = { tx: 0, ty: 0, k: 1 }
+      this.fitted = true
+      this.branchZoom = null
+      this.popDraft = null
+      this.exportMenuOpen = false
       this.onClick = this.onClick.bind(this)
       this.onChange = this.onChange.bind(this)
-      this.onStorage = e => { if (this.readOnly && (e.key===null || e.key===this.key)) this.load() }
-      this.onUpdate = e => { if (this.readOnly && e.detail===this.key) this.load() }
+      this.onInput = this.onInput.bind(this)
+      this.onDocClick = this.onDocClick.bind(this)
+      this.onGlobalKey = this.onGlobalKey.bind(this)
+      this.onStorage = e => {
+        if (this.readOnly && (e.key === null || e.key === this.key)) this.load()
+      }
+      this.onUpdate = e => {
+        if (this.readOnly && e.detail === this.key) this.load()
+      }
     }
-    get context() { return this.input }
+
+    get context() {
+      return this.input
+    }
+
     set context(value) {
       if (!value) return
       const previous = this.input
       this.input = value
-      if (this.isConnected && (!previous || previous.scope!==value.scope || previous.major!==value.major)) this.load()
+      if (this.isConnected && (!previous || previous.scope !== value.scope || previous.major !== value.major)) {
+        this.load()
+      }
     }
-    get readOnly() { return this.dataset.presentation==='results' }
+
+    get readOnly() {
+      return this.dataset.presentation === 'results'
+    }
+
+    resultsThemeHost() {
+      const parent = this.parentElement
+      if (parent?.closest) {
+        return parent.closest('.results-portal-shell, [data-flc-theme], [data-theme]')
+      }
+      const host = this.closest?.('.results-portal-shell')
+      return host && host !== this ? host : null
+    }
+
+    isResultsDark(host = this.resultsThemeHost()) {
+      if (!host) return false
+      if (host.classList?.contains?.('results-portal-shell') || host.matches?.('.results-portal-shell')) {
+        return host.dataset?.theme !== 'light'
+      }
+      return host.dataset?.theme === 'dark' || host.dataset?.flcTheme === 'dark'
+    }
+
+    isDark() {
+      if (this.readOnly) {
+        const host = this.resultsThemeHost()
+        if (host) return this.isResultsDark(host)
+      }
+      return this.dataset.theme === 'dark'
+    }
+
     connectedCallback() {
-      if (Object.hasOwn(this,'context')) {
+      if (Object.hasOwn(this, 'context')) {
         const value = this.context
         delete this.context
         this.input = value
       }
       this.input ||= root.AbilityDimensionModel.context(new URL(location.href))
-      this.addEventListener('click',this.onClick)
-      this.addEventListener('change',this.onChange)
-      root.addEventListener('storage',this.onStorage)
-      root.addEventListener('professional-problems-updated',this.onUpdate)
-      if (!this.readOnly) {
-        if (root.MajorGraphPresentation) this.stopTheme = root.MajorGraphPresentation.listen(value => {
-          if (value==='auto') delete this.dataset.theme; else this.dataset.theme=value
-          const select = this.querySelector('select[name=theme]')
-          if (select) select.value = value
+      this.addEventListener('click', this.onClick)
+      this.addEventListener('change', this.onChange)
+      this.addEventListener('input', this.onInput)
+      document.addEventListener?.('click', this.onDocClick)
+      root.addEventListener('keydown', this.onGlobalKey)
+      root.addEventListener('storage', this.onStorage)
+      root.addEventListener('professional-problems-updated', this.onUpdate)
+
+      if (this.readOnly) {
+        const host = this.resultsThemeHost()
+        this.syncResultsTheme(host)
+        if (host && typeof root.MutationObserver === 'function') {
+          this.themeObserver = new root.MutationObserver(() => {
+            const prev = this.dataset.theme
+            this.syncResultsTheme(host)
+            if (this.dataset.theme !== prev && this.isConnected) this.retheme()
+          })
+          this.themeObserver.observe(host, { attributes: true, attributeFilter: ['data-theme', 'data-flc-theme'] })
+        }
+      } else if (root.MajorGraphPresentation) {
+        this.stopTheme = root.MajorGraphPresentation.listen(value => {
+          const next = value === 'dark' ? 'dark' : 'light'
+          const changed = this.dataset.theme && this.dataset.theme !== next
+          this.dataset.theme = next
+          if (changed && this.map) this.retheme()
         })
-        else try { const theme = localStorage.getItem(themeKey); if (['light','dark'].includes(theme)) this.dataset.theme=theme } catch {}
+      } else {
+        let savedTheme = 'light'
+        try {
+          savedTheme = localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light'
+        } catch {}
+        this.dataset.theme = savedTheme
       }
-      this.observer = new ResizeObserver(()=>{ if (this.fitted) this.fit() })
+
+      if (typeof root.ResizeObserver === 'function') {
+        this.observer = new root.ResizeObserver(() => {
+          if (this.fitted && this.items?.length) this.fit(false)
+          else if (this.selected || this.popDraft) this.placePop()
+        })
+      }
       this.load()
     }
+
     disconnectedCallback() {
       this.close()
+      clearTimeout(this.toastTimer)
+      clearTimeout(this.introTimer)
+      if (this.enterFrame) root.cancelAnimationFrame?.(this.enterFrame)
+      this.enterFrame = 0
       this.observer?.disconnect()
-      this.removeEventListener('click',this.onClick)
-      this.removeEventListener('change',this.onChange)
-      root.removeEventListener('storage',this.onStorage)
-      root.removeEventListener('professional-problems-updated',this.onUpdate)
+      this.themeObserver?.disconnect()
+      this.themeObserver = null
+      this.removeEventListener('click', this.onClick)
+      this.removeEventListener('change', this.onChange)
+      this.removeEventListener('input', this.onInput)
+      document.removeEventListener?.('click', this.onDocClick)
+      root.removeEventListener('keydown', this.onGlobalKey)
+      root.removeEventListener('storage', this.onStorage)
+      root.removeEventListener('professional-problems-updated', this.onUpdate)
       this.stopTheme?.()
     }
+
+    syncResultsTheme(host = this.resultsThemeHost()) {
+      const dark = this.isResultsDark(host)
+      this.dataset.theme = dark ? 'dark' : 'light'
+    }
+
+    onDocClick(event) {
+      if (this.exportMenuOpen && !event.target?.closest?.('.pp-export-wrap')) {
+        this.closeExportMenu()
+      }
+    }
+
+    closeExportMenu() {
+      this.exportMenuOpen = false
+      this.querySelector?.('.pp-export-menu')?.remove()
+      this.querySelector?.('[data-pp="toggle-export"]')?.setAttribute('aria-expanded', 'false')
+    }
+
+    toggleExportMenu() {
+      const wrap = this.querySelector?.('.pp-export-wrap')
+      if (!wrap) return
+      const trigger = wrap.querySelector('[data-pp="toggle-export"]')
+      if (trigger?.getAttribute('aria-busy') === 'true') return
+      this.exportMenuOpen = !this.exportMenuOpen
+      wrap.querySelector('.pp-export-menu')?.remove()
+      trigger?.setAttribute('aria-expanded', String(this.exportMenuOpen))
+      const status = wrap.querySelector('.pp-export-status')
+      if (status && this.exportMenuOpen) status.textContent = ''
+      if (!this.exportMenuOpen) return
+      wrap.insertAdjacentHTML(
+        'beforeend',
+        '<div class="pp-export-menu" role="menu" aria-label="导出选项">' +
+          '<button type="button" class="pp-export-item" data-pp="export-screenshot" role="menuitem"><span class="pp-export-item-icon">' +
+          ICONS.image +
+          '</span><span><strong>当前状态导出</strong><small>导出当前图谱视图为 PNG 图片</small></span></button>' +
+          '<button type="button" class="pp-export-item" data-pp="export-template" role="menuitem"><span class="pp-export-item-icon">' +
+          ICONS.imp +
+          '</span><span><strong>数据模板导出</strong><small>导出当前图谱数据为 Excel 工作簿</small></span></button>' +
+          '</div>',
+      )
+    }
+
+    exportTemplateData() {
+      const trigger = this.querySelector?.('[data-pp="toggle-export"]')
+      if (!this.items?.length || trigger?.getAttribute('aria-busy') === 'true') return
+      this.closeExportMenu()
+      const status = this.querySelector?.('.pp-export-status')
+      try {
+        if (!root.XLSX) throw new Error('Excel 组件未加载，请刷新后重试。')
+        const major = String(this.input?.major || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+        root.XLSX.writeFile(model.workbook(root.XLSX, this.items), (major ? major + '-' : '') + '专业问题图谱.xlsx')
+        if (status) status.textContent = ''
+      } catch (error) {
+        if (status) status.textContent = error?.message || '图谱数据导出失败，请重试。'
+      }
+    }
+
+    async exportCurrentScreenshot() {
+      const stage = this.querySelector?.('.cx-stage')
+      const trigger = this.querySelector?.('[data-pp="toggle-export"]')
+      if (!stage || !this.items?.length || trigger?.getAttribute('aria-busy') === 'true') return
+      this.closeExportMenu()
+      trigger?.setAttribute('aria-busy', 'true')
+      const label = trigger?.querySelector('span')
+      if (label) label.textContent = '导出中…'
+      const status = this.querySelector?.('.pp-export-status')
+      if (status) status.textContent = ''
+      const major = String(this.input?.major || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+      const filename = (major ? major + '-' : '') + '专业问题图谱'
+      try {
+        const capture = root.loadKnowledgeDomainScreenshot ? await root.loadKnowledgeDomainScreenshot() : root.html2canvas
+        if (!capture) throw new Error('图片导出组件未加载，请刷新后重试。')
+        const width = Math.max(1, stage.clientWidth || stage.offsetWidth || 1200)
+        const height = Math.max(1, stage.clientHeight || stage.offsetHeight || 720)
+        const scale = Math.min(2, 16384 / width, 16384 / height, Math.sqrt(32000000 / (width * height)))
+        const canvas = await capture(stage, {
+          logging: false,
+          width,
+          height,
+          scale,
+          ignoreElements: el =>
+            el?.classList?.contains('cx-zoom') ||
+            el?.classList?.contains('cx-editbar') ||
+            el?.classList?.contains('cx-toast') ||
+            el?.classList?.contains('pp-status'),
+          onclone(cloneDocument, cloned) {
+            const modernColor = /\b(?:color|(?:ok)?(?:lab|lch)|hwb)\([^()]*\)/gi
+            const colorProperties = [
+              'color',
+              'background-color',
+              'background-image',
+              'border-top-color',
+              'border-right-color',
+              'border-bottom-color',
+              'border-left-color',
+              'text-decoration-color',
+              '-webkit-text-stroke-color',
+              'box-shadow',
+              'text-shadow',
+              'fill',
+              'stroke',
+            ]
+            const pixel = cloneDocument.createElement('canvas')
+            pixel.width = pixel.height = 1
+            const sampler = pixel.getContext('2d', { willReadFrequently: true })
+            const colors = new Map()
+            const legacyColor = value => {
+              if (!colors.has(value)) {
+                sampler.clearRect(0, 0, 1, 1)
+                sampler.fillStyle = value
+                sampler.fillRect(0, 0, 1, 1)
+                const [r, g, b, alpha] = sampler.getImageData(0, 0, 1, 1).data
+                colors.set(value, `rgba(${r}, ${g}, ${b}, ${alpha / 255})`)
+              }
+              return colors.get(value)
+            }
+            for (const element of cloned.querySelectorAll('*')) {
+              element.style.transitionProperty = 'none'
+              const style = cloneDocument.defaultView?.getComputedStyle?.(element)
+              if (!style) continue
+              for (const property of colorProperties) {
+                const value = style.getPropertyValue(property)
+                if (!value || !modernColor.test(value)) continue
+                modernColor.lastIndex = 0
+                const compatible = value.replace(modernColor, legacyColor)
+                if (compatible !== value) element.style.setProperty(property, compatible)
+              }
+            }
+          },
+        })
+        if (root.PortraitCompetencyMapExport?.downloadCanvasPng) {
+          await root.PortraitCompetencyMapExport.downloadCanvasPng(canvas, filename)
+        } else {
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+          if (!blob) throw new Error('图谱图片生成失败')
+          const url = root.URL.createObjectURL(blob)
+          const link = root.document.createElement('a')
+          link.href = url
+          link.download = filename + '.png'
+          root.document.body.appendChild(link)
+          try {
+            link.click()
+          } finally {
+            link.remove()
+            root.setTimeout(() => root.URL.revokeObjectURL(url), 60000)
+          }
+        }
+      } catch (error) {
+        if (status) status.textContent = error?.message || '图谱导出失败，请重试'
+      } finally {
+        if (label) label.textContent = '导出'
+        trigger?.setAttribute('aria-busy', 'false')
+      }
+    }
+
+    onGlobalKey(e) {
+      if (!this.isConnected || !this.offsetWidth) return
+      if (this.querySelector('dialog[open]') || root.document?.querySelector?.('dialog[open]')) return
+      const active = root.document?.activeElement
+      const inField = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+      if ((e.key === 't' || e.key === 'T') && !this.readOnly && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        this.toggleTheme(this.querySelector('.vthm'))
+        return
+      }
+      if (e.key === 'Escape' && !inField) {
+        if (this.exportMenuOpen) {
+          e.preventDefault()
+          this.closeExportMenu()
+        } else if (this.selected || this.popDraft) {
+          e.preventDefault()
+          this.closePop()
+        } else if (this.branchZoom !== null) {
+          e.preventDefault()
+          this.fit(true)
+        } else if (this.edit && !this.readOnly) {
+          e.preventDefault()
+          this.setMode(false)
+        }
+      }
+    }
+
+    toggleTheme(originBtn) {
+      if (this.readOnly) return
+      const next = this.isDark() ? 'light' : 'dark'
+      if (root.MajorGraphPresentation) {
+        root.MajorGraphPresentation.set(next, this, originBtn)
+      } else {
+        this.dataset.theme = next
+        try {
+          localStorage.setItem(themeKey, next)
+        } catch {}
+        this.retheme()
+      }
+    }
+
+    retheme() {
+      const dark = this.isDark()
+      const btn = this.querySelector('.vthm')
+      if (btn) {
+        const label = dark ? '切换到浅色' : '切换到深色'
+        btn.title = label + '（T）'
+        btn.setAttribute('aria-label', label)
+      }
+      const cap = this.querySelector('.cx-cap')
+      if (cap) cap.innerHTML = fish.legendMarkup(dark)
+      if (!this.items?.length && !this.edit) return
+      const svg = this.querySelector('svg.cx-svg')
+      if (!svg || !this.map) return
+      const layers = fish.svgLayers(this.map, this.items, this.input.major, this.spineId, {
+        dark,
+        edit: this.edit,
+        selectedKey: this.selectedKey(),
+        activeDim: this.activeDim,
+        metaInfo: this.graphMeta,
+      })
+      const defs = svg.querySelector('defs')
+      const bg = svg.querySelector('g.bg')
+      const nodes = svg.querySelector('g.nodes')
+      const ghosts = svg.querySelector('g.ghosts')
+      if (defs) defs.innerHTML = layers.defs
+      if (bg) bg.innerHTML = layers.bg
+      if (nodes) nodes.innerHTML = layers.nodes
+      if (ghosts) ghosts.innerHTML = layers.ghosts
+      if (this.selected && !this.popDraft) this.renderPop()
+    }
+
     load() {
       this.close()
-      this.key = 'professional-problem:v1:'+this.input.scope
+      this.viewMode = 'fishbone'
+      this.key = 'professional-problem:v1:' + this.input.scope
       this.original = model.localCases(this.input)
       this.items = this.original
       this.saved = null
       this.basis = null
+      this.graphMeta = {}
       this.notice = ''
       try {
         this.saved = localStorage.getItem(this.key)
-        if (this.saved!==null) {
+        if (this.saved !== null) {
           const data = JSON.parse(this.saved)
           this.items = model.normalize(data.problems)
           this.basis = data.basis
+          this.graphMeta = model.normalizeMeta ? model.normalizeMeta(data.meta) : (data.meta || {})
         }
-      } catch { this.notice = '当前浏览器无法读取已保存的图谱。' }
+      } catch {
+        this.notice = '当前浏览器无法读取已保存的图谱。'
+      }
       this.edit = false
       this.selected = null
+      this.popDraft = null
       this.activeDim = null
       this.expanded = new Set()
-      this.intro = true
-      if (!this.viewMode) {
-        try {
-          const savedView = sessionStorage.getItem(viewKey)
-          this.viewMode = ['fishbone','wings'].includes(savedView) ? savedView : 'fishbone'
-        } catch { this.viewMode = 'fishbone' }
-      }
-      if (!getWings()) this.viewMode = 'fishbone'
       this.history = []
       this.fitted = true
-      this.cam = {x:0,y:0,k:1}
-      this.render()
+      this.branchZoom = null
+      this.cam = { tx: 0, ty: 0, k: 1 }
+      this.firstFit = true
+      this.render({ fresh: true })
     }
-    persist(items,basis=this.basis,record=true) {
+
+    persist(items, basis = this.basis, record = true, meta = this.graphMeta) {
       if (this.readOnly) return
       const next = model.normalize(items)
-      if (localStorage.getItem(this.key)!==this.saved) throw new Error('该图谱已在其他窗口更新，请刷新后再编辑。')
-      const saved = JSON.stringify({problems:next,basis})
-      try { localStorage.setItem(this.key,saved) } catch { throw new Error('保存失败，请检查浏览器存储空间。') }
+      const nextMeta = model.normalizeMeta ? model.normalizeMeta(meta) : (meta || {})
+      if (localStorage.getItem(this.key) !== this.saved) {
+        throw new Error('该图谱已在其他窗口更新，请刷新后再编辑。')
+      }
+      const payload = Object.keys(nextMeta).length ? { problems: next, basis, meta: nextMeta } : { problems: next, basis }
+      const saved = JSON.stringify(payload)
+      try {
+        localStorage.setItem(this.key, saved)
+      } catch {
+        throw new Error('保存失败，请检查浏览器存储空间。')
+      }
       if (record) {
-        this.history.push({items:this.items,basis:this.basis})
-        if (this.history.length>50) this.history.shift()
+        this.history.push({ items: this.items, basis: this.basis, meta: this.graphMeta })
+        if (this.history.length > 50) this.history.shift()
       }
-      this.saved = saved; this.items = next; this.basis = basis
-      root.dispatchEvent(new CustomEvent('professional-problems-updated',{detail:this.key}))
+      this.saved = saved
+      this.items = next
+      this.basis = basis
+      this.graphMeta = nextMeta
+      root.dispatchEvent(new CustomEvent('professional-problems-updated', { detail: this.key }))
     }
-    render(focus) {
-      this.observer?.disconnect()
-      const count = this.items.reduce((n,c)=>n+c.points.length,0)
-      const theme = this.dataset.theme || 'auto'
-      const wings = getWings()
-      const useWings = this.viewMode === 'wings' && Boolean(wings)
-      const viewTabs = wings ? '<div class="pp-views" role="tablist" aria-label="图谱视图切换">'+
-        button('switch-view','鱼骨图','role="tab" data-view="fishbone" aria-selected="'+(!useWings)+'"')+
-        button('switch-view','双翼汇聚','role="tab" data-view="wings" aria-selected="'+useWings+'"')+
-        '</div>' : ''
-      const author = '<div class="pp-actions">'+viewTabs+'<div class="pp-modes" aria-label="图谱模式">'+
-        button('view','查看','aria-pressed="'+!this.edit+'"')+button('edit','编辑','aria-pressed="'+this.edit+'"')+'</div>'+
-        '<select name="theme" aria-label="图谱主题">'+[['auto','跟随系统'],['light','浅色'],['dark','深色']].map(([v,t])=>'<option value="'+v+'" '+(v===theme?'selected':'')+'>'+t+'</option>').join('')+'</select>'+
-        button('import','模板导入')+button('ai','AI 创建',primary)+'</div>'
-      const readOnlyHeaderRight = viewTabs ? '<div class="pp-actions">'+viewTabs+'</div>' : ''
-      const stageLabel = useWings ? '专业问题双翼汇聚图画布' : '专业问题鱼骨图画布'
-      const dimSummary = () => {
-        const counts = new Map()
-        for (const item of this.items) counts.set(item.dimension,(counts.get(item.dimension) || 0)+1)
-        return [...counts.entries()].sort((a,b)=>(fish.meta(a[0]).order || 9)-(fish.meta(b[0]).order || 9))
-      }
-      const dims = dimSummary()
-      if (this.activeDim && !dims.some(([d])=>d===this.activeDim)) this.activeDim = null
-      const filterBar = this.items.length ? '<div class="pp-legend" role="group" aria-label="按问题来源聚焦">'+
-        button('filter-dim','全部 <em>'+this.items.length+'</em>','data-dim="" aria-pressed="'+(!this.activeDim)+'" class="pp-filter-chip"')+
-        dims.map(([dim,n])=>{
-          const m = fish.meta(dim)
-          return button('filter-dim','<i class="pp-dot" style="--dot:'+m.color+'"></i>'+esc(dim)+' <em>'+n+'</em>',
-            'data-dim="'+esc(dim)+'" aria-pressed="'+(this.activeDim===dim)+'" class="pp-filter-chip'+(m.priority?' pp-filter-priority':'')+'"')
-        }).join('')+'</div>' : '<div class="pp-legend pp-legend-static"><span>一级问题</span><span>二级问题</span></div>'
-      this.innerHTML = '<header class="pp-header"><div class="pp-title"><h2>专业问题图谱</h2><p>'+this.items.length+' 个一级问题 · '+count+' 个二级问题</p></div>'+(this.readOnly?readOnlyHeaderRight:author)+'</header>'+
-        (this.edit?'<div class="pp-editbar"><strong>编辑中</strong>'+button('add-core','添加一级问题',this.items.length>=model.limit?'disabled title="最多设置 '+model.limit+' 个一级问题"':'')+
-          button('undo','撤销',this.history.length?'':'disabled')+button('view','完成编辑')+'</div>':'')+
-        '<div class="pp-work" data-layout="'+(useWings?'wings':'fishbone')+'"><div class="pp-stage" tabindex="0" aria-label="'+stageLabel+'"><div class="pp-scene"></div></div>'+
-        (this.items.length || this.edit ? filterBar+'<div class="pp-tools" aria-label="图谱缩放">'+tool('minus','缩小图谱','−')+
-          '<output></output>'+tool('plus','放大图谱','＋')+tool('fit','适应画布','⛶')+'</div>' : '<div class="pp-empty"><strong>暂无专业问题图谱</strong>'+
-          (this.readOnly?'':button('add-core','添加一级问题',primary))+'</div>')+
-        '<div class="pp-status" role="status">'+esc(this.notice)+'</div></div>'
-      if (this.items.length || this.edit) {
-        const scene = this.querySelector('.pp-scene')
-        const renderer = useWings ? wings : fish
-        this.map = renderer.layout(this.items,this.edit,this.expanded)
-        scene.style.width = this.map.width+'px'; scene.style.height = this.map.height+'px'
-        scene.innerHTML = renderer.markup(this.map,this.items,this.input.major,this.spineId)
-        this.bindCanvas()
-        if (this.fitted) this.fit(); else this.paint()
-        this.observer?.observe(this.querySelector('.pp-stage'))
-        const intro = !useWings && this.intro && this.items.length && !this.edit && !root.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        this.intro = false
-        if (intro) {
-          // Opening sequence: spine draws, bones grow, first-level cards rise, hub lands.
-          scene.setAttribute('data-pp-intro','')
-          clearTimeout(this.introTimer)
-          this.introTimer = setTimeout(()=>scene.removeAttribute('data-pp-intro'),2600)
-        } else if (this.items.length) root.MajorGraphPresentation?.enter(this,scene,this.input.scope,useWings?'wings':'fishbone')
-        this.detail()
-      }
-      if (focus) this.querySelector(focus)?.focus({preventScroll:true})
+
+    hasGraphData() {
+      return Array.isArray(this.items) && this.items.length > 0
     }
-    fit() {
-      const stage = this.querySelector('.pp-stage')
-      if (!stage?.clientWidth || !stage.clientHeight || !this.map) return
-      const pad = stage.clientWidth<600?10:24
-      const k = Math.min(1.4,Math.max(stage.clientWidth-pad*2,8)/this.map.width,Math.max(stage.clientHeight-76,8)/this.map.height)
-      this.cam = {k,x:(stage.clientWidth-this.map.width*k)/2,y:(stage.clientHeight-this.map.height*k)/2-7}
-      this.minZoom = Math.min(.22,k)
+
+    emitDataState() {
+      if (typeof this.dispatchEvent !== 'function' || typeof root.CustomEvent !== 'function') return
+      this.dispatchEvent(
+        new root.CustomEvent('engine-graph-state-change', {
+          bubbles: true,
+          composed: true,
+          detail: { hasData: this.hasGraphData() },
+        }),
+      )
+    }
+
+    initializeData() {
+      if (this.readOnly || !this.hasGraphData()) return
+      this.persist([], null, false, {})
+      this.history = []
+      this.edit = false
+      this.selected = null
+      this.popDraft = null
+      this.activeDim = null
+      this.expanded = new Set()
       this.fitted = true
-      this.paint()
+      this.branchZoom = null
+      this.notice = ''
+      this.close()
+      this.render()
     }
-    zoom(factor,x,y) {
-      const c = this.cam
-      const k = Math.max(this.minZoom || .1,Math.min(3,c.k*factor))
-      this.cam = {k,x:x-(x-c.x)*k/c.k,y:y-(y-c.y)*k/c.k}
-      this.fitted = false; this.paint()
+
+    fillData() {
+      if (this.readOnly || this.hasGraphData()) return
+      try {
+        if (this.key) localStorage.removeItem(this.key)
+      } catch {}
+      this.load()
     }
-    paint() {
-      const {x,y,k} = this.cam, scene = this.querySelector('.pp-scene')
-      scene.style.transform = 'translate('+x+'px,'+y+'px) scale('+k+')'
-      this.querySelector('.pp-tools output').textContent = Math.round(k*100)+'%'
+
+    selectedKey() {
+      const s = this.popDraft || this.selected
+      if (!s) return ''
+      if (s.kind === 'hub') return 'hub'
+      if (s.kind === 'core' && Number.isInteger(s.i)) return 'core:' + s.i
+      if (s.kind === 'point' && Number.isInteger(s.i) && s.path?.length) return 'point:' + s.i + ':' + pathAttr(s.path)
+      return ''
     }
-    nodeAt(i,path) {
+
+    toast(text) {
+      this.notice = text || ''
+      const el = this.querySelector('.cx-toast')
+      if (!el) return
+      if (!text) {
+        el.classList.remove('on')
+        return
+      }
+      el.textContent = text
+      el.classList.add('on')
+      clearTimeout(this.toastTimer)
+      this.toastTimer = setTimeout(() => el.classList.remove('on'), 2400)
+    }
+
+    render(options = {}) {
+      const focusSelector = typeof options === 'string' ? options : options?.focus
+      const fresh = typeof options === 'object' && Boolean(options?.fresh)
+      this.observer?.disconnect()
+      this.exportMenuOpen = false
+
+      const dark = this.isDark()
+      const empty = !this.items.length && !this.edit
+      const count = this.items.reduce((n, c) => n + c.points.length, 0)
+      const sumText = this.items.length ? `${this.items.length} 个一级问题 · ${count} 个二级问题` : '暂无数据'
+      const thmLabel = dark ? '切换到浅色' : '切换到深色'
+
+      const headerControls = this.readOnly
+        ? ''
+        : `<div class="vseg" role="group" aria-label="图谱模式">` +
+          `<button type="button" data-pp="view" class="${!this.edit ? 'on' : ''}" aria-pressed="${!this.edit}">${ICONS.view}查看</button>` +
+          `<button type="button" data-pp="edit" class="${this.edit ? 'on' : ''}" aria-pressed="${this.edit}">${ICONS.edit}编辑</button>` +
+          `</div>` +
+          `<span class="vsep"></span>` +
+          (this.items.length
+            ? `<div class="pp-export-wrap">` +
+              `<button type="button" class="vb" data-pp="toggle-export" aria-haspopup="menu" aria-expanded="false" aria-busy="false">${ICONS.download}<span>导出</span>${ICONS.chevron}</button>` +
+              `<p class="pp-export-status" role="status"></p>` +
+              `</div>`
+            : '') +
+          `<button type="button" class="vb" data-pp="import">${ICONS.imp}模板导入</button>` +
+          `<button type="button" class="vb pri" data-pp="ai">${ICONS.ai}AI 创建</button>` +
+          `<span class="vsep"></span>` +
+          `<button type="button" class="vthm" data-pp="theme-toggle" title="${thmLabel}（T）" aria-label="${thmLabel}">${ICONS.moon}${ICONS.sun}</button>`
+
+      const emptyMarkup = this.readOnly
+        ? `<div class="cx-empty"${empty ? '' : ' hidden'}><h3>暂无问题图谱</h3><p>当前专业尚未发布问题图谱数据</p></div>`
+        : `<div class="cx-empty"${empty ? '' : ' hidden'}>` +
+          `<h3>还没有问题图谱</h3><p>可以让 AI 生成，也可以用 Excel 模板批量导入</p>` +
+          `<div class="cards">` +
+          `<button type="button" class="ecard ai" data-pp="ai"><span class="ico">${ICONS.aiLg}</span><span><b>AI智能创建</b><i>基于产业调研、岗位与课程数据，生成一级问题与二级问题</i></span></button>` +
+          `<button type="button" class="ecard" data-pp="import"><span class="ico">${ICONS.impLg}</span><span><b>模板导入</b><i>用 Excel 模板批量创建</i></span></button>` +
+          `</div></div>`
+
+      let svgDefs = ''
+      let svgBg = ''
+      let svgNodes = ''
+      let svgGhosts = ''
+      if (!empty) {
+        this.map = fish.layout(this.items, this.edit, this.expanded, this.graphMeta)
+        const layers = fish.svgLayers(this.map, this.items, this.input.major, this.spineId, {
+          dark,
+          edit: this.edit,
+          selectedKey: this.selectedKey(),
+          activeDim: this.activeDim,
+          metaInfo: this.graphMeta,
+        })
+        svgDefs = layers.defs
+        svgBg = layers.bg
+        svgNodes = layers.nodes
+        svgGhosts = layers.ghosts
+      } else {
+        this.map = null
+      }
+
+      const editBar = this.readOnly
+        ? ''
+        : `<div class="cx-editbar${this.edit ? ' on' : ''}">` +
+          `<span class="dotp"></span>` +
+          `<span class="et">编辑中：点击问题修改名称、问题描述和答案描述，点击「+」添加（一级问题最多 ${model.limit} 个）</span>` +
+          `<button type="button" data-pp="add-core"${this.items.length >= model.limit ? ` disabled title="最多设置 ${model.limit} 个一级问题"` : ''}>+ 添加一级问题</button>` +
+          `<button type="button" data-pp="undo"${this.history.length ? '' : ' disabled'}>撤销</button>` +
+          `<button type="button" class="ok" data-pp="view">完成</button>` +
+          `</div>`
+
+      this.innerHTML =
+        `<header class="vbar"><div class="vt"><b>问题图谱</b><span class="sum">${esc(sumText)}</span></div>${headerControls}</header>` +
+        `<div class="cx-stage${this.edit ? ' editing' : ''}" data-layout="fishbone" tabindex="0" aria-label="专业问题鱼骨图画布">` +
+        `<svg class="cx-svg pb${this.edit ? ' edit' : ''}" xmlns="http://www.w3.org/2000/svg"${empty ? ' style="visibility:hidden"' : ''}>` +
+        `<defs>${svgDefs}</defs><g class="cam"><g class="bg">${svgBg}</g><g class="nodes">${svgNodes}</g><g class="ghosts">${svgGhosts}</g></g></svg>` +
+        editBar +
+        `<div class="cx-pop" role="dialog" aria-label="问题详情与编辑"></div>` +
+        `<div class="cx-cap"${empty ? ' hidden' : ''}>${fish.legendMarkup(dark)}</div>` +
+        `<div class="cx-zoom" aria-label="图谱缩放"${empty ? ' hidden' : ''}>` +
+        `<button type="button" data-pp="plus" title="放大" aria-label="放大图谱">${ICONS.zoomIn}</button>` +
+        `<button type="button" data-pp="fit" title="适应窗口" aria-label="适应窗口">${ICONS.zoomFit}</button>` +
+        `<button type="button" data-pp="minus" title="缩小" aria-label="缩小图谱">${ICONS.zoomOut}</button>` +
+        `</div>` +
+        emptyMarkup +
+        `<div class="cx-toast" role="status" aria-live="polite"></div>` +
+        `<div class="pp-status" role="status" hidden>${esc(this.notice)}</div>` +
+        `</div>`
+
+      if (!empty && this.map) {
+        this.bindCanvas()
+        const stage = this.querySelector('.cx-stage')
+        if (this.fitted || this.firstFit) {
+          this.fit(!this.firstFit && !fresh)
+          this.firstFit = false
+        } else {
+          this.paint(false)
+        }
+        if (stage) this.observer?.observe(stage)
+
+        const svg = this.querySelector('svg.cx-svg')
+        const reduced = Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+        if (svg && this.items.length) {
+          if (root.MajorGraphPresentation) {
+            root.MajorGraphPresentation.enter(this, svg, this.input.scope, 'fishbone')
+          } else if (fresh && !reduced) {
+            svg.setAttribute?.('data-graph-enter', '')
+          }
+          if (!svg.hasAttribute?.('data-graph-enter') && fresh && this.enterFrame && !reduced) {
+            svg.setAttribute?.('data-graph-enter', '')
+          }
+          if (svg.hasAttribute?.('data-graph-enter')) {
+            svg.classList.add('cx-enter')
+            if (!this.enterFrame && typeof root.requestAnimationFrame === 'function') {
+              this.enterFrame = root.requestAnimationFrame(() => {
+                this.enterFrame = 0
+              })
+            }
+            root.clearTimeout?.(this.introTimer)
+            this.introTimer = root.setTimeout?.(() => {
+              svg.removeAttribute?.('data-graph-enter')
+              svg.classList.remove('cx-enter')
+            }, 1800)
+          }
+        }
+        if (this.popDraft || this.selected) this.renderPop()
+      } else {
+        root.clearTimeout?.(this.introTimer)
+        if (this.enterFrame) root.cancelAnimationFrame?.(this.enterFrame)
+        this.enterFrame = 0
+        root.MajorGraphPresentation?.first(this, this.input.scope, 'empty')
+      }
+
+      if (this.notice) {
+        const msg = this.notice
+        this.toast(msg)
+      }
+
+      this.emitDataState()
+      if (focusSelector) this.querySelector(focusSelector)?.focus?.({ preventScroll: true })
+    }
+
+    fit(anim = false) {
+      const stage = this.querySelector('.cx-stage')
+      if (!stage || !this.map) return
+      const W = stage.clientWidth || stage.getBoundingClientRect?.().width || 0
+      const H = stage.clientHeight || stage.getBoundingClientRect?.().height || 0
+      if (W < 40 || H < 40) return
+      const b = this.map.bounds
+      const bw = Math.max(1, b.x1 - b.x0)
+      const bh = Math.max(1, b.y1 - b.y0)
+      const padT = this.edit ? 64 : 24
+      const padB = 64
+      const k = clamp(Math.min((W - 48) / bw, Math.max(40, H - padT - padB) / bh), 0.25, 1.15)
+      this.branchZoom = null
+      this.fitted = true
+      this.minZoom = Math.min(0.22, k)
+      this.cam = {
+        k,
+        tx: W / 2 - (b.x0 + bw / 2) * k,
+        ty: padT + (H - padT - padB) / 2 - (b.y0 + bh / 2) * k,
+      }
+      this.paint(anim)
+    }
+
+    zoomAt(mx, my, factor, anim = false) {
+      const prev = this.cam
+      const k = clamp(prev.k * factor, this.minZoom || 0.2, 3)
+      const ratio = k / prev.k
+      this.fitted = false
+      this.cam = {
+        k,
+        tx: mx - (mx - prev.tx) * ratio,
+        ty: my - (my - prev.ty) * ratio,
+      }
+      this.paint(anim)
+    }
+
+    zoomBranch(coreIdx) {
+      const stage = this.querySelector('.cx-stage')
+      if (!stage || !this.map) return
+      const cards = this.map.items.filter(it => it.ci === coreIdx)
+      if (!cards.length) return
+      const W = stage.clientWidth || 1000
+      const H = stage.clientHeight || 640
+      const x0 = Math.min(...cards.map(t => t.x))
+      const y0 = Math.min(...cards.map(t => t.y))
+      const x1 = Math.max(...cards.map(t => t.x + t.w))
+      const y1 = Math.max(...cards.map(t => t.y + t.h))
+      const k = clamp(Math.min((W - 120) / Math.max(1, x1 - x0), (H - 140) / Math.max(1, y1 - y0)), 0.45, 1.35)
+      this.branchZoom = coreIdx
+      this.fitted = false
+      this.cam = {
+        k,
+        tx: W / 2 - ((x0 + x1) / 2) * k,
+        ty: H / 2 - ((y0 + y1) / 2) * k,
+      }
+      this.paint(true)
+    }
+
+    paint(anim = false) {
+      const camG = this.querySelector('g.cam')
+      if (camG) {
+        camG.style.transition = anim ? 'transform .55s cubic-bezier(.2,.7,.2,1)' : 'none'
+        camG.style.transform = `translate(${f1(this.cam.tx)}px,${f1(this.cam.ty)}px) scale(${this.cam.k.toFixed(4)})`
+      }
+      if (this.selected || this.popDraft) this.placePop()
+    }
+
+    nodeAt(i, path) {
       let node = this.items[i]
       for (const k of path || []) node = node?.points?.[k]
       return node
     }
-    // Expand/collapse a node while keeping its card at the same screen position.
-    toggle(i,path,selection) {
-      const key = pathKey(i,path)
-      const selector = path.length ? pointSelector(i,path) : '.pp-scene [data-pp="core"][data-i="'+i+'"]'
-      const before = this.querySelector(selector)
-      const from = before ? {x:parseFloat(before.style.left),y:parseFloat(before.style.top)} : null
-      const opening = !this.expanded.has(key)
-      if (!opening) {
-        const prefix = path.length ? key+'.' : key
-        for (const k of [...this.expanded]) if (k===key || k.startsWith(prefix)) this.expanded.delete(k)
-      } else this.expanded.add(key)
-      if (selection!==undefined) this.selected = selection
-      this.fitted = false
-      this.render()
-      const after = this.querySelector(selector)
-      if (from && after) {
-        this.cam.x += (from.x-parseFloat(after.style.left))*this.cam.k
-        this.cam.y += (from.y-parseFloat(after.style.top))*this.cam.k
-        this.paint()
-      }
-      this.keepInView(i)
-      if (opening) {
-        // Newly shown children slide in one after another.
-        const base = pathAttr(path), depth = path.length+2
-        const fresh = [...this.querySelectorAll('.pp-scene .pp-point[data-i="'+i+'"]')]
-          .filter(el => Number(el.dataset.depth)===depth && (!base || el.dataset.path.startsWith(base+'.')))
-        fresh.forEach((el,n) => { el.style.setProperty('--r',n); el.classList.add('pp-reveal') })
-      }
-    }
-    // Pan (and if needed zoom out) so the whole branch of core i fits in the stage.
-    keepInView(i) {
-      const stage = this.querySelector('.pp-stage'), cards = [...this.querySelectorAll('.pp-scene .pp-card[data-i="'+i+'"]')]
-      if (!stage || !cards.length) return
-      const box = cards.reduce((b,el)=>{
-        const x = parseFloat(el.style.left), y = parseFloat(el.style.top)
-        return {l:Math.min(b.l,x-12),t:Math.min(b.t,y),r:Math.max(b.r,x+el.offsetWidth),b:Math.max(b.b,y+el.offsetHeight)}
-      },{l:Infinity,t:Infinity,r:-Infinity,b:-Infinity})
-      const pad = 16, bottom = 64, W = stage.clientWidth, H = stage.clientHeight
-      let {x,y,k} = this.cam
-      const fitK = Math.min((W-pad*2)/(box.r-box.l),(H-pad-bottom)/(box.b-box.t))
-      if (k>fitK) {
-        const nk = Math.max(this.minZoom || .1,Math.min(k,.6),fitK)  // keep text legible
-        const cx = x+(box.l+box.r)/2*k, cy = y+(box.t+box.b)/2*k
-        x = cx-(cx-x)*nk/k; y = cy-(cy-y)*nk/k; k = nk
-      }
-      const sl = x+box.l*k, sr = x+box.r*k, st = y+box.t*k, sb = y+box.b*k
-      if (sl<pad) x += pad-sl; else if (sr>W-pad) x -= Math.min(sr-(W-pad),sl-pad)
-      if (st<pad) y += pad-st; else if (sb>H-bottom) y -= Math.min(sb-(H-bottom),st-pad)
-      this.cam = {x,y,k}; this.paint()
-    }
-    // Make sure all ancestors of a node are expanded so its card is visible.
-    reveal(i,path) {
+
+    reveal(i, path) {
       let changed = false
       for (let n = 0; n < (path?.length || 0); n++) {
-        const key = pathKey(i,path.slice(0,n))
-        if (!this.expanded.has(key)) { this.expanded.add(key); changed = true }
+        const key = pathKey(i, path.slice(0, n))
+        if (!this.expanded.has(key)) {
+          this.expanded.add(key)
+          changed = true
+        }
       }
       return changed
     }
-    bindCanvas() {
-      const stage = this.querySelector('.pp-stage')
-      const local = e => {
-        const rect = stage.getBoundingClientRect()
-        return {x:(e.clientX-rect.left)*stage.clientWidth/rect.width,y:(e.clientY-rect.top)*stage.clientHeight/rect.height}
-      }
-      const parts = [...stage.querySelectorAll('[data-i],[data-branch]')]
-      let drag, hoveredBranch = null, suppressClick = false
-      const syncHighlight = () => {
-        for (const el of parts) {
-          const dimmed = hoveredBranch!==null
-            ? (el.dataset.i ?? el.dataset.branch)!==hoveredBranch
-            : Boolean(this.activeDim && el.dataset.dim!==this.activeDim)
-          el.classList.toggle('pp-dim',dimmed)
+
+    toggleSub(i, path) {
+      const key = pathKey(i, path)
+      if (this.expanded.has(key)) {
+        const prefix = path.length ? key + '.' : key
+        for (const k of [...this.expanded]) {
+          if (k === key || k.startsWith(prefix)) this.expanded.delete(k)
         }
+      } else {
+        this.expanded.add(key)
       }
-      this.syncHighlight = syncHighlight
-      syncHighlight()
-      const highlight = branch => {
-        if (branch===hoveredBranch) return
-        hoveredBranch=branch
-        syncHighlight()
+      this.fitted = false
+      this.render()
+    }
+
+    bindCanvas() {
+      const stage = this.querySelector('.cx-stage')
+      const svg = this.querySelector('svg.cx-svg')
+      if (!stage || !svg) return
+
+      let drag = null
+      let hotCore = null
+
+      const setHot = cid => {
+        if (cid === hotCore) return
+        hotCore = cid
+        svg.classList.toggle('hl', cid !== null && cid !== '')
+        svg.querySelectorAll('.cx-node[data-core], .pbone').forEach(el => {
+          el.classList.toggle('hot', cid !== null && cid !== '' && el.dataset.core === cid)
+        })
       }
-      stage.onpointerdown = e => {
-        if (e.button || !e.isPrimary) return
-        const target = e.target.closest('button')
-        suppressClick=false
-        drag = {...local(e),id:e.pointerId,target,cam:{...this.cam},moved:false}
-        const capture = target || stage
-        capture.setPointerCapture(e.pointerId)
+
+      svg.onpointerdown = e => {
+        if (e.button !== 0) return
+        drag = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          tx: this.cam.tx,
+          ty: this.cam.ty,
+          moved: false,
+          target: e.target,
+        }
+        svg.setPointerCapture?.(e.pointerId)
       }
-      stage.onpointermove = e => {
+
+      svg.onpointermove = e => {
         if (!drag) {
-          if (e.pointerType!=='touch') highlight(e.target.closest('.pp-core,.pp-point')?.dataset.i ?? null)
+          if (e.pointerType !== 'touch') {
+            const node = e.target.closest?.('.cx-node[data-core]')
+            setHot(node ? node.dataset.core : null)
+          }
           return
         }
-        if (e.pointerId!==drag.id) return
-        const p=local(e)
-        if (!drag.moved && Math.hypot(p.x-drag.x,p.y-drag.y)<=4) return
-        drag.moved=true;highlight(null);stage.classList.add('pp-dragging')
-        this.fitted = false; this.cam = {...drag.cam,x:drag.cam.x+p.x-drag.x,y:drag.cam.y+p.y-drag.y}; this.paint()
+        if (e.pointerId !== drag.id) return
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) {
+          drag.moved = true
+          setHot(null)
+          svg.classList.add('drag')
+        }
+        if (drag.moved) {
+          this.fitted = false
+          this.cam = {
+            k: this.cam.k,
+            tx: drag.tx + e.clientX - drag.x,
+            ty: drag.ty + e.clientY - drag.y,
+          }
+          this.paint(false)
+        }
       }
-      stage.onpointerup = e=>{
-        if (!drag || e.pointerId!==drag.id) return
-        suppressClick=drag.moved
-        if (!drag.moved && !drag.target && this.selected) this.select(null)
+
+      const finishPointer = e => {
+        if (!drag || (e && e.pointerId !== undefined && e.pointerId !== drag.id)) return
+        const d = drag
+        drag = null
+        svg.classList.remove('drag')
+        if (d.moved) return
+        const t = d.target
+        if (!t?.closest) return
+
+        const toggleEl = t.closest('[data-pp="toggle"]')
+        if (toggleEl) {
+          this.toggleSub(Number(toggleEl.dataset.i), parsePath(toggleEl.dataset.path) || [])
+          return
+        }
+
+        const ghostEl = t.closest('.cx-ghost')
+        if (ghostEl && !this.readOnly) {
+          if (ghostEl.dataset.pp === 'add-core') {
+            this.openEditorPop(null, null, true)
+          } else {
+            const gi = Number(ghostEl.dataset.i)
+            const gp = parsePath(ghostEl.dataset.path) || [this.items[gi]?.points?.length || 0]
+            this.openEditorPop(gi, gp, true)
+          }
+          return
+        }
+
+        const nodeEl = t.closest('.cx-node')
+        if (nodeEl) {
+          const act = nodeEl.dataset.pp
+          if (act === 'hub') {
+            this.handleNodeClick('hub', null, null)
+          } else if (act === 'core') {
+            this.handleNodeClick('core', Number(nodeEl.dataset.i), null)
+          } else if (act === 'point') {
+            this.handleNodeClick('point', Number(nodeEl.dataset.i), parsePath(nodeEl.dataset.path))
+          }
+          return
+        }
+
+        this.closePop()
       }
-      stage.onlostpointercapture = e=>{if (e.pointerId===drag?.id){drag=null;stage.classList.remove('pp-dragging')}}
-      stage.onpointerleave = ()=>highlight(null)
-      stage.addEventListener('click',e=>{
-        if (suppressClick && e.detail) {e.stopPropagation();suppressClick=false}
-      },true)
-      stage.addEventListener('wheel',e=>{
-        e.preventDefault(); const p=local(e); this.zoom(Math.exp(-e.deltaY*.002),p.x,p.y)
-      },{passive:false})
-      stage.onkeydown = e=>{
-        const steps={ArrowUp:[0,45],ArrowDown:[0,-45],ArrowLeft:[45,0],ArrowRight:[-45,0]}
+
+      svg.onpointerup = finishPointer
+      svg.onpointercancel = () => {
+        drag = null
+        svg.classList.remove('drag')
+      }
+      svg.onpointerleave = () => {
+        if (!drag) setHot(null)
+      }
+
+      svg.ondblclick = e => {
+        const node = e.target.closest?.('.cx-node[data-core]')
+        if (node && node.dataset.core !== undefined && node.dataset.core !== '') {
+          e.preventDefault()
+          this.zoomBranch(Number(node.dataset.core))
+        }
+      }
+
+      svg.addEventListener(
+        'wheel',
+        e => {
+          e.preventDefault()
+          const rect = stage.getBoundingClientRect()
+          this.zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), false)
+        },
+        { passive: false },
+      )
+
+      stage.onkeydown = e => {
+        if (e.target !== stage && !e.target.closest?.('svg.cx-svg')) return
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('.cx-node, .cx-ghost')) {
+          e.preventDefault()
+          const el = e.target.closest('.cx-node, .cx-ghost')
+          if (el.classList.contains('cx-ghost') && !this.readOnly) {
+            if (el.dataset.pp === 'add-core') this.openEditorPop(null, null, true)
+            else this.openEditorPop(Number(el.dataset.i), parsePath(el.dataset.path) || [0], true)
+          } else if (el.dataset.pp === 'hub') {
+            this.handleNodeClick('hub', null, null)
+          } else if (el.dataset.pp === 'core') {
+            this.handleNodeClick('core', Number(el.dataset.i), null)
+          } else if (el.dataset.pp === 'point') {
+            this.handleNodeClick('point', Number(el.dataset.i), parsePath(el.dataset.path))
+          }
+          return
+        }
+        const steps = { ArrowUp: [0, 45], ArrowDown: [0, -45], ArrowLeft: [45, 0], ArrowRight: [-45, 0] }
         if (steps[e.key]) {
-          e.preventDefault(); this.fitted=false; this.cam.x+=steps[e.key][0];this.cam.y+=steps[e.key][1]; this.paint()
-        } else if (e.key==='Escape') this.select(null)
+          e.preventDefault()
+          this.fitted = false
+          this.cam.tx += steps[e.key][0]
+          this.cam.ty += steps[e.key][1]
+          this.paint(false)
+        }
       }
     }
-    select(selection) {
-      this.selected = selection
-      this.detail()
-      if (selection) this.querySelector('.pp-detail [data-pp=close-detail]')?.focus({preventScroll:true})
+
+    handleNodeClick(kind, i, path) {
+      if (this.edit && !this.readOnly) {
+        if (kind === 'hub') return this.openHubEditorPop()
+        return this.openEditorPop(i, kind === 'point' ? path : null, false)
+      }
+      const cur = this.selected
+      const same =
+        !this.popDraft &&
+        cur?.kind === kind &&
+        (kind === 'hub' || (cur.i === i && samePath(cur.path, path)))
+      if (same) {
+        this.closePop()
+        return
+      }
+      this.popDraft = null
+      this.selected = { kind, i, path: kind === 'point' ? path : null }
+      this.syncSelectionClasses()
+      this.renderPop()
     }
-    detail() {
-      this.querySelector('.pp-detail')?.remove()
-      const scene = this.querySelector('.pp-scene')
-      scene.querySelectorAll('[aria-pressed]').forEach(el=>el.removeAttribute('aria-pressed'))
+
+    syncSelectionClasses() {
+      const key = this.selectedKey()
+      const svg = this.querySelector('svg.cx-svg')
+      if (!svg) return
+      svg.querySelectorAll('.cx-node').forEach(el => {
+        let match = false
+        if (key === 'hub' && el.dataset.pp === 'hub') match = true
+        else if (el.dataset.pp === 'core' && key === 'core:' + el.dataset.i) match = true
+        else if (el.dataset.pp === 'point' && key === 'point:' + el.dataset.i + ':' + el.dataset.path) match = true
+        el.classList.toggle('sel', match)
+        if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(match))
+      })
+    }
+
+    itemAnchor(target) {
+      if (!this.map || !target) return null
+      if (target.kind === 'hub' || target.kind === 'hub-edit') return this.map.hubPos
+      if (target.kind === 'core') {
+        const card = this.map.cards.find(c => (c.kind === 'core' || c.kind === 'add-core') && c.ci === target.i)
+        if (card) return { x: card.x + card.w / 2, y: card.y + card.h / 2, r: card.w / 2 + 6 }
+        const last = this.map.cards.filter(c => c.kind === 'core' || c.kind === 'add-core').at(-1)
+        if (last) return { x: last.x + last.w / 2, y: last.y + last.h / 2, r: last.w / 2 + 6 }
+      }
+      if (target.kind === 'point') {
+        const pStr = pathAttr(target.path)
+        const card =
+          this.map.cards.find(c => (c.kind === 'point' || c.kind === 'add-point') && c.ci === target.i && pathAttr(c.path) === pStr) ||
+          this.map.cards.find(c => c.kind === 'core' && c.ci === target.i)
+        if (card) return { x: card.x + card.w / 2, y: card.y + card.h / 2, r: card.w / 2 + 6 }
+      }
+      return this.map.hubPos
+    }
+
+    placePop() {
+      const pop = this.querySelector('.cx-pop')
+      const stage = this.querySelector('.cx-stage')
+      if (!pop || !stage || !pop.classList.contains('on')) return
+      const target = this.popDraft || this.selected
+      const pos = this.itemAnchor(target)
+      if (!pos) return
+      const W = stage.clientWidth || stage.getBoundingClientRect?.().width || 960
+      const H = stage.clientHeight || stage.getBoundingClientRect?.().height || 620
+      const sx = this.cam.tx + pos.x * this.cam.k
+      const sy = this.cam.ty + pos.y * this.cam.k
+      const rad = (pos.r || 90) * this.cam.k + 12
+      const pw = pop.offsetWidth || 310
+      const ph = pop.offsetHeight || 260
+      const preferLeft = sx - rad - pw > 12 && (sx + rad + pw > W - 12 || W - sx < sx)
+      let x = preferLeft ? sx - rad - pw : sx + rad
+      if (x < 12 || x + pw > W - 12) x = clamp(sx - pw / 2, 12, Math.max(12, W - pw - 12))
+      const topMin = this.edit ? 62 : 12
+      const y = clamp(sy - ph / 2, topMin, Math.max(topMin, H - ph - 12))
+      pop.style.left = f1(x) + 'px'
+      pop.style.top = f1(y) + 'px'
+    }
+
+    closePop() {
+      this.selected = null
+      this.popDraft = null
+      const pop = this.querySelector('.cx-pop')
+      if (pop) {
+        pop.classList.remove('on')
+        pop.innerHTML = ''
+      }
+      this.syncSelectionClasses()
+    }
+
+    popTag(label, col) {
+      const dark = this.isDark()
+      const TH = dark ? fish.THS.dark : fish.THS.light
+      const bg = fish.blend(col, TH.base, 0.88)
+      const fg = fish.blend(col, TH.ink0, 0.2)
+      return `<span class="tg" style="background:${bg};color:${fg}"><svg width="8" height="8" aria-hidden="true"><circle cx="4" cy="4" r="4" fill="${col}"/></svg>${esc(label)}</span>`
+    }
+
+    renderPop() {
+      const pop = this.querySelector('.cx-pop')
+      if (!pop) return
+      const closeBtn = `<button type="button" class="x" data-pp="close-pop" aria-label="关闭">${ICONS.closeSm}</button>`
+
+      if (this.popDraft) {
+        const d = this.popDraft
+        if (d.kind === 'hub') {
+          const defaultTitle = (this.input.major.replace(/专业$/, '') || '本') + '专业'
+          const hubTitle = this.graphMeta?.hubTitle || defaultTitle
+          const hubSubtitle = this.graphMeta?.hubSubtitle ?? '要解决的关键问题'
+          const hubSummary = this.graphMeta?.hubSummary || ''
+          pop.innerHTML =
+            `<div class="hd">${this.popTag('编辑鱼头核心节点', fish.PALETTE[0])}${closeBtn}</div>` +
+            `<label>主标题</label><input type="text" maxlength="40" name="hubTitle" value="${esc(hubTitle)}" placeholder="默认：${esc(defaultTitle)}">` +
+            `<label>副标题 <em>留空则隐藏</em></label><input type="text" maxlength="40" name="hubSubtitle" value="${esc(hubSubtitle)}" placeholder="默认：要解决的关键问题">` +
+            `<label>统计说明 <em>留空自动统计</em></label><input type="text" maxlength="60" name="hubSummary" value="${esc(hubSummary)}" placeholder="留空时自动统计一级与二级问题数">` +
+            `<div class="warn" hidden></div>` +
+            `<div class="ft"><button type="button" data-pp="reset-hub">恢复默认</button><span class="sp"></span><button type="button" data-pp="close-pop">取消</button><button type="button" class="ok" data-pp="save-hub">保存</button></div>`
+          pop.classList.add('on')
+          this.placePop()
+          const inp = pop.querySelector('input[name="hubTitle"]')
+          inp?.focus?.({ preventScroll: true })
+          return
+        }
+
+        const isPoint = d.path != null
+        const ci = Number.isInteger(d.i) ? d.i : this.items.length
+        const col = fish.PALETTE[Math.max(0, ci) % fish.PALETTE.length]
+        const depth = isPoint ? d.path.length + 1 : 1
+        const rank = (levels[depth - 1] || '下级') + '问题'
+        const num = isPoint ? `${ci + 1}.${d.path.map(n => n + 1).join('.')}` : `Q${ci + 1}`
+        const core = this.items[ci]
+        const existing = d.add ? null : isPoint ? this.nodeAt(ci, d.path) : core
+        const dimVal = d.add ? d.defaultDim || '产业发展' : existing?.dimension || ''
+        const canAddSub = !d.add && existing && depth < maxDepth
+        const nextRank = (levels[depth] || '下级') + '问题'
+        const subCount = existing?.points?.length || 0
+
+        const crumbs = () => {
+          if (!isPoint || !core) return ''
+          const links = [`<a data-pp="jump-core" data-i="${ci}">${esc(core.name)}</a>`]
+          for (let k = 1; k < d.path.length; k++) {
+            const subPath = d.path.slice(0, k)
+            const pNode = this.nodeAt(ci, subPath)
+            if (pNode) links.push(`<i>›</i><a data-pp="jump-point" data-i="${ci}" data-path="${pathAttr(subPath)}">${esc(pNode.name)}</a>`)
+          }
+          return `<div class="up crumb">${links.join('')}</div>`
+        }
+
+        pop.innerHTML =
+          `<div class="hd">${this.popTag(`${d.add ? '添加' : '编辑'}${rank} ${num}`, col)}${closeBtn}</div>` +
+          `<label>问题名称</label><input type="text" maxlength="160" name="name" value="${esc(existing?.name || '')}" placeholder="输入${rank}名称">` +
+          (!isPoint
+            ? `<label>问题维度 <em>产业发展、岗位动态属于产业问题</em></label>` +
+              `<input type="text" maxlength="${model.maxDimensionLen || 30}" name="dimension" value="${esc(dimVal)}" placeholder="如：产业发展、岗位动态或自定义维度">` +
+              `<div class="pp-dim-presets">${presetDims.map(dim => `<button type="button" data-pp="pick-dim" data-dim="${esc(dim)}" class="${dim === dimVal ? 'on' : ''}">${esc(dim)}</button>`).join('')}</div>`
+            : '') +
+          `<label>问题描述</label><textarea maxlength="3000" name="description" placeholder="这个问题的背景和具体表现">${esc(existing?.description || '')}</textarea>` +
+          `<label>答案描述</label><textarea maxlength="3000" name="answer" placeholder="专业怎样解决这个问题：通过哪些课程、实践或培养举措">${esc(existing?.answer || '')}</textarea>` +
+          (isPoint ? crumbs() : '') +
+          (canAddSub ? `<div class="up">包含 ${subCount} 个${nextRank} · <a data-pp="pop-add-sub">+ 添加${nextRank}</a></div>` : '') +
+          `<div class="warn" hidden></div>` +
+          `<div class="ft">${d.add ? '' : '<button type="button" class="del" data-pp="delete">删除</button>'}<span class="sp"></span><button type="button" data-pp="close-pop">取消</button><button type="button" class="ok" data-pp="save">保存</button></div>`
+
+        pop.classList.add('on')
+        this.placePop()
+        const inp = pop.querySelector('input[name="name"]')
+        if (inp) {
+          setTimeout(() => {
+            inp.focus?.({ preventScroll: true })
+            if (d.add) inp.select?.()
+          }, 20)
+        }
+        return
+      }
+
       const s = this.selected
-      if (!s) return
-      const hub = s.kind==='hub', core = this.items[s.i], point = s.kind==='point'
-      const path = point ? s.path : null, depth = path ? path.length+1 : 1
-      const node = point ? this.nodeAt(s.i,path) : core
-      if (!hub && !node) { this.selected = null; return }
-      const selector = '[data-pp="'+s.kind+'"]'+(hub?'':'[data-i="'+s.i+'"]')+(point?'[data-path="'+pathAttr(path)+'"]':'')
-      scene.querySelector(selector)?.setAttribute('aria-pressed','true')
-      const related = (list,kind,i,base=[]) => list.map((n,j)=>button(kind,esc(n.name),'data-i="'+(kind==='core'?j:i)+'" '+(kind==='point'?'data-path="'+pathAttr([...base,j])+'"':'')+' class="pp-related"')).join('')
-      const parentPath = path && path.length>1 ? path.slice(0,-1) : null
-      const parentLink = () => !point ? dimBadge(core.dimension) : parentPath
-        ? button('point',esc(this.nodeAt(s.i,parentPath).name),'data-i="'+s.i+'" data-path="'+pathAttr(parentPath)+'"')
-        : button('core',esc(core.name),'data-i="'+s.i+'"')
-      const dimBadge = dim => {
-        const m = fish.meta(dim)
-        return '<span class="pp-detail-badge'+(m.priority?' pp-detail-priority':'')+'" style="--branch:'+m.color+'">'+m.icon+esc(dim)+'</span>'
+      if (!s) {
+        pop.classList.remove('on')
+        return
       }
-      const dimDist = () => {
-        const counts = new Map()
-        for (const item of this.items) counts.set(item.dimension,(counts.get(item.dimension) || 0)+1)
-        return [...counts.entries()].sort((a,b)=>(fish.meta(a[0]).order || 9)-(fish.meta(b[0]).order || 9))
-          .map(([dim,n])=>'<span class="pp-detail-badge'+(fish.meta(dim).priority?' pp-detail-priority':'')+'" style="--branch:'+fish.meta(dim).color+'">'+fish.meta(dim).icon+esc(dim)+' · '+n+'</span>').join('')
+
+      if (s.kind === 'hub') {
+        const count = this.items.reduce((n, c) => n + c.points.length, 0)
+        const defaultTitle = (this.input.major.replace(/专业$/, '') || '本') + '专业'
+        const hubTitle = this.graphMeta?.hubTitle || defaultTitle
+        const hubSubtitle = this.graphMeta?.hubSubtitle ?? '要解决的关键问题'
+        const hubSummary = this.graphMeta?.hubSummary || `${this.items.length} 个一级问题 · ${count} 个二级问题`
+        pop.innerHTML =
+          `<div class="hd">${this.popTag('问题图谱', fish.PALETTE[0])}${closeBtn}</div>` +
+          `<h4>${esc(hubTitle)}${hubSubtitle ? ' · ' + esc(hubSubtitle) : ''}</h4>` +
+          `<p>${esc(hubSummary)}。</p>` +
+          `<div class="up">问题鱼骨图：鱼头是专业要解决的关键问题，每根大骨是一个一级问题，挂在上面的卡片是二级问题。</div>` +
+          (this.readOnly ? '' : `<div class="ft"><span class="sp"></span><button type="button" class="lk" data-pp="edit-hub-detail">编辑</button></div>`)
+        pop.classList.add('on')
+        this.placePop()
+        return
       }
-      const body = hub ? '<h3>'+esc(this.input.major)+'要解决的关键问题</h3><p>面向产业发展痛点与社会现实需求，梳理本专业通过课程体系与实践环节着力回应的关键问题。</p>'+
-        (this.items.length?'<h4>问题来源分布</h4><div class="pp-detail-dims">'+dimDist()+'</div>':'')+'<h4>一级问题</h4>'+
-        related(this.items,'core')+(this.basis?.materials?.length?'<h4>最近编制资料</h4><p>'+esc(this.basis.materials.join('、'))+'</p>':'') :
-        '<div class="pp-parent">'+parentLink()+'</div><h3>'+esc(node.name)+'</h3><h4>问题描述</h4><p>'+esc(node.description || '暂无问题描述')+
-        '</p><h4>答案描述</h4><p class="pp-answer">'+esc(node.answer || '暂无答案描述')+'</p>'
-      this.querySelector('.pp-work').insertAdjacentHTML('beforeend','<aside class="pp-detail" aria-label="问题详情"><header><b>'+(hub?'专业问题概览':levels[depth-1]+'问题')+'</b>'+
-        tool('close-detail','关闭问题详情','×')+'</header><section>'+body+'</section>'+
-        (this.readOnly || hub?'':'<footer>'+button('edit-detail','编辑问题')+'</footer>')+'</aside>')
-      const detail = this.querySelector('.pp-detail')
-      detail.onkeydown = e=>{if(e.key==='Escape')detail.querySelector('button').click()}
+
+      const core = this.items[s.i]
+      const isPoint = s.kind === 'point'
+      const node = isPoint ? this.nodeAt(s.i, s.path) : core
+      if (!core || !node) return this.closePop()
+
+      const col = fish.PALETTE[s.i % fish.PALETTE.length]
+      const depth = isPoint ? s.path.length + 1 : 1
+      const rank = (levels[depth - 1] || '下级') + '问题'
+      const num = isPoint ? `${s.i + 1}.${s.path.map(n => n + 1).join('.')}` : `Q${s.i + 1}`
+      const tagLabel = `${rank} ${num}${!isPoint && core.dimension ? ' · ' + core.dimension : ''}`
+
+      const crumbs = () => {
+        if (!isPoint) return ''
+        const links = [`<a data-pp="jump-core" data-i="${s.i}">${esc(core.name)}</a>`]
+        for (let k = 1; k < s.path.length; k++) {
+          const subPath = s.path.slice(0, k)
+          const pNode = this.nodeAt(s.i, subPath)
+          if (pNode) links.push(`<i>›</i><a data-pp="jump-point" data-i="${s.i}" data-path="${pathAttr(subPath)}">${esc(pNode.name)}</a>`)
+        }
+        return `<div class="up crumb">${links.join('')}</div>`
+      }
+
+      const subList = node.points || []
+      const childRank = (levels[depth] || '下级') + '问题'
+      const childrenBlock = subList.length
+        ? `<div class="pts"><b>包含 ${subList.length} 个${childRank}</b><div>` +
+          subList
+            .map((p, idx) => {
+              const nextPath = isPoint ? [...s.path, idx] : [idx]
+              return `<button type="button" data-pp="jump-point" data-i="${s.i}" data-path="${pathAttr(nextPath)}" title="${esc(p.name)}">${esc(p.name)}</button>`
+            })
+            .join('') +
+          `</div></div>`
+        : ''
+
+      const leftAction =
+        !isPoint && this.branchZoom !== s.i
+          ? `<button type="button" class="lk" data-pp="zoom-branch" data-i="${s.i}">放大这一支</button>`
+          : isPoint && subList.length
+            ? `<button type="button" class="lk" data-pp="toggle" data-i="${s.i}" data-path="${pathAttr(s.path)}">${this.expanded.has(pathKey(s.i, s.path)) ? '收起下级' : '展开下级'}</button>`
+            : ''
+
+      pop.innerHTML =
+        `<div class="hd">${this.popTag(tagLabel, col)}${closeBtn}</div>` +
+        `<h4>${esc(node.name)}</h4>` +
+        crumbs() +
+        `<div class="sec"><b>问题描述</b><p class="${node.description ? '' : 'empty'}">${node.description ? esc(node.description) : '暂无问题描述'}</p></div>` +
+        `<div class="sec ans"><b>答案描述</b><p class="${node.answer ? '' : 'empty'}">${node.answer ? esc(node.answer) : '暂无答案描述'}</p></div>` +
+        childrenBlock +
+        (leftAction || !this.readOnly
+          ? `<div class="ft">${leftAction}<span class="sp"></span>${this.readOnly ? '' : '<button type="button" class="lk" data-pp="edit-detail">编辑</button>'}</div>`
+          : '')
+
+      pop.classList.add('on')
+      this.placePop()
     }
+
+    setMode(nextEdit) {
+      if (this.readOnly || this.edit === nextEdit) return
+      this.edit = nextEdit
+      this.selected = null
+      this.popDraft = null
+      this.fitted = true
+      this.notice = ''
+      this.render()
+    }
+
+    openEditorPop(i, path, add, defaultDim) {
+      const isPoint = path != null
+      if (!isPoint && add && this.items.length >= model.limit) {
+        this.toast(`每张图谱最多设置 ${model.limit} 个一级问题`)
+        return
+      }
+      if (!this.edit) {
+        this.edit = true
+        this.fitted = true
+        this.render()
+      }
+      const ci = isPoint ? i : add ? this.items.length : i
+      this.selected = null
+      this.popDraft = { kind: isPoint ? 'point' : 'core', i: ci, path, add: Boolean(add), defaultDim }
+      this.draft = this.popDraft
+      this.syncSelectionClasses()
+      this.renderPop()
+    }
+
+    openHubEditorPop() {
+      if (!this.edit) {
+        this.edit = true
+        this.fitted = true
+        this.render()
+      }
+      this.selected = null
+      this.popDraft = { kind: 'hub' }
+      this.draft = this.popDraft
+      this.syncSelectionClasses()
+      this.renderPop()
+    }
+
+    // Backwards-compatible modal/popover editor methods (also exercised by unit tests)
+    editor(i, path, add, defaultDim) {
+      const isPoint = path != null
+      if (!isPoint && add && this.items.length >= model.limit) {
+        throw new Error('每张图谱最多设置 ' + model.limit + ' 个一级问题。')
+      }
+      if (this.querySelector('.cx-pop')) {
+        this.openEditorPop(i, path, add, defaultDim)
+        return
+      }
+      const core = this.items[i]
+      const depth = isPoint ? path.length + 1 : 1
+      const parent = isPoint ? this.nodeAt(i, path.slice(0, -1)) : null
+      const item = add ? (defaultDim ? { dimension: defaultDim } : {}) : isPoint ? this.nodeAt(i, path) : core
+      const rank = levels[depth - 1] + '问题'
+      const dimMax = model.maxDimensionLen || 30
+      const field = (name, title, value, lim, rows, placeholder = '') =>
+        '<label>' +
+        title +
+        (rows
+          ? '<textarea rows="' + rows + '" maxlength="' + lim + '" name="' + name + '"' + (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + '>' + esc(value) + '</textarea>'
+          : '<input type="text" maxlength="' + lim + '" name="' + name + '" value="' + esc(value) + '"' + (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + ' required>') +
+        '</label>'
+      const d = this.dialog(
+        (add ? '添加' : '编辑') + rank,
+        (isPoint && parent ? '<p class="pp-sub-hint">所属' + levels[depth - 2] + '问题 · ' + esc(parent.name) + '</p>' : '') +
+          field('name', '问题名称', item?.name || '', 160) +
+          (isPoint ? '' : field('dimension', '问题维度', item?.dimension || '', dimMax, 0, '如：产业发展、岗位动态、技术演进或自定义维度')) +
+          field('description', '问题描述', item?.description || '', 3000, 3) +
+          field('answer', '答案描述', item?.answer || '', 3000, 3),
+        (add ? '' : button('delete', '删除问题', 'class="btn-sec danger"')) + button('cancel', '取消', secondary) + button('save', '保存', primary),
+      )
+      this.draft = { i, path, add }
+      d.querySelector?.('[name=name]')?.focus?.()
+    }
+
+    originEditor() {
+      const originTitle = this.graphMeta?.originTitle || '现实需求'
+      const originSubtitle = this.graphMeta?.originSubtitle ?? '产业 · 社会'
+      const d = this.dialog(
+        '编辑起点节点',
+        '<label>起点标题<input type="text" maxlength="24" name="originTitle" value="' + esc(originTitle) + '" placeholder="默认：现实需求" required></label>' +
+          '<label>起点副标题<input type="text" maxlength="36" name="originSubtitle" value="' + esc(originSubtitle) + '" placeholder="默认：产业 · 社会（留空则隐藏）"></label>',
+        button('reset-origin', '恢复默认', secondary) + button('cancel', '取消', secondary) + button('save-origin', '保存', primary),
+      )
+      this.draft = { kind: 'origin' }
+      d.querySelector?.('[name=originTitle]')?.focus?.()
+    }
+
+    hubEditor() {
+      if (this.querySelector('.cx-pop')) {
+        this.openHubEditorPop()
+        return
+      }
+      const defaultTitle = this.input.major.replace(/专业$/, '') + '专业'
+      const hubTitle = this.graphMeta?.hubTitle || defaultTitle
+      const hubSubtitle = this.graphMeta?.hubSubtitle ?? '要解决的关键问题'
+      const hubSummary = this.graphMeta?.hubSummary || ''
+      const d = this.dialog(
+        '编辑核心节点',
+        '<label>主标题<input type="text" maxlength="40" name="hubTitle" value="' + esc(hubTitle) + '" placeholder="默认：' + esc(defaultTitle) + '" required></label>' +
+          '<label>副标题<input type="text" maxlength="40" name="hubSubtitle" value="' + esc(hubSubtitle) + '" placeholder="默认：要解决的关键问题（留空则隐藏）"></label>' +
+          '<label>统计说明<input type="text" maxlength="60" name="hubSummary" value="' + esc(hubSummary) + '" placeholder="留空时自动统计一级与二级问题数量"></label>',
+        button('reset-hub', '恢复默认', secondary) + button('cancel', '取消', secondary) + button('save-hub', '保存', primary),
+      )
+      this.draft = { kind: 'hub' }
+      d.querySelector?.('[name=hubTitle]')?.focus?.()
+    }
+
+    readField(name) {
+      const popInput = this.querySelector(`.cx-pop.on [name="${name}"]`)
+      if (popInput) return popInput.value.trim()
+      return this.querySelector(`dialog [name="${name}"]`)?.value?.trim() || ''
+    }
+
+    showPopError(msg) {
+      const warn = this.querySelector('.cx-pop.on .warn')
+      if (warn) {
+        warn.hidden = !msg
+        warn.textContent = msg || ''
+        return true
+      }
+      this.message(msg)
+      return false
+    }
+
+    saveMeta(kind, reset = false) {
+      const nextMeta = { ...(this.graphMeta || {}) }
+      if (kind === 'origin') {
+        if (reset) {
+          delete nextMeta.originTitle
+          delete nextMeta.originSubtitle
+        } else {
+          const title = this.readField('originTitle')
+          const subtitle = this.readField('originSubtitle')
+          if (!title) throw new Error('请填写起点标题。')
+          if (title === '现实需求') delete nextMeta.originTitle
+          else nextMeta.originTitle = title
+          if (subtitle === '产业 · 社会') delete nextMeta.originSubtitle
+          else nextMeta.originSubtitle = subtitle
+        }
+      } else if (kind === 'hub') {
+        if (reset) {
+          delete nextMeta.hubTitle
+          delete nextMeta.hubSubtitle
+          delete nextMeta.hubSummary
+        } else {
+          const defaultTitle = this.input.major.replace(/专业$/, '') + '专业'
+          const title = this.readField('hubTitle')
+          const subtitle = this.readField('hubSubtitle')
+          const summary = this.readField('hubSummary')
+          if (!title) throw new Error('请填写主标题。')
+          if (title === defaultTitle) delete nextMeta.hubTitle
+          else nextMeta.hubTitle = title
+          if (subtitle === '要解决的关键问题') delete nextMeta.hubSubtitle
+          else nextMeta.hubSubtitle = subtitle
+          if (!summary) delete nextMeta.hubSummary
+          else nextMeta.hubSummary = summary
+        }
+      }
+      this.persist(this.items, this.basis, true, nextMeta)
+      this.close()
+      this.closePop()
+      this.edit = true
+      this.fitted = true
+      this.notice = '已保存'
+      this.render('.cx-editbar [data-pp=view]')
+    }
+
+    save(remove = false) {
+      const activeDraft = this.popDraft || this.draft
+      if (!activeDraft) return
+      const { i, path, add } = activeDraft
+      const items = structuredClone(this.items)
+      const point = path != null
+      let list = items
+      let index = i
+      if (point) {
+        let parent = items[i]
+        for (const k of path.slice(0, -1)) parent = parent.points[k]
+        parent.points ||= []
+        list = parent.points
+        index = path.at(-1)
+      }
+      if (remove) {
+        list.splice(index, 1)
+        for (const k of [...this.expanded]) {
+          if (k.startsWith(i + '/')) this.expanded.delete(k)
+        }
+      } else {
+        const old = add ? null : list[index]
+        const item = {
+          name: this.readField('name'),
+          description: this.readField('description'),
+          answer: this.readField('answer'),
+          source: old?.source || '教师编制',
+        }
+        if (!point) {
+          item.dimension = this.readField('dimension')
+          item.points = old?.points || []
+        } else if (old?.points?.length) {
+          item.points = old.points
+        }
+        if (
+          old &&
+          item.source === old.source &&
+          !item.source.startsWith('教师修订') &&
+          ['name', 'dimension', 'description', 'answer'].some(k => item[k] !== old[k])
+        ) {
+          item.source = ('教师修订 · 原依据 ' + item.source).slice(0, 1000)
+        }
+        if (add) list.push(item)
+        else list[index] = item
+      }
+      this.persist(items)
+      this.close()
+      this.closePop()
+      this.edit = true
+      this.fitted = true
+      if (!remove && add && point) this.reveal(i, path)
+      this.notice = remove ? '已删除，可点「撤销」恢复' : '已保存'
+      this.render('.cx-editbar [data-pp=view]')
+    }
+
     close() {
       this.job?.abort()
-      this.job=null; this.draft=null
-      const d=this.querySelector('dialog')
-      d?.close();d?.remove()
+      this.job = null
+      this.draft = null
+      const d = this.querySelector('dialog')
+      d?.close?.()
+      d?.remove?.()
     }
-    dialog(title,body,actions) {
+
+    dialog(title, body, actions, subtitle = '', footNote = '', iconHtml = ICONS.aiDlg) {
       this.close()
-      const d=document.createElement('dialog')
-      d.className='pp-dialog';d.setAttribute('aria-label',title)
-      d.innerHTML='<header><h3>'+esc(title)+'</h3>'+tool('cancel','关闭窗口','×')+'</header><section class="pp-body">'+body+'</section><footer><p role="alert"></p><div>'+actions+'</div></footer>'
+      const d = document.createElement('dialog')
+      d.className = 'pp-dialog'
+      d.setAttribute('aria-label', title)
+      d.innerHTML =
+        `<header class="dh"><span class="dico">${iconHtml}</span>` +
+        `<div class="dh-titles"><h3>${esc(title)}</h3>${subtitle ? `<p class="pp-dialog-sub">${esc(subtitle)}</p>` : ''}</div>` +
+        `<button type="button" class="x" data-pp="cancel" aria-label="关闭窗口">${ICONS.close}</button></header>` +
+        `<section class="pp-body db">${body}</section>` +
+        `<footer class="df"><span class="pp-foot-note note">${esc(footNote)}</span><p role="alert"></p><div class="df-actions">${actions}</div></footer>`
       this.append(d)
-      d.addEventListener('cancel',e=>{e.preventDefault();this.close()})
+      d.addEventListener('cancel', e => {
+        e.preventDefault()
+        this.close()
+      })
       d.showModal()
       return d
     }
+
     message(value) {
-      const node=this.querySelector('.pp-dialog [role="alert"]') || this.querySelector('.pp-status')
-      if(node)node.textContent=value
+      const node = this.querySelector('.pp-dialog [role="alert"]') || this.querySelector('.pp-status')
+      if (node) node.textContent = value
+      const note = this.querySelector('.pp-dialog .pp-foot-note')
+      if (note && this.querySelector('.pp-dialog')) note.hidden = Boolean(value)
     }
-    // path: null for a level-1 problem, otherwise indices below the core problem.
-    editor(i,path,add,defaultDim) {
-      const isPoint=path!=null,core=this.items[i],depth=isPoint?path.length+1:1
-      if (!isPoint && add && this.items.length>=model.limit) throw new Error('每张图谱最多设置 '+model.limit+' 个一级问题。')
-      const parent=isPoint?this.nodeAt(i,path.slice(0,-1)):null
-      const item=add ? (defaultDim ? {dimension:defaultDim} : {}) : isPoint?this.nodeAt(i,path):core
-      const rank=levels[depth-1]+'问题'
-      const field=(name,title,value,limit,rows)=>'<label>'+title+(rows?'<textarea rows="'+rows+'" maxlength="'+limit+'" name="'+name+'">'+esc(value)+'</textarea>':
-        '<input maxlength="'+limit+'" name="'+name+'" value="'+esc(value)+'" required>')+'</label>'
-      const canChild=depth<maxDepth
-      const links=(isPoint?button('editor-parent','返回'+levels[depth-2]+'问题','class="pp-editor-link"'):'')+
-        (canChild?button('editor-child','添加'+levels[depth]+'问题','class="pp-editor-link" data-child'):'')
-      const d=this.dialog((add?'添加':'编辑')+rank,(isPoint?'<p>所属'+levels[depth-2]+'问题 · '+esc(parent.name)+'</p>':'')+
-        field('name','问题名称',item.name,160)+(isPoint?'':'<label>问题维度<select name="dimension">'+model.dimensions.map(v=>'<option '+(item.dimension===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>')+
-        field('description','问题描述',item.description,3000,3)+field('answer','答案描述',item.answer,3000,3)+field('source','编制依据',item.source,1000,2)+
-        '<div class="pp-editor-links">'+links+'</div>',
-        (add?'':button('delete','删除问题','class="pp-danger"'))+button('cancel','取消')+button('save','保存',primary))
-      const fields=[...d.querySelectorAll('[name]')]
-      const signature=()=>JSON.stringify(fields.map(el=>el.value))
-      const original=signature(), linkEls=[...d.querySelectorAll('.pp-editor-link')]
-      const changed=()=>signature()!==original
-      const labels=linkEls.map(el=>el.textContent)
-      const updateLink=()=>linkEls.forEach((link,n)=>{
-        link.disabled='child' in link.dataset && add && !d.querySelector('[name=name]').value.trim()
-        link.textContent=(changed()?'保存并':'')+labels[n]
-      })
-      this.draft={i,path,add,changed}
-      d.oninput=updateLink;updateLink();d.querySelector('[name=name]').focus()
-    }
-    save(remove=false) {
-      const {i,path,add}=this.draft,items=structuredClone(this.items),point=path!=null
-      let list=items, index=i
-      if (point) {
-        let parent=items[i]
-        for (const k of path.slice(0,-1)) parent=parent.points[k]
-        parent.points ||= []
-        list=parent.points; index=path.at(-1)
-      }
-      if (remove) {
-        list.splice(index,1)
-        for (const k of [...this.expanded]) if (k.startsWith(i+'/')) this.expanded.delete(k)
-      }
-      else {
-        const value=name=>this.querySelector('dialog [name="'+name+'"]').value.trim()
-        const old=add?null:list[index]
-        const item={name:value('name'),description:value('description'),answer:value('answer'),source:value('source') || '教师编制'}
-        if (!point){item.dimension=value('dimension');item.points=old?.points || []}
-        else if (old?.points?.length) item.points=old.points
-        if (old && item.source===old.source && !item.source.startsWith('教师修订') &&
-          ['name','dimension','description','answer'].some(key=>item[key]!==old[key])) item.source=('教师修订 · 原依据 '+item.source).slice(0,1000)
-        if(add)list.push(item);else list[index]=item
-      }
-      this.persist(items);this.close();this.selected=null;this.edit=true;this.fitted=true
-      this.render('.pp-editbar [data-pp=view]')
-    }
-    navigateEditor(parent) {
-      const {i,path,changed}=this.draft
-      const coreIndex=i ?? this.items.length
-      if (changed()) this.save()
-      if (parent) {
-        const up=path.slice(0,-1)
-        return this.editor(coreIndex,up.length?up:null,false)
-      }
-      const own=path || []
-      const node=this.nodeAt(coreIndex,own)
-      if (own.length && node?.points?.length) this.expanded.add(pathKey(coreIndex,own))
-      this.editor(coreIndex,[...own,node?.points?.length || 0],true)
-    }
+
     sourceList() {
-      const ctx=this.input
-      const names=(ctx.courses || []).map(c=>c.name || c)
+      const ctx = this.input
+      const names = (ctx.courses || []).map(c => c.name || c)
       return [
-        {id:'skills',name:'岗位能力资料',text:(ctx.skills || []).join('、')},
-        {id:'courses',name:'课程体系',text:names.join('、')},
-        {id:'plan',name:ctx.plan?.name || '培养方案',text:ctx.plan?.text},
-      ].filter(s=>s.text)
+        { id: 'skills', name: '产业调研与岗位能力资料', desc: `${(ctx.skills || []).length || 12} 项岗位能力与产业环节要求`, text: (ctx.skills || []).join('、') },
+        { id: 'courses', name: '课程体系', desc: `${names.length} 门专业课程，用于撰写问题回应与答案描述`, text: names.join('、') },
+        { id: 'plan', name: ctx.plan?.name || '培养方案', desc: `${ctx.major || '本专业'}人才培养目标与毕业要求`, text: ctx.plan?.text },
+      ].filter(s => s.text)
     }
+
     author(kind) {
-      const ai=kind==='ai', local=location.protocol==='file:'
-      const sources=this.sourceList()
-      const mode=this.items.length ? '<label>应用方式<select name="applymode"><option value="'+(ai?'add':'update')+'">'+(ai?'仅补充新问题':'补充与更新')+'</option><option value="replace">覆盖当前图谱</option></select></label>' : ''
-      const tips=['以产业问题为重点','关注岗位技能变化','包含社会共性问题']
-      const materials='<fieldset><legend>编制依据</legend>'+sources.map(s=>'<label class="pp-check"><input type="checkbox" name="sourceList" value="'+s.id+'" checked>'+esc(s.name)+'</label>').join('')+
-        '<label>补充产业调研、岗位或课程资料<input type="file" name="materials" multiple accept=".pdf,.docx,.pptx,.txt,.md,.xlsx,.xls"></label>'+
-        '<p>最多 5 份，每份 10 MB。生成时将所选资料的正文摘录发送至生成服务。</p></fieldset>'+
-        '<label>编制规模<select name="scale"><option value="lite">精简</option><option selected value="standard">标准</option><option value="detailed">详细</option></select></label>'+
-        '<label>编制重点<textarea name="focus" rows="3" maxlength="3000" placeholder="说明优先梳理的产业环节、岗位或课程"></textarea></label>'+
-        '<div class="pp-chips">'+tips.map((t,i)=>button('chip',t,'data-tip="'+i+'"')).join('')+'</div>'
-      const body=ai?(local?'<p>联网生成可在平台服务页面使用。当前可以整理本专业已有的课程与岗位资料。</p>':materials):
-        '<p>一级问题表填写问题维度、描述与答案。二级问题表通过所属一级问题名称关联，三至五级问题在下级问题表中按上级问题路径关联。</p><div class="pp-chips">'+button('template','下载 Excel 模板')+
-        (this.items.length?button('export','导出当前图谱'):'')+'</div><label>选择 Excel 工作簿<input type="file" name="workbook" accept=".xlsx,.xls"></label>'
-      this.dialog(ai?'AI 创建专业问题图谱':'模板导入专业问题图谱',body+mode+'<div class="pp-preview" aria-live="polite"></div>',
-        button('cancel','取消')+(ai && this.original.length?button('local','按课程与岗位资料整理'):'')+(ai && !local?button('generate','生成草稿',primary):''))
-      this.draft={kind}
+      const ai = kind === 'ai'
+      const local = location.protocol === 'file:'
+      if (ai) {
+        const srcs = this.sourceList()
+        const aiCourses = model.aiCourses ? model.aiCourses(this.input) : []
+        const promptChips = ['以产业问题为重点', '结合区域重点产业需求', '关注新技术带来的岗位变化', '包含社会共性问题']
+        const srcHtml = srcs.length
+          ? `<section class="fs"><h4>参考数据 <em>平台已有，可多选</em></h4><div class="srcs">` +
+            srcs
+              .map(
+                s =>
+                  `<label><input type="checkbox" name="pp-src" value="${esc(s.id)}" checked><div><b>${esc(s.name)}</b><i>${esc(s.desc)}</i></div></label>`,
+              )
+              .join('') +
+            `</div>` +
+            (aiCourses.length
+              ? `<div class="pp-ai-reuse-bar">已有 ${aiCourses.length} 门 AI 课配置了课程问题图谱 · <button type="button" class="pp-reuse-link" data-pp="reuse">从课程问题图谱组合生成 →</button></div>`
+              : '') +
+            `</section>`
+          : ''
+
+        const body =
+          srcHtml +
+          `<section class="fs pp-ai-field"><h4 class="pp-ai-label">上传附件 <em>可选 · 产业调研报告、培养方案、课程大纲、岗位说明等</em></h4>` +
+          `<label class="drop pp-dropzone">${ICONS.upload}` +
+          `<strong>产业调研报告/培养方案/岗位资料等</strong>` +
+          `<i>拖拽文件到这里，或 <u>点击上传</u>（支持 PDF、Word、Excel、PPT、TXT、MD，单个不超过 10MB）</i>` +
+          `<input type="file" name="materials" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.xls,.txt,.md"></label>` +
+          `<div class="files pp-file-list" aria-live="polite"></div></section>` +
+          `<section class="fs pp-ai-field"><h4 class="pp-ai-label">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
+          `<textarea name="focus" rows="3" maxlength="3000" placeholder="例如：围绕本专业面向的核心产业，梳理企业最关注的 5–8 个关键问题；问题描述写清楚表现和原因，答案描述说明专业通过哪些课程和实践来解决。"></textarea>` +
+          `<div class="chips">${promptChips.map(c => `<button type="button" data-pp="chip">${esc(c)}</button>`).join('')}</div></section>`
+
+        const footNote = this.items.length ? '新结果将替换当前问题图谱' : '将基于专业资料生成一级问题与二级问题'
+        const actionBtn = local
+          ? this.original.length
+            ? button('local', '开始生成', primary)
+            : button('import', '模板导入', primary)
+          : button('generate', '开始生成', primary)
+
+        const d = this.dialog(
+          'AI智能创建',
+          body,
+          button('cancel', '取消', secondary) + actionBtn,
+          '基于平台已有的专业数据和上传的教学资料，生成一级问题与二级问题',
+          footNote,
+          ICONS.aiDlg,
+        )
+        d.classList.add('pp-ai-dialog')
+        this.draft = { kind, files: [] }
+        const drop = d.querySelector('.pp-dropzone')
+        if (drop) {
+          drop.addEventListener?.('dragover', e => {
+            e.preventDefault()
+            drop.classList.add('over', 'pp-dropzone-drag')
+          })
+          drop.addEventListener?.('dragleave', e => {
+            if (!drop.contains?.(e.relatedTarget)) drop.classList.remove('over', 'pp-dropzone-drag')
+          })
+          drop.addEventListener?.('drop', e => {
+            e.preventDefault()
+            drop.classList.remove('over', 'pp-dropzone-drag')
+            if (e.dataTransfer?.files?.length) this.addMaterials(e.dataTransfer.files)
+          })
+        }
+        return
+      }
+
+      const has = this.items.length > 0
+      const body =
+        `<section class="step"><span class="n">1</span><div class="sc">` +
+        `<h4>下载模板并填写</h4>` +
+        `<div class="tpl"><span class="xls">XLSX</span>` +
+        `<div><b>专业问题图谱导入模板.xlsx</b><i>含「一级问题」至「五级问题」5 张工作表，三至五级按需选填（一级问题最多 ${model.limit} 个）</i></div>` +
+        `<button type="button" class="btn-sec sm" data-pp="template">下载模板</button></div>` +
+        (has ? `<p class="alt">已经有图谱？<button type="button" class="pp-reuse-link" data-pp="export">下载当前图谱数据</button>，在它的基础上修改后再导入，格式与模板相同。</p>` : '') +
+        `</div></section>` +
+        `<section class="step"><span class="n">2</span><div class="sc">` +
+        `<h4>上传填写好的文件</h4>` +
+        `<label class="drop pp-imp-drop">${ICONS.upload}` +
+        `<b>拖拽 Excel 文件到这里，或 <u>点击上传</u></b>` +
+        `<i>仅支持 .xlsx / .xls，不超过 4MB</i>` +
+        `<input type="file" name="workbook" hidden accept=".xlsx,.xls"></label>` +
+        `<div class="fileok" data-pp-imp-file hidden><span class="xls">XLSX</span><div><b data-pp-imp-name></b><i data-pp-imp-info></i></div>` +
+        `<button type="button" class="btn-sec sm" data-pp="reselect-workbook">重新选择</button></div>` +
+        `</div></section>` +
+        `<section class="step"><span class="n">3</span><div class="sc">` +
+        `<h4>${has ? '选择导入方式与预览' : '导入预览'}</h4>` +
+        (has
+          ? `<div class="cxmodes">` +
+            `<label class="opt"><input type="radio" name="applymode" value="update" checked><div><b>补充与更新</b><i>按名称匹配：已有的更新描述与答案，新的追加进图谱，不删除现有内容。</i></div></label>` +
+            `<label class="opt"><input type="radio" name="applymode" value="replace"><div><b>覆盖</b><i>清空当前图谱，完全按文件内容重建。</i></div></label>` +
+            `</div>`
+          : '') +
+        `<div class="pp-preview" aria-live="polite"></div>` +
+        `</div></section>`
+
+      const d = this.dialog(
+        '模板导入',
+        body,
+        button('cancel', '取消', secondary) + button('apply', '确认导入', primary + ' disabled'),
+        '用 Excel 模板批量创建或更新一至五级专业问题',
+        '先上传填写好的 Excel 文件',
+        ICONS.impDlg,
+      )
+      this.draft = { kind }
+      const impDrop = d.querySelector('.pp-imp-drop')
+      if (impDrop) {
+        impDrop.addEventListener?.('dragover', e => {
+          e.preventDefault()
+          impDrop.classList.add('over')
+        })
+        impDrop.addEventListener?.('dragleave', e => {
+          if (!impDrop.contains?.(e.relatedTarget)) impDrop.classList.remove('over')
+        })
+        impDrop.addEventListener?.('drop', e => {
+          e.preventDefault()
+          impDrop.classList.remove('over')
+          const file = e.dataTransfer?.files?.[0]
+          if (file) void this.readWorkbook(file)
+        })
+      }
     }
+
+    addMaterials(fileList) {
+      if (this.draft?.kind !== 'ai') return
+      const incoming = Array.from(fileList || [])
+      if (!incoming.length) return
+      const next = [...(this.draft.files || [])]
+      for (const file of incoming) {
+        if (file.size > 10 * 1024 * 1024) {
+          this.message(file.name + ' 超过 10 MB。')
+          continue
+        }
+        if (next.some(item => item.name === file.name && item.size === file.size)) continue
+        if (next.length >= 5) {
+          this.message('最多添加 5 份参考资料。')
+          break
+        }
+        next.push(file)
+      }
+      this.draft.files = next
+      if (next.length <= 5 && !incoming.some(file => file.size > 10 * 1024 * 1024)) this.message('')
+      this.renderMaterialList()
+    }
+
+    renderMaterialList() {
+      if (this.draft?.kind !== 'ai') return
+      const files = this.draft.files || []
+      const listEl = this.querySelector('.pp-file-list')
+      const titleEl = this.querySelector('.pp-dropzone strong')
+      if (titleEl) {
+        titleEl.textContent = files.length ? '已添加 ' + files.length + ' 份资料，可继续添加' : '产业调研报告/培养方案/岗位资料等'
+      }
+      if (!listEl) return
+      const formatSize = bytes =>
+        bytes < 1024
+          ? bytes + ' B'
+          : bytes < 1024 * 1024
+            ? (bytes / 1024).toFixed(1).replace(/\.0$/, '') + ' KB'
+            : (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + ' MB'
+      listEl.innerHTML = files
+        .map((file, idx) => {
+          const ext = (file.name.split('.').pop() || 'FILE').toLowerCase()
+          return (
+            `<div class="pp-file-item">` +
+            `<span class="ft" style="background:${TYPE_COLOR[ext] || '#8590ab'}">${esc(ext.toUpperCase().slice(0, 4))}</span>` +
+            `<span class="fn pp-file-name" title="${esc(file.name)}">${esc(file.name)}</span>` +
+            `<small class="fz pp-file-size">${formatSize(file.size)}</small>` +
+            `<button type="button" class="pp-file-remove" data-pp="remove-material" data-index="${idx}" aria-label="移除 ${esc(file.name)}">✕</button>` +
+            `</div>`
+          )
+        })
+        .join('')
+    }
+
+    localGenerationResult() {
+      const focus = this.querySelector('.pp-dialog [name="focus"]')?.value?.trim() || ''
+      const uploaded = (this.draft?.files || []).map(file => file.name)
+      const materials = [...new Set(['课程体系', '岗位能力资料', ...uploaded])]
+      return {
+        items: structuredClone(this.original),
+        basis: { source: '课程体系与岗位能力资料 · 教研拟题', materials, focus },
+      }
+    }
+
+    applyGenerated(items, basis) {
+      this.persist(items, { ...basis, updatedAt: new Date().toISOString() })
+      this.close()
+      this.edit = false
+      this.selected = null
+      this.popDraft = null
+      this.activeDim = null
+      this.expanded = new Set()
+      this.fitted = true
+      this.branchZoom = null
+      this.notice = '已生成问题图谱'
+      this.render({ fresh: true })
+    }
+
+    openReuseDialog() {
+      const aiCourses = model.aiCourses(this.input)
+      const modeBlock = this.items.length
+        ? '<label class="pp-reuse-mode">组合方式<select name="pp-reuse-mode"><option value="replace">重新生成（按所选 AI 课重建图谱）</option><option value="update">增量合并（补充到当前问题图谱）</option></select></label>'
+        : ''
+      const body =
+        '<p class="pp-reuse-sub">从培养方案课程体系中选择 AI 课，复用其课程问题图谱组成专业问题图谱。</p>' +
+        '<div class="pp-reuse-toolbar">' +
+        '<input type="text" name="pp-reuse-search" placeholder="搜索课程名称、代码或问题关键词" autocomplete="off" aria-label="搜索课程体系中的 AI 课">' +
+        '<div class="pp-reuse-bulk">' +
+        '<button type="button" class="pp-reuse-link" data-pp="reuse-select-all">全选当前</button>' +
+        '<span class="pp-reuse-sep" aria-hidden="true">·</span>' +
+        '<button type="button" class="pp-reuse-link" data-pp="reuse-clear">清空选择</button>' +
+        '</div>' +
+        '</div>' +
+        '<div class="pp-reuse-list" role="group" aria-label="课程体系 AI 课列表"></div>' +
+        modeBlock
+      const d = this.dialog(
+        '复用课程问题图谱',
+        body,
+        button('cancel', '取消', secondary) + button('confirm-reuse', '生成问题图谱', primary + ' disabled'),
+        '选择课程体系中的 AI 课组合生成',
+      )
+      d.classList.add('pp-dialog-wide')
+      this.draft = { kind: 'reuse', aiCourses, selected: new Set(), query: '' }
+      this.renderReuseList()
+      this.updateReuseSummary()
+    }
+
+    filteredReuseCourses() {
+      if (this.draft?.kind !== 'reuse') return []
+      const q = (this.draft.query || '').trim().toLowerCase()
+      return this.draft.aiCourses.filter(course => {
+        if (!q) return true
+        const hay = [
+          course.code,
+          course.name,
+          course.aiName,
+          course.category,
+          course.semester,
+          ...course.dimensions,
+          ...course.coreProblems,
+          ...course.subProblems,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(q)
+      })
+    }
+
+    renderReuseList() {
+      if (this.draft?.kind !== 'reuse') return
+      const container = this.querySelector('.pp-reuse-list')
+      if (!container) return
+      const list = this.filteredReuseCourses()
+      if (!list.length) {
+        container.innerHTML =
+          '<div class="pp-reuse-empty">' +
+          (this.draft.aiCourses.length ? '未找到匹配的 AI 课，请调整搜索关键词。' : '当前专业课程体系暂未配置可复用的 AI 课问题图谱。') +
+          '</div>'
+        return
+      }
+      container.innerHTML = list
+        .map(course => {
+          const checked = this.draft.selected.has(course.id)
+          const preview = course.coreProblems.join('；')
+          return (
+            '<label class="pp-reuse-item' +
+            (checked ? ' is-selected' : '') +
+            '">' +
+            '<input type="checkbox" name="pp-reuse-course" value="' +
+            esc(course.id) +
+            '"' +
+            (checked ? ' checked' : '') +
+            '>' +
+            '<div class="pp-reuse-item-main">' +
+            '<div class="pp-reuse-item-head">' +
+            '<strong>' +
+            esc(course.name) +
+            '</strong>' +
+            '<span class="pp-reuse-count">' +
+            course.coreCount +
+            ' 一级问题 · ' +
+            course.pointCount +
+            ' 二级问题</span>' +
+            '</div>' +
+            '<div class="pp-reuse-item-meta">' +
+            '<span>' +
+            esc(course.code) +
+            '</span>' +
+            (course.credits ? '<span>' + esc(course.credits) + '</span>' : '') +
+            '</div>' +
+            '<p class="pp-reuse-item-preview">包含问题：' +
+            esc(preview) +
+            '</p>' +
+            '</div>' +
+            '</label>'
+          )
+        })
+        .join('')
+    }
+
+    updateReuseSummary() {
+      if (this.draft?.kind !== 'reuse') return
+      const count = this.draft.selected.size
+      const confirmBtn = this.querySelector('[data-pp="confirm-reuse"]')
+      if (confirmBtn) confirmBtn.disabled = count === 0
+      if (!count) {
+        this.message(this.draft.aiCourses.length ? '已选 0 门，请至少选择 1 门 AI 课' : '当前专业课程体系暂未检测到可复用的 AI 课')
+        return
+      }
+      const composed = model.composeFromAiCourses(this.input, [...this.draft.selected])
+      this.message('已选 ' + count + ' 门 AI 课 · 预计组合 ' + composed.coreCount + ' 个一级问题、' + composed.pointCount + ' 个二级问题')
+    }
+
+    confirmReuse() {
+      if (this.draft?.kind !== 'reuse') return
+      const composed = model.composeFromAiCourses(this.input, [...this.draft.selected])
+      const modeVal = this.querySelector('[name="pp-reuse-mode"]')?.value || 'replace'
+      const merge = modeVal === 'update' && this.items.length > 0
+      const origin = '复用课程问题图谱（' + composed.courses.length + ' 门 AI 课）'
+      const nextItems = merge ? model.preview(this.items, model.rowsFor(composed.items), 'update', origin).items : composed.items
+      const basis = {
+        source: '培养方案 · 课程体系 AI 课问题图谱',
+        courses: composed.courses.map(item => item.name),
+        courseIds: composed.courses.map(item => item.id),
+        updatedAt: new Date().toISOString(),
+      }
+      this.persist(nextItems, basis)
+      this.close()
+      this.edit = false
+      this.selected = null
+      this.popDraft = null
+      this.activeDim = null
+      this.expanded = new Set()
+      this.fitted = true
+      this.notice = '已复用 ' + composed.courses.length + ' 门 AI 课问题图谱'
+      this.render({ fresh: true })
+    }
+
     showPreview() {
-      const d=this.querySelector('dialog'), draft=this.draft
-      const mode=d.querySelector('[name=applymode]')?.value || 'replace'
-      const result=model.preview(this.items,draft.rows,mode,draft.origin)
-      draft.result=result; draft.mode=mode
-      const count=result.items.reduce((n,c)=>n+c.points.length,0)
-      d.querySelector('.pp-preview').innerHTML='<h4>图谱预览</h4><p>'+result.items.length+' 个一级问题 · '+count+' 个二级问题 · '+result.changed+' 项可应用</p>'+
-        (result.issues.length?'<details class="pp-issues" open><summary>需关注的内容（'+result.issues.length+'）</summary><ul>'+result.issues.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul></details>':'')+
-        result.items.map(c=>'<details><summary>'+esc(c.name)+' · '+esc(c.dimension)+'</summary><p>'+esc(c.description)+'</p><p>'+esc(c.answer)+'</p>'+
-          c.points.map(p=>'<div><strong>'+esc(p.name)+'</strong><p>'+esc(p.description)+'</p><p>'+esc(p.answer)+'</p></div>').join('')+'</details>').join('')
-      d.querySelector('footer div').innerHTML=button('cancel','取消')+button('apply',mode==='replace' && this.items.length?'替换当前图谱':'应用到图谱',primary+(result.changed?'':' disabled'))
+      const d = this.querySelector('dialog')
+      const draft = this.draft
+      if (!d || !draft?.rows) return
+      const modeInput = d.querySelector('[name=applymode]:checked') || d.querySelector('[name=applymode]')
+      const mode = modeInput?.value || 'replace'
+      const result = model.preview(this.items, draft.rows, mode, draft.origin)
+      draft.result = result
+      draft.mode = mode
+      const count = result.items.reduce((n, c) => n + c.points.length, 0)
+      const previewEl = d.querySelector('.pp-preview')
+      if (previewEl) {
+        previewEl.innerHTML =
+          `<div class="cxsum">` +
+          (mode === 'replace' && this.items.length
+            ? `当前图谱将被<b>替换</b>为文件内容：<b>${result.items.length}</b> 个一级问题、<b>${count}</b> 个二级问题。`
+            : `导入后共 <b>${result.items.length}</b> 个一级问题、<b>${count}</b> 个二级问题（<b>${result.changed}</b> 项变更可应用）。`) +
+          (result.issues.length
+            ? `<details class="warns" open><summary>${result.issues.length} 条记录需关注</summary><ul>${result.issues.map(s => `<li>${esc(s)}</li>`).join('')}</ul></details>`
+            : '') +
+          `</div>`
+      }
+      const actions = d.querySelector('.df-actions') || d.querySelector('footer div')
+      if (actions) {
+        const isDanger = mode === 'replace' && this.items.length > 0
+        const btnLabel = !this.items.length ? '确认导入并新建' : isDanger ? '确认覆盖' : '确认导入'
+        actions.innerHTML =
+          button('cancel', '取消', secondary) +
+          button(
+            'apply',
+            btnLabel,
+            `class="btn-pri pp-primary${isDanger ? ' danger' : ''}"${result.changed ? '' : ' disabled'}`,
+          )
+      }
+      const note = d.querySelector('.pp-foot-note')
+      if (note) {
+        note.hidden = false
+        note.textContent = !result.changed
+          ? '这次导入不会改变图谱'
+          : mode === 'replace' && this.items.length
+            ? '覆盖后将按文件内容重建图谱'
+            : '确认后写入图谱'
+      }
       this.message('')
     }
+
     async readWorkbook(file) {
-      const d=this.querySelector('dialog'), draft=this.draft,token=Symbol()
-      draft.token=token; draft.result=null; draft.rows=null
-      d.querySelector('.pp-preview').replaceChildren()
-      d.querySelector('footer div').innerHTML=button('cancel','取消')
-      this.message('')
-      if (!file)return
+      const d = this.querySelector('dialog')
+      const draft = this.draft
+      if (!d || !draft) return
+      const token = Symbol()
+      draft.token = token
+      draft.result = null
+      draft.rows = null
+      d.querySelector('.pp-preview')?.replaceChildren?.()
+      if (!file) return
+      const dropEl = d.querySelector('.pp-imp-drop')
+      const fileCard = d.querySelector('[data-pp-imp-file]')
+      const fileName = d.querySelector('[data-pp-imp-name]')
+      const fileInfo = d.querySelector('[data-pp-imp-info]')
       try {
-        if(!/\.xlsx?$/i.test(file.name) || file.size>4*1024*1024)throw new Error('请选择 4 MB 以内的 Excel 工作簿。')
-        if(!root.XLSX)throw new Error('Excel 组件未加载，请刷新后重试。')
-        const bytes=await file.arrayBuffer()
-        if(this.draft!==draft || draft.token!==token)return
-        draft.origin='模板导入 · '+file.name
-        draft.basis={materials:[file.name]}
-        draft.rows=model.parseWorkbook(root.XLSX,root.XLSX.read(bytes,{type:'array'}))
+        if (!/\.xlsx?$/i.test(file.name) || file.size > 4 * 1024 * 1024) {
+          throw new Error('请选择 4 MB 以内的 Excel 工作簿。')
+        }
+        if (!root.XLSX) throw new Error('Excel 组件未加载，请刷新后重试。')
+        const bytes = await file.arrayBuffer()
+        if (this.draft !== draft || draft.token !== token) return
+        draft.origin = '模板导入 · ' + file.name
+        draft.basis = { materials: [file.name] }
+        draft.rows = model.parseWorkbook(root.XLSX, root.XLSX.read(bytes, { type: 'array' }))
+        if (dropEl && fileCard) {
+          dropEl.hidden = true
+          fileCard.hidden = false
+          fileCard.classList.remove('bad')
+          if (fileName) fileName.textContent = file.name
+          const kb = Math.max(1, Math.round(file.size / 1024))
+          if (fileInfo) fileInfo.textContent = `${kb} KB · 读取到 ${draft.rows.cores?.length || 0} 个一级问题、${draft.rows.points?.length || 0} 个二级问题`
+        }
         this.showPreview()
-      } catch(error){if(this.draft===draft && draft.token===token)this.message(error.message)}
+      } catch (error) {
+        if (this.draft === draft && draft.token === token) {
+          if (dropEl && fileCard) {
+            dropEl.hidden = true
+            fileCard.hidden = false
+            fileCard.classList.add('bad')
+            if (fileName) fileName.textContent = file.name
+            if (fileInfo) fileInfo.textContent = error.message
+          }
+          this.message(error.message)
+        }
+      }
     }
+
     async generate() {
-      if(this.job)return
-      const d=this.querySelector('dialog'),draft=this.draft,controller=new AbortController()
-      this.job=controller
-      const selected=new Set([...d.querySelectorAll('[name=sourceList]:checked')].map(el=>el.value))
-      const sources=this.sourceList().filter(s=>selected.has(s.id)).map(s=>({name:s.name.slice(0,180),text:s.text.slice(0,6000)}))
-      const files=d.querySelector('[name=materials]').files
-      const major=this.input.major,focus=d.querySelector('[name=focus]').value.trim(),scale=d.querySelector('[name=scale]').value
-      const inputs=[...d.querySelectorAll('input,textarea,select,button:not([data-pp=cancel])')]
-      inputs.forEach(el=>el.disabled=true)
-      let success=false
+      if (this.job || !this.draft) return
+      const d = this.querySelector('dialog')
+      const draft = this.draft
+      const controller = new AbortController()
+      this.job = controller
+      const checkedIds = new Set(
+        [...(d?.querySelectorAll?.('input[name="pp-src"]:checked') || [])].map(el => el.value),
+      )
+      const allSources = this.sourceList()
+      const picked = checkedIds.size ? allSources.filter(s => checkedIds.has(s.id)) : allSources
+      const sources = picked.map(s => ({ name: s.name.slice(0, 180), text: s.text.slice(0, 6000) }))
+      const files = draft.files?.length ? draft.files : Array.from(d?.querySelector?.('[name=materials]')?.files || [])
+      const major = this.input.major
+      const focus = d?.querySelector?.('[name=focus]')?.value?.trim() || ''
+      const scale = 'standard'
+      const btn = d?.querySelector?.('[data-pp=generate]')
+      const inputs = [...(d?.querySelectorAll?.('input,textarea,select,button:not([data-pp=cancel])') || [])]
+      inputs.forEach(el => (el.disabled = true))
+      if (btn) btn.textContent = '正在生成…'
+      this.message('')
+      let result = null
       try {
-        this.message('正在整理编制资料…')
-        sources.push(...await root.AbilityDimensionModel.readMaterials(files))
-        if(this.draft!==draft)return
-        if(!sources.length)throw new Error('请选择编制依据或添加补充资料。')
-        this.message('正在生成问题与答案…')
-        const res=await fetch('/api/professional-problem',{method:'POST',headers:{'content-type':'application/json'},signal:controller.signal,body:JSON.stringify({major,focus,scale,sources})})
-        if(!res.ok)throw new Error(res.status===503?'当前服务未配置生成模型。可按已有课程与岗位资料整理。':'生成服务暂不可用，请稍后重试。')
-        const data=await res.json()
-        if(this.draft!==draft)return
-        if(data.major!==major)throw new Error('返回的专业与当前专业不一致。')
-        draft.origin='AI 编制建议 · 待审核'
-        draft.basis={model:data.model,materials:sources.map(s=>s.name),focus,scale}
-        const basis=(draft.origin+'。编制资料：'+sources.map(s=>s.name).join('、')).slice(0,1000)
-        const items=model.generated({problems:data.problems})
-        for(const c of items)for(const n of [c,...c.points])n.source=basis
-        draft.rows=model.rowsFor(items)
-        this.showPreview()
-        success=true
-      }catch(error){if(this.draft===draft)this.message(error.message)}
-      finally{
-        if(this.job===controller)this.job=null
-        if(this.draft===draft)inputs.forEach(el=>el.disabled=success && el.name!=='applymode')
+        if (files.length) sources.push(...(await root.AbilityDimensionModel.readMaterials(files)))
+        if (this.draft !== draft || controller.signal.aborted) return
+        if (!sources.length) throw new Error('请至少勾选一项参考数据或上传参考资料后再生成。')
+        const res = await fetch('/api/professional-problem', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ major, focus, scale, sources }),
+        })
+        if (!res.ok) throw new Error(res.status === 503 ? '当前服务未配置生成模型。' : '生成服务暂不可用，请稍后重试。')
+        const data = await res.json()
+        if (this.draft !== draft || controller.signal.aborted) return
+        if (data.major !== major) throw new Error('返回的专业与当前专业不一致。')
+        const origin = 'AI 编制建议 · 待审核'
+        const basis = (origin + '。编制资料：' + sources.map(s => s.name).join('、')).slice(0, 1000)
+        const items = model.generated({ problems: data.problems })
+        for (const c of items) for (const n of [c, ...c.points]) n.source = basis
+        result = { items, basis: { model: data.model, materials: sources.map(s => s.name), focus, scale } }
+      } catch (error) {
+        if (this.draft !== draft || controller.signal.aborted) return
+        if (this.original.length) {
+          result = this.localGenerationResult()
+        } else {
+          this.message(error.message || '生成失败，请重试。')
+          inputs.forEach(el => (el.disabled = false))
+          if (btn) btn.textContent = '重新生成'
+          return
+        }
+      } finally {
+        if (this.job === controller) this.job = null
+      }
+      if (result && this.draft === draft && !controller.signal.aborted) {
+        try {
+          this.applyGenerated(result.items, result.basis)
+        } catch (error) {
+          this.message(error.message || '保存图谱失败，请重试。')
+          inputs.forEach(el => (el.disabled = false))
+          if (btn) btn.textContent = '重新生成'
+        }
       }
     }
+
     apply(confirmed=false) {
-      const draft=this.draft
-      if(!draft?.result?.changed)return
-      if(!confirmed && draft.mode==='replace' && this.items.length) {
-        this.dialog('替换专业问题图谱','<p>确认用预览中的 '+draft.result.items.length+' 个一级问题及其二级问题替换当前图谱？</p>',
-          button('cancel','取消')+button('confirm-apply','确认替换','class="pp-danger"'))
-        this.draft=draft;return
+      const draft = this.draft
+      if (!draft?.result?.changed) return
+      if (!confirmed && draft.mode === 'replace' && this.items.length && !this.querySelector('.cxmodes')) {
+        this.dialog(
+          '替换专业问题图谱',
+          '<p>确认用预览中的 ' + draft.result.items.length + ' 个一级问题及其二级问题替换当前图谱？</p>',
+          button('cancel', '取消', secondary) + button('confirm-apply', '确认替换', 'class="btn-pri danger"'),
+        )
+        this.draft = draft
+        return
       }
-      this.persist(draft.result.items,{...draft.basis,updatedAt:new Date().toISOString()})
-      this.close();this.selected=null;this.fitted=true;this.notice='图谱已保存';this.render()
+      this.persist(draft.result.items, { ...draft.basis, updatedAt: new Date().toISOString() })
+      this.close()
+      this.selected = null
+      this.popDraft = null
+      this.fitted = true
+      this.notice = '导入完成'
+      this.render({ fresh: true })
     }
+
+    onInput(e) {
+      if (this.readOnly) return
+      if (e.target.name === 'pp-reuse-search' && this.draft?.kind === 'reuse') {
+        this.draft.query = e.target.value
+        this.renderReuseList()
+      } else if (e.target.name === 'dimension' && this.querySelector('.cx-pop.on .pp-dim-presets')) {
+        const val = e.target.value.trim()
+        this.querySelectorAll('.cx-pop.on .pp-dim-presets button').forEach(b => b.classList.toggle('on', b.dataset.dim === val))
+      }
+    }
+
     onChange(e) {
-      if(this.readOnly)return
-      const el=e.target
+      if (this.readOnly) return
+      const el = e.target
       try {
-        if(el.name==='theme') {
-          if (root.MajorGraphPresentation) root.MajorGraphPresentation.set(el.value,this,el)
-          else {
-            if(el.value==='auto')delete this.dataset.theme;else this.dataset.theme=el.value
-            try{localStorage.setItem(themeKey,el.value)}catch{}
-          }
-        }else if(el.name==='workbook')void this.readWorkbook(el.files[0])
-        else if(el.name==='applymode' && this.draft?.rows)this.showPreview()
-      }catch(error){this.message(error.message)}
+        if (el.name === 'materials') {
+          const files = [...(el.files || [])]
+          el.value = ''
+          this.addMaterials(files)
+        } else if (el.name === 'workbook') {
+          void this.readWorkbook(el.files?.[0])
+        } else if (el.name === 'applymode' && this.draft?.rows) {
+          this.showPreview()
+        } else if (el.name === 'pp-reuse-course' && this.draft?.kind === 'reuse') {
+          if (el.checked) this.draft.selected.add(el.value)
+          else this.draft.selected.delete(el.value)
+          el.closest?.('.pp-reuse-item')?.classList.toggle('is-selected', el.checked)
+          this.updateReuseSummary()
+        }
+      } catch (error) {
+        this.message(error.message)
+      }
     }
+
     onClick(e) {
-      const el=e.target.closest('button[data-pp]')
-      if(!el || !this.contains(el))return
-      const a=el.dataset.pp,i=Number(el.dataset.i),path=parsePath(el.dataset.path)
+      const el = e.target.closest?.('button[data-pp]') || e.target.closest?.('[data-pp]')
+      if (!el || !this.contains(el)) return
+      if (el.closest?.('svg.cx-svg')) return
+      const a = el.dataset.pp
+      const i = Number(el.dataset.i)
+      const path = parsePath(el.dataset.path)
+
       try {
-        if(a==='toggle') {
-          this.toggle(i,path || [])
-          return this.querySelector('.pp-scene [data-pp="toggle"][data-i="'+i+'"][data-path="'+pathAttr(path || [])+'"]')?.focus({preventScroll:true})
+        if (a === 'theme-toggle') return this.toggleTheme(el)
+        if (a === 'close-pop' || a === 'close-detail') return this.closePop()
+        if (a === 'fit') return this.fit(true)
+        if (a === 'plus' || a === 'minus') {
+          const stage = this.querySelector('.cx-stage')
+          const W = stage?.clientWidth || 960
+          const H = stage?.clientHeight || 620
+          return this.zoomAt(W / 2, H / 2, a === 'plus' ? 1.25 : 0.8, true)
         }
-        if(['hub','core','point'].includes(a)) {
-          const point=a==='point'
-          if(point && !path)return
-          if(this.edit && a!=='hub')return this.editor(i,point?path:null,false)
-          const selected=this.selected, inScene=Boolean(el.closest('.pp-scene'))
-          const same=selected?.kind===a && (a==='hub' || (selected.i===i && samePath(selected.path,path)))
-          const next=inScene && same ? null : {kind:a,i,path:point?path:null}
-          // Clicking a card with sub-questions expands or collapses it.
-          if(a!=='hub' && inScene && this.nodeAt(i,point?path:[])?.points?.length && this.viewMode!=='wings') {
-            this.toggle(i,point?path:[],next)
-            return this.querySelector(point?pointSelector(i,path):'.pp-scene [data-pp="core"][data-i="'+i+'"]')?.focus({preventScroll:true})
-          }
-          if(point && !inScene && this.viewMode!=='wings' && this.reveal(i,path)) {
-            this.fitted=false;this.selected=next;this.render()
-            return this.querySelector('.pp-detail [data-pp=close-detail]')?.focus({preventScroll:true})
-          }
-          return this.select(next)
-        }
-        if(a==='close-detail') {
-          const s=this.selected;this.select(null)
-          this.querySelector('.pp-scene [data-pp="'+s.kind+'"]'+(s.kind==='hub'?'':'[data-i="'+s.i+'"]')+(s.kind==='point'?'[data-path="'+pathAttr(s.path)+'"]':''))?.focus({preventScroll:true})
+        if (a === 'zoom-branch') return this.zoomBranch(i)
+        if (a === 'toggle') return this.toggleSub(i, path || [])
+        if (a === 'jump-core') {
+          this.popDraft = null
+          this.selected = { kind: 'core', i, path: null }
+          this.syncSelectionClasses()
+          this.renderPop()
           return
         }
-        if(a==='switch-view') {
-          const next = el.dataset.view
-          if (!['wings','fishbone'].includes(next) || next===this.viewMode) return
-          this.viewMode = next
-          this.intro = true
-          try { sessionStorage.setItem(viewKey,next) } catch {}
-          this.fitted = true
-          return this.render('.pp-views [data-view="'+next+'"]')
-        }
-        if(a==='filter-dim') {
-          const next = el.dataset.dim || null
-          this.activeDim = this.activeDim===next ? null : next
-          this.querySelectorAll('.pp-filter-chip').forEach(btn=>btn.setAttribute('aria-pressed',String((btn.dataset.dim || null)===this.activeDim)))
-          this.syncHighlight?.()
+        if (a === 'jump-point') {
+          if (this.reveal(i, path)) {
+            this.popDraft = null
+            this.selected = { kind: 'point', i, path }
+            this.fitted = false
+            this.render()
+            return
+          }
+          this.popDraft = null
+          this.selected = { kind: 'point', i, path }
+          this.syncSelectionClasses()
+          this.renderPop()
           return
         }
-        if(a==='fit')return this.fit()
-        if(['minus','plus'].includes(a)) {
-          const stage=this.querySelector('.pp-stage')
-          return this.zoom(a==='plus'?1.2:1/1.2,stage.clientWidth/2,stage.clientHeight/2)
+
+        if (this.readOnly) return
+
+        switch (a) {
+          case 'view':
+          case 'edit':
+            return this.setMode(a === 'edit')
+          case 'origin':
+            return this.edit ? this.originEditor() : undefined
+          case 'hub':
+            return this.edit ? this.hubEditor() : this.handleNodeClick('hub', null, null)
+          case 'edit-detail': {
+            const cur = this.selected
+            if (!cur) return
+            return this.openEditorPop(cur.i, cur.kind === 'point' ? cur.path : null, false)
+          }
+          case 'edit-hub-detail':
+            return this.openHubEditorPop()
+          case 'pick-dim': {
+            const inp = this.querySelector('.cx-pop.on input[name="dimension"]')
+            if (inp) {
+              inp.value = el.dataset.dim || ''
+              this.querySelectorAll('.cx-pop.on .pp-dim-presets button').forEach(b => b.classList.toggle('on', b === el))
+              inp.focus?.({ preventScroll: true })
+            }
+            return
+          }
+          case 'pop-add-sub': {
+            const cur = this.popDraft
+            if (!cur) return
+            const parentNode = cur.path ? this.nodeAt(cur.i, cur.path) : this.items[cur.i]
+            const nextIdx = parentNode?.points?.length || 0
+            const nextPath = cur.path ? [...cur.path, nextIdx] : [nextIdx]
+            return this.openEditorPop(cur.i, nextPath, true)
+          }
+          case 'save-origin':
+            return this.saveMeta('origin', false)
+          case 'reset-origin':
+            return this.saveMeta('origin', true)
+          case 'save-hub':
+            return this.saveMeta('hub', false)
+          case 'reset-hub':
+            return this.saveMeta('hub', true)
+          case 'add-core':
+            return this.openEditorPop(null, null, true, el.dataset.defaultDim)
+          case 'add-point':
+            return this.openEditorPop(i, path || [this.items[i]?.points?.length || 0], true)
+          case 'save':
+            return this.save(false)
+          case 'delete': {
+            if (this.popDraft && this.querySelector('.cx-pop.on')) {
+              if (!el.classList.contains('arm')) {
+                el.classList.add('arm')
+                el.textContent = '确认删除'
+                const targetNode = this.popDraft.path ? this.nodeAt(this.popDraft.i, this.popDraft.path) : this.items[this.popDraft.i]
+                let subTotal = 0
+                const walk = list => (list || []).forEach(x => { subTotal++; walk(x.points) })
+                walk(targetNode?.points)
+                if (subTotal) this.showPopError(`将同时删除它下面的 ${subTotal} 个下级问题`)
+                return
+              }
+              return this.save(true)
+            }
+            const draft = this.draft
+            if (!draft) return
+            const target = draft.path == null ? null : this.nodeAt(draft.i, draft.path)
+            this.dialog(
+              '删除问题',
+              draft.path == null
+                ? '<p>删除这个一级问题及其全部下级问题？</p>'
+                : target?.points?.length
+                  ? '<p>删除这个问题及其全部下级问题？</p>'
+                  : '<p>删除这个' + levels[draft.path.length] + '问题？</p>',
+              button('cancel', '取消', secondary) + button('confirm-delete', '确认删除', 'class="btn-pri danger"'),
+            )
+            this.draft = draft
+            return
+          }
+          case 'confirm-delete':
+            return this.save(true)
+          case 'undo': {
+            const prev = this.history.at(-1)
+            if (!prev) return
+            this.persist(prev.items, prev.basis, false, prev.meta || {})
+            this.history.pop()
+            this.closePop()
+            this.fitted = true
+            this.notice = '已撤销上一步'
+            return this.render('.cx-editbar [data-pp=view]')
+          }
+          case 'cancel':
+            return this.close()
+          case 'import':
+          case 'ai':
+            return this.author(a)
+          case 'reselect-workbook': {
+            const d = this.querySelector('dialog')
+            if (!d || !this.draft) return
+            this.draft.rows = null
+            this.draft.result = null
+            const dropEl = d.querySelector('.pp-imp-drop')
+            const fileCard = d.querySelector('[data-pp-imp-file]')
+            if (dropEl) dropEl.hidden = false
+            if (fileCard) fileCard.hidden = true
+            d.querySelector('.pp-preview')?.replaceChildren?.()
+            const applyBtn = d.querySelector('[data-pp="apply"]')
+            if (applyBtn) applyBtn.disabled = true
+            d.querySelector('input[name="workbook"]')?.click?.()
+            return
+          }
+          case 'reuse':
+            return this.openReuseDialog()
+          case 'reuse-select-all': {
+            if (this.draft?.kind !== 'reuse') return
+            for (const course of this.filteredReuseCourses()) this.draft.selected.add(course.id)
+            this.renderReuseList()
+            this.updateReuseSummary()
+            return
+          }
+          case 'reuse-clear': {
+            if (this.draft?.kind !== 'reuse') return
+            this.draft.selected.clear()
+            this.renderReuseList()
+            this.updateReuseSummary()
+            return
+          }
+          case 'confirm-reuse':
+            return this.confirmReuse()
+          case 'chip': {
+            const input = this.querySelector('[name=focus]')
+            if (input) {
+              input.value = [input.value.trim(), el.textContent].filter(Boolean).join('；').slice(0, 3000)
+              input.focus?.({ preventScroll: true })
+            }
+            return
+          }
+          case 'remove-material': {
+            if (this.draft?.kind !== 'ai') return
+            const idx = Number(el.dataset.index)
+            if (Number.isInteger(idx)) this.draft.files.splice(idx, 1)
+            this.message('')
+            return this.renderMaterialList()
+          }
+          case 'generate':
+            return void this.generate()
+          case 'local': {
+            if (!this.original.length) return
+            const { items, basis } = this.localGenerationResult()
+            return this.applyGenerated(items, basis)
+          }
+          case 'template': {
+            const link = document.createElement('a')
+            link.href = './src/professional-problem/专业问题图谱导入模板.xlsx'
+            link.download = '专业问题图谱导入模板.xlsx'
+            document.body.append(link)
+            link.click()
+            link.remove()
+            return
+          }
+          case 'toggle-export':
+            return this.toggleExportMenu()
+          case 'export-screenshot':
+            return void this.exportCurrentScreenshot()
+          case 'export-template':
+            return this.exportTemplateData()
+          case 'export': {
+            if (!root.XLSX) throw new Error('Excel 组件未加载，请刷新后重试。')
+            const major = String(this.input?.major || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+            return root.XLSX.writeFile(model.workbook(root.XLSX, this.items), (major ? major + '-' : '') + '专业问题图谱.xlsx')
+          }
+          case 'apply':
+            return this.apply()
+          case 'confirm-apply':
+            return this.apply(true)
         }
-        if(this.readOnly)return
-        switch(a) {
-          case 'view':case 'edit':
-            this.edit=a==='edit';this.selected=null;this.fitted=true;this.notice='';return this.render('.pp-modes [aria-pressed=true]')
-          case 'edit-detail':{
-            const {i,path}=this.selected
-            this.edit=true;this.selected=null;this.fitted=true;this.render()
-            return this.editor(i,path ?? null,false)
-          }
-          case 'editor-parent':return this.navigateEditor(true)
-          case 'editor-child':return this.navigateEditor(false)
-          case 'add-core':return this.editor(null,null,true,el.dataset.defaultDim)
-          case 'add-point':return this.editor(i,path || [this.items[i].points.length],true)
-          case 'save':return this.save()
-          case 'delete':{
-            const draft=this.draft
-            const target=draft.path==null?null:this.nodeAt(draft.i,draft.path)
-            this.dialog('删除问题',draft.path==null?'<p>删除这个一级问题及其全部下级问题？</p>':target?.points?.length?'<p>删除这个问题及其全部下级问题？</p>':'<p>删除这个'+levels[draft.path.length]+'问题？</p>',button('cancel','取消')+button('confirm-delete','确认删除','class="pp-danger"'))
-            this.draft=draft;return
-          }
-          case 'confirm-delete':return this.save(true)
-          case 'undo':{
-            const prev=this.history.at(-1)
-            if(!prev)return
-            this.persist(prev.items,prev.basis,false);this.history.pop();this.selected=null;this.fitted=true;this.notice='已撤销上一步';return this.render('.pp-editbar [data-pp=view]')
-          }
-          case 'cancel':return this.close()
-          case 'import':case 'ai':return this.author(a)
-          case 'chip':{
-            const input=this.querySelector('[name=focus]')
-            input.value=[input.value.trim(),el.textContent].filter(Boolean).join('；').slice(0,3000);input.focus();return
-          }
-          case 'generate':return void this.generate()
-          case 'local':
-            this.draft.rows=model.rowsFor(this.original);this.draft.origin='教研拟题 · 待审核';this.draft.basis={materials:['课程体系','岗位能力资料']}
-            this.querySelectorAll('.pp-dialog fieldset input, .pp-dialog [name=scale], .pp-dialog [name=focus], .pp-chips button').forEach(el=>el.disabled=true)
-            return this.showPreview()
-          case 'template':case 'export':{
-            if(!root.XLSX)throw new Error('Excel 组件未加载，请刷新后重试。')
-            return root.XLSX.writeFile(model.workbook(root.XLSX,a==='export'?this.items:[]),a==='export'?'专业问题图谱.xlsx':'专业问题图谱导入模板.xlsx')
-          }
-          case 'apply':return this.apply()
-          case 'confirm-apply':return this.apply(true)
-        }
-      }catch(error){this.message(error.message)}
+      } catch (error) {
+        if (!this.showPopError(error.message)) this.message(error.message)
+      }
     }
   }
-  customElements.define('professional-problem-graph',ProfessionalProblemGraph)
+
+  customElements.define('professional-problem-graph', ProfessionalProblemGraph)
 })(globalThis)

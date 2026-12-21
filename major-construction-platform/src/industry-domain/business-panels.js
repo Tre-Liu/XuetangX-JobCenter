@@ -55,7 +55,7 @@
       const opened = [...this.querySelectorAll('details[open]')].map(d => d.querySelector('summary span')?.textContent || d.querySelector('summary')?.textContent)
       const kind = this.data.kind
       if (!this.jobGroupsEnabled && kind !== 'courses' && kind !== 'group-overview') { this.innerHTML = ''; return }
-      this.className = 'industry-business-inline'
+      this.className = kind === 'group-overview' ? 'industry-business-inline portrait-group-host' : 'industry-business-inline'
       this.innerHTML = (kind === 'group-overview' ? this.groupOverview() : kind === 'groups' ? this.groupCards() : kind === 'courses' ? this.coursePanel() : kind === 'trends' ? this.trends() : kind === 'applications' ? this.applications() : kind === 'resource' ? this.resource() : kind === 'recruitment' ? this.recruitment() : '') + (this.notice ? `<p role="status" class="ib-notice">${esc(this.notice)}</p>` : '')
       this.querySelectorAll('details').forEach(d => { if (opened.includes(d.querySelector('summary span')?.textContent || d.querySelector('summary')?.textContent)) d.open = true })
     }
@@ -72,7 +72,7 @@
       const query = (this.groupQuery || '').trim().toLocaleLowerCase(), scope = this.groupScope
       const groups = query ? scope.groups.filter(g => g.name.toLocaleLowerCase().includes(query))
         : this.groupShowAll ? scope.groups : scope.visibleGroups
-      const unrestricted = query ? '' : `<button type="button" data-group-filter="" aria-pressed="${!scope.group}">不限<span class="portrait-group-count">${scope.jobs.length} 个岗位</span></button>`
+      const unrestricted = query ? '' : `<button type="button" data-group-filter="" aria-pressed="${!scope.group}">全部<span class="portrait-group-count">${scope.jobs.length} 个岗位</span></button>`
       return unrestricted + (groups.map(g => this.groupPill(g)).join('') || '<p class="portrait-group-empty" role="status">未找到匹配岗位群</p>')
     }
     updateGroupOptions() {
@@ -106,7 +106,7 @@
       }
       popover.style.width = `${width / zoom}px`
       popover.style.maxHeight = `${height / zoom}px`
-      popover.style.left = `${Math.max(16, Math.min(rect.left, window.innerWidth - width - 16)) / zoom}px`
+      popover.style.left = `${Math.max(16, Math.min(rect.right - width, window.innerWidth - width - 16)) / zoom}px`
       popover.ontoggle = event => trigger.setAttribute('aria-expanded', String(event.newState === 'open'))
       popover.showPopover()
       const actualHeight = popover.getBoundingClientRect().height
@@ -115,13 +115,12 @@
       popover.querySelector('[data-group-search]').focus()
     }
     groupOverview() {
+      if (!this.jobGroupsEnabled) return ''
       const scope = this.groupScope, groups = scope.groups
-      const majorFilter = `<label class="portrait-major-only"><input type="checkbox" data-group-major-only ${this.data.majorOnly ? 'checked' : ''}>与本专业相关</label>`
-      if (!this.jobGroupsEnabled) return `<section class="portrait-group-overview" aria-label="专业筛选"><div class="portrait-group-filter-row">${majorFilter}</div></section>`
-      return `<section class="portrait-group-overview" aria-label="岗位群筛选"><div class="portrait-group-filter-row"><h3>岗位群</h3>
-      <button class="portrait-group-select" type="button" data-group-all aria-label="按岗位群筛选：${esc(scope.group || '不限')}" aria-haspopup="dialog" aria-expanded="false" ${!groups.length ? 'disabled' : ''} title="${esc(scope.group || '不限')}"><span>${esc(scope.group || '不限')}</span><span aria-hidden="true">⌄</span></button>
-      ${majorFilter}<span class="portrait-group-total">共 ${groups.length} 个岗位群</span></div>
-      ${groups.length ? `<div class="portrait-group-popover" popover="auto" role="dialog" aria-label="选择岗位群"><div class="portrait-group-picker-head"><span>按岗位数量从多到少</span><button type="button" data-group-close aria-label="关闭岗位群选择">×</button></div><input type="search" data-group-search placeholder="搜索全部 ${groups.length} 个岗位群" aria-label="搜索岗位群名称" autocomplete="off"><div class="portrait-group-options" data-group-options role="group" aria-label="岗位群选项">${this.groupOptions()}</div><button type="button" class="portrait-group-more" data-group-more ${groups.length <= 10 ? 'hidden' : ''}>查看全部 ${groups.length} 个岗位群</button></div>` : ''}</section>`
+      const label = scope.group || '全部'
+      return `<div class="portrait-group-picker-inline" aria-label="岗位群筛选">
+      <button class="portrait-group-select" type="button" data-group-all aria-label="按岗位群筛选：${esc(label)}" aria-haspopup="dialog" aria-expanded="false" ${!groups.length ? 'disabled' : ''} title="${esc(label)}"><span class="portrait-group-select-label">岗位群</span><span class="portrait-group-select-value">${esc(label)}</span><span class="portrait-group-select-arrow" aria-hidden="true">⌄</span></button>
+      ${groups.length ? `<div class="portrait-group-popover" popover="auto" role="dialog" aria-label="选择岗位群"><div class="portrait-group-picker-head"><span>共 ${groups.length} 个岗位群 · 按岗位数量排序</span><button type="button" data-group-close aria-label="关闭岗位群选择">×</button></div><input type="search" data-group-search placeholder="搜索全部 ${groups.length} 个岗位群" aria-label="搜索岗位群名称" autocomplete="off"><div class="portrait-group-options" data-group-options role="group" aria-label="岗位群选项">${this.groupOptions()}</div><button type="button" class="portrait-group-more" data-group-more ${groups.length <= 10 ? 'hidden' : ''}>查看全部 ${groups.length} 个岗位群</button></div>` : ''}</div>`
     }
     groupCards() {
       const groups = this.groups.filter(g => g.members.length).sort((a, b) => this.data.sort === 'demand' ? b.demand - a.demand : this.data.sort === 'salary' ? b.salary - a.salary : this.data.sort === 'match' ? this.groupMatch(b) - this.groupMatch(a) : 0)

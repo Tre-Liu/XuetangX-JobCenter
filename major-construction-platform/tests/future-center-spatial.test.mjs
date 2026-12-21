@@ -118,14 +118,17 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
     ids.add(node.id)
     counts.set(node.layer, (counts.get(node.layer) || 0) + 1)
   }
-  assert.equal(counts.get(0), 4, '4 industry chains')
-  assert.equal(counts.get(1), 8, '8 industry segments')
-  assert.equal(counts.get(2), 8, '8 job groups')
-  assert.equal(counts.get(3), 4, '4 official training goals')
+  assert.equal(counts.get(0), 5, '5 industry chains')
+  assert.equal(counts.get(1), 15, '15 industry segments')
+  const layer2Groups = model.nodes.filter(n => n.layer === 2 && n.isGroup)
+  const layer2Jobs = model.nodes.filter(n => n.layer === 2 && !n.isGroup)
+  assert.equal(layer2Groups.length, 7, '7 job groups')
+  assert.equal(layer2Jobs.length, 25, '25 jobs grouped under job groups')
+  assert.equal(counts.get(3), 20, '20 decomposed training goal items')
   assert.equal(counts.get(4), 12, '12 official graduation requirement indicators')
-  assert.equal(counts.get(5), 16, '16 individual core and direction courses')
-  assert.equal(counts.get(6), 16, '16 course objectives')
-  assert.ok(counts.get(7) >= 800, `knowledge points trigger dense dot clusters (>14), got ${counts.get(7)}`)
+  assert.equal(counts.get(5), 60, '60 courses across 5 curriculum modules')
+  assert.ok(counts.get(6) >= 220, `>= 220 course objectives across 60 courses, got ${counts.get(6)}`)
+  assert.ok(counts.get(7) >= 2200, `knowledge points trigger dense dot matrix across 60 courses, got ${counts.get(7)}`)
 
   const degIn = new Map([...ids].map(id => [id, 0]))
   const degOut = new Map([...ids].map(id => [id, 0]))
@@ -140,10 +143,9 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
     if (node.layer < 7) assert.ok(degOut.get(node.id) > 0, `layer ${node.layer} node ${node.id} has downstream link`)
   }
 
-  // Layer 5 <-> Layer 6 <-> Layer 7 (教学实施) must all be many-to-many
+  // Layer 5 -> Layer 6 (each course has >= 2 scoped objectives) & Layer 6 <-> Layer 7 many-to-many
   const nodeById = new Map(model.nodes.map(n => [n.id, n]))
   const courseToObj = new Map()
-  const objFromCourse = new Map()
   const objToClusters = new Map()
   const kpPrimaryObj = new Map()
   const kpInObjs = new Map()
@@ -152,9 +154,7 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
     const b = nodeById.get(edge.to)
     if (a.layer === 5 && b.layer === 6) {
       if (!courseToObj.has(a.id)) courseToObj.set(a.id, new Set())
-      if (!objFromCourse.has(b.id)) objFromCourse.set(b.id, new Set())
       courseToObj.get(a.id).add(b.id)
-      objFromCourse.get(b.id).add(a.id)
     }
     if (a.layer === 6 && b.layer === 7) {
       if (!kpPrimaryObj.has(b.id)) kpPrimaryObj.set(b.id, a.id)
@@ -164,9 +164,6 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
   }
   for (const node of model.nodes.filter(n => n.layer === 5)) {
     assert.ok((courseToObj.get(node.id)?.size || 0) >= 2, `course ${node.id} links to multiple course objectives`)
-  }
-  for (const node of model.nodes.filter(n => n.layer === 6)) {
-    assert.ok((objFromCourse.get(node.id)?.size || 0) >= 2, `objective ${node.id} is supported by multiple courses`)
   }
   for (const edge of model.edges) {
     const a = nodeById.get(edge.from)
@@ -180,7 +177,7 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
     assert.ok((objToClusters.get(node.id)?.size || 0) >= 2, `objective ${node.id} connects to multiple knowledge-point clusters`)
   }
   const sharedKps = [...kpInObjs.values()].filter(set => set.size >= 2).length
-  assert.ok(sharedKps >= 100, `expected >=100 cross-objective shared knowledge points, got ${sharedKps}`)
+  assert.ok(sharedKps >= 1000, `expected >=1000 cross-objective shared knowledge points, got ${sharedKps}`)
 
   assert.doesNotMatch(
     JSON.stringify({ basis: model.basis, layers: model.layers, nodes: model.nodes }),
