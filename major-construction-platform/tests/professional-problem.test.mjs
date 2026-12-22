@@ -78,14 +78,19 @@ test('双翼汇聚图按产业与社会分翼对称排布，所有卡片与核�
   assert.deepEqual(underLimit.map(c=>c.defaultDim),['产业发展','社会共性'])
 })
 
-test('工作簿往返保留一至五级描述与答案，按五张层级工作表导出且不含编制依据列，并兼容标准模板导入', async () => {
+test('工作簿采用问题关系与问题信息两表结构，往返保留一至五级数据且仅一级问题带维度，并兼容标准模板与旧五表导入', async () => {
   const { readFileSync } = await import('node:fs')
   const book = m.workbook(XLSX,items)
-  assert.deepEqual(book.SheetNames,['一级问题','二级问题','三级问题','四级问题','五级问题'])
-  for (const title of book.SheetNames) {
-    const sheetRows = XLSX.utils.sheet_to_json(book.Sheets[title], { header: 1 })
-    assert.equal(sheetRows[1].length, 4)
-    assert.ok(!sheetRows[1].some(col => String(col).includes('编制依据')))
+  assert.deepEqual(book.SheetNames,['问题关系','问题信息'])
+  const relRows = XLSX.utils.sheet_to_json(book.Sheets['问题关系'], { header: 1 })
+  const infoRows = XLSX.utils.sheet_to_json(book.Sheets['问题信息'], { header: 1 })
+  assert.deepEqual(relRows[1], ['问题名称*', '上级问题'])
+  assert.deepEqual(infoRows[1], ['问题名称*', '问题维度', '问题描述', '答案描述'])
+  assert.ok(!infoRows[1].some(col => String(col).includes('编制依据')))
+  const level1Names = new Set(items.map(c => c.name))
+  for (const row of infoRows.slice(2)) {
+    if (level1Names.has(row[0])) assert.ok(row[1], `一级问题“${row[0]}”应保留问题维度`)
+    else assert.equal(row[1] || '', '', `非一级问题“${row[0]}”不应填写问题维度`)
   }
   const rows=m.parseWorkbook(XLSX,book)
   const stripSource = list => list.map(n => {
@@ -97,19 +102,80 @@ test('工作簿往返保留一至五级描述与答案，按五张层级工作�
   assert.equal(imported.issues.length, 0)
   assert.deepEqual(stripSource(imported.items), stripSource(items))
   assert.equal(imported.items[0].source, '教师上传')
-  // Check empty 4th/5th level sheets import cleanly
+
+  // 标准导入模板校验
   const tplBytes = readFileSync(new URL('../src/professional-problem/专业问题图谱导入模板.xlsx', import.meta.url))
   const tplBook = XLSX.read(tplBytes, { type: 'buffer' })
-  assert.deepEqual(tplBook.SheetNames, ['一级问题', '二级问题', '三级问题', '四级问题', '五级问题'])
-  for (const title of tplBook.SheetNames) {
-    const sheetRows = XLSX.utils.sheet_to_json(tplBook.Sheets[title], { header: 1 })
-    assert.equal(sheetRows[1].length, 4)
-    assert.ok(!sheetRows[1].some(col => String(col).includes('编制依据')))
+  assert.deepEqual(tplBook.SheetNames, ['问题关系', '问题信息'])
+  const tplRelRows = XLSX.utils.sheet_to_json(tplBook.Sheets['问题关系'], { header: 1 })
+  const tplInfoRows = XLSX.utils.sheet_to_json(tplBook.Sheets['问题信息'], { header: 1 })
+  assert.deepEqual(tplRelRows[1], ['问题名称*', '上级问题'])
+  assert.deepEqual(tplInfoRows[1], ['问题名称*', '问题维度', '问题描述', '答案描述'])
+  const tplRoots = new Set(tplRelRows.slice(2).filter(r => r[0] && !r[1]).map(r => r[0]))
+  for (const row of tplInfoRows.slice(2).filter(r => r[0])) {
+    if (tplRoots.has(row[0])) assert.ok(row[1], `模板一级问题“${row[0]}”应填写问题维度`)
+    else assert.equal(row[1] || '', '', `模板下级问题“${row[0]}”的问题维度应留空`)
   }
   const tplResult = m.preview([], m.parseWorkbook(XLSX, tplBook), 'replace', '模板导入')
   assert.equal(tplResult.issues.length, 0)
   assert.ok(tplResult.items.length >= 2)
   assert.ok(tplResult.items[0].points[0].points?.length >= 1)
+
+  // 辅助构造两表工作簿
+  const makeBook = (relationData, infoData) => {
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['问题名称*', '上级问题'], ...relationData]), '问题关系')
+    if (infoData) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['问题名称*', '问题维度', '问题描述', '答案描述'], ...infoData]), '问题信息')
+    return wb
+  }
+
+  // 子节点写在父节点之前可正确建树，且非一级问题填写维度会被忽略并提示
+  const reorderedBook = makeBook(
+    [['二级子问题', '一级根问题'], ['一级根问题', '']],
+    [['一级根问题', '产业发展', '根描述', '根答案'], ['二级子问题', '错误维度', '子描述', '子答案']],
+  )
+  const reorderedRes = m.preview([], m.parseWorkbook(XLSX, reorderedBook), 'replace', '导入')
+  assert.equal(reorderedRes.items.length, 1)
+  assert.equal(reorderedRes.items[0].dimension, '产业发展')
+  assert.equal(reorderedRes.items[0].points[0].name, '二级子问题')
+  assert.equal('dimension' in reorderedRes.items[0].points[0], false)
+  assert.equal(reorderedRes.issues.length, 1)
+  assert.match(reorderedRes.issues[0], /仅对一级问题生效/)
+
+  // 省略问题信息时：replace 模式默认维度为“其他”，update 模式保留原有维度
+  const relOnlyBook = makeBook([['一级根问题', ''], ['新增子问题', '一级根问题']])
+  const relOnlyReplace = m.preview([], m.parseWorkbook(XLSX, relOnlyBook), 'replace', '仅关系')
+  assert.equal(relOnlyReplace.issues.length, 0)
+  assert.equal(relOnlyReplace.items[0].dimension, '其他')
+  const relOnlyUpdate = m.preview(reorderedRes.items, m.parseWorkbook(XLSX, relOnlyBook), 'update', '仅关系')
+  assert.equal(relOnlyUpdate.issues.length, 0)
+  assert.equal(relOnlyUpdate.items[0].dimension, '产业发展')
+  assert.equal(relOnlyUpdate.items[0].points.length, 2)
+
+  // 异常校验
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([['孤立问题', '不存在的上级']])), /找不到上级问题/)
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([['甲', '乙'], ['乙', '甲']])), /循环引用/)
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([
+    ['一', ''], ['二', '一'], ['三', '二'], ['四', '三'], ['五', '四'], ['六', '五'],
+  ])), /最多支持 5 级/)
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([['根', ''], ['子', '根'], ['子', '根']])), /重复/)
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([['根', '']], [['不存在', '其他', '', '']])), /不存在/)
+  assert.throws(() => m.parseWorkbook(XLSX, makeBook([['根', '']], [['根', '其他', '', ''], ['根', '产业发展', '', '']])), /重复/)
+
+  // 兼容旧版五表工作簿导入
+  const legacyBook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([
+    ['一级问题名称*', '问题维度', '问题描述', '答案描述'],
+    ['旧版一级问题？', '产业发展', '旧描述1', '旧答案1'],
+  ]), '一级问题')
+  XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([
+    ['所属一级问题*', '二级问题名称*', '问题描述', '答案描述'],
+    ['旧版一级问题？', '旧版二级问题？', '旧描述2', '旧答案2'],
+  ]), '二级问题')
+  const legacyResult = m.preview([], m.parseWorkbook(XLSX, legacyBook), 'replace', '旧版导入')
+  assert.equal(legacyResult.issues.length, 0)
+  assert.equal(legacyResult.items[0].dimension, '产业发展')
+  assert.equal(legacyResult.items[0].points[0].name, '旧版二级问题？')
 })
 
 test('增量导入可只填写二级问题，保留空字段并报告超限和未知上级', () => {
@@ -212,8 +278,13 @@ test('专业问题图谱 AI智能创建支持上传资料并直接生成落盘�
   assert.doesNotMatch(elSrc, /联网生成可在平台服务页面使用/)
   assert.doesNotMatch(elSrc, /按课程与岗位资料整理/)
   assert.match(authorBlock, /AI智能创建/)
+  assert.match(authorBlock, /上传附件/)
   assert.match(authorBlock, /name="materials"/)
+  assert.match(authorBlock, /补充要求/)
+  assert.match(authorBlock, /name="focus"/)
+  assert.doesNotMatch(authorBlock, /参考数据|平台已有，可多选|class="srcs"|class="chips"|data-pp="chip"|pp-ai-reuse-bar|pp-src/)
   assert.match(authorBlock, /开始生成/)
+  assert.doesNotMatch(generateBlock, /pp-src|请至少勾选一项参考数据/)
   assert.match(generateBlock, /this\.applyGenerated\(/)
   assert.doesNotMatch(generateBlock, /this\.showPreview\(/)
   assert.match(localBlock, /this\.applyGenerated\(/)
@@ -286,7 +357,11 @@ test('专业问题图谱在 file:// 下点击 AI智能创建可添加资料并�
   el.author('ai')
   assert.ok(el._dialog)
   assert.match(el._dialog.innerHTML, /AI智能创建/)
+  assert.match(el._dialog.innerHTML, /上传附件/)
   assert.match(el._dialog.innerHTML, /name="materials"/)
+  assert.match(el._dialog.innerHTML, /补充要求/)
+  assert.match(el._dialog.innerHTML, /name="focus"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /参考数据|平台已有，可多选|class="srcs"|class="chips"|data-pp="chip"|pp-ai-reuse-bar|pp-src/)
   assert.match(el._dialog.innerHTML, /data-pp="local"[^>]*>开始生成</)
   assert.doesNotMatch(el._dialog.innerHTML, /联网生成可在平台服务页面使用/)
 
@@ -650,4 +725,14 @@ test('专业问题图谱首屏挂载、同步注入 context 与数据填充均�
   assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pbone:not\(\.gh\) \.pb-bone-main[\s\S]*backwards/)
   assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pq1 > \.cx-anim[\s\S]*backwards/)
   assert.match(presentationCss, /svg\.cx-svg\.pb\[data-graph-enter\] \.pq2 > \.cx-anim[\s\S]*backwards/)
+})
+
+test('鱼骨图图例第三项显示为问题维度', () => {
+  for (const dark of [false, true]) {
+    const legend = fish.legendMarkup(dark)
+    assert.ok(legend.includes('>维度</text>'))
+    assert.ok(legend.includes('问题维度'))
+    assert.ok(!legend.includes('产业问题（重点）'))
+    assert.ok(!legend.includes('>产业</text>'))
+  }
 })

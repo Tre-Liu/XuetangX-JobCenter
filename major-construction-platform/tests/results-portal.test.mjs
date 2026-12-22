@@ -19,6 +19,7 @@ const industryCmsDependencies = await Promise.all([
   '../src/data/major-job-matching.js',
   '../src/data/industry-major-selection.js',
   '../src/app/industry-cms-bridge.js',
+  '../src/talent-plan/plan-levels.js',
 ].map(path => readFile(new URL(path, import.meta.url), 'utf8')))
 const runStaticPage = (script, sandbox) => {
   // Browser globals share these objects; the bridge runs before the inline page.
@@ -4529,15 +4530,13 @@ test('Vue manual entry opens the full talent plan demo sections', () => {
   for (const label of ['培养目标', '毕业要求', '课程管理', '支撑矩阵', '学生管理']) {
     assert.match(appSource, new RegExp(label))
   }
-  assert.match(appSource, /talent-course-table/)
+  assert.match(appSource, /v-html="talentLevels\.courseHtml\(\)"/)
   assert.match(appSource, /talent-matrix-table/)
 })
 
 test('Vue talent course names bind directly to the course model navigation', () => {
-  assert.match(
-    appVue,
-    /<button\s+class="course-name-link"\s+type="button"\s+data-course-name-model\s+@click="openCourseModelPage"\s*>\s*\{\{ course\[1\] \}\}\s*<\/button>/,
-  )
+  assert.match(appVue, /@click="handleTalentLevelHostClick"\s+v-html="talentLevels\.courseHtml\(\)"/)
+  assert.match(appVue, /closest\('\[data-course-name-model\], \[data-open-course-model\]'\)\) openCourseModelPage\(\)/)
 })
 
 test('static talent course names open the course model view', () => {
@@ -4636,7 +4635,7 @@ test('static index manual entry opens the full talent plan demo sections', () =>
   for (const label of ['培养目标', '毕业要求', '课程管理', '支撑矩阵', '学生管理']) {
     assert.match(staticHtml, new RegExp(label))
   }
-  assert.match(staticHtml, /talent-course-table/)
+  assert.match(staticHtml, /if \(section === '课程管理'\) return window\.TalentPlanLevels\.courseHtml\(\)/)
   assert.match(staticHtml, /talent-matrix-table/)
 })
 

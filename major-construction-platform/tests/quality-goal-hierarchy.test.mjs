@@ -8,38 +8,71 @@ import '../src/quality-goal/practices.js'
 const model = globalThis.QualityGoalModel
 const point = (name,children) => ({name,description:'观察 '+name,...(children ? {children} : {})})
 const target = points => ({name:'安全责任',description:'安全交底',points})
-const workbook = rows => {
-  const book = model.workbook(XLSX,[target([])])
-  book.Sheets['素质点'] = XLSX.utils.aoa_to_sheet(rows)
+const makeBook = (relationRows, infoRows, hubRows) => {
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(relationRows), '素质关系')
+  if (infoRows !== undefined) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(infoRows), '素质信息')
+  if (hubRows !== undefined) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(hubRows), '总目标与价值底座')
   return book
 }
-const header = ['所属素质目标*','素质点名称*','上级素质点','素质点描述*']
-const row = (name,parent) => ['安全责任',name,parent,'描述']
+const relHeader = ['素质名称*','上级素质']
+const infoHeader = ['素质名称*','素质描述']
+const hubHeader = ['顶檐主标题（总目标）*','顶檐副标题','底部价值底座*']
 
-test('六级层次节点在工作簿往返中保留内容与顺序，不包含来源和上级路径列',()=>{
+test('六级层次节点在三表工作簿往返中保留内容与顺序，不包含来源和上级路径列',()=>{
   const goals = [target([
     point('交底',[point('核对',[point('复验',[point('点位',[point('现场',[point('签认')])])])])]),
     point('验收',[point('签收')]),
   ])]
-  const exported = model.workbook(XLSX,goals)
-  assert.deepEqual(XLSX.utils.sheet_to_json(exported.Sheets['素质目标'],{header:1})[1],['素质目标名称*','素质目标描述*'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(exported.Sheets['素质点'],{header:1})[1],['所属素质目标*','素质点名称*','上级素质点','素质点描述*'])
+  const hub = {title:'立德树人',subtitle:'智能建造专业 · 素质目标体系',foundation:'以社会主义核心价值观为引领'}
+  const exported = model.workbook(XLSX,goals,hub)
+  assert.deepEqual(exported.SheetNames,['素质关系','素质信息','总目标与价值底座'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(exported.Sheets['素质关系'],{header:1})[1],relHeader)
+  assert.deepEqual(XLSX.utils.sheet_to_json(exported.Sheets['素质信息'],{header:1})[1],infoHeader)
+  assert.deepEqual(XLSX.utils.sheet_to_json(exported.Sheets['总目标与价值底座'],{header:1})[1],hubHeader)
+  for (const name of exported.SheetNames) {
+    const headerRow = XLSX.utils.sheet_to_json(exported.Sheets[name],{header:1})[1]
+    assert.equal(headerRow.includes('来源'),false)
+    assert.equal(headerRow.includes('上级路径'),false)
+  }
+  assert.deepEqual(model.parseWorkbook(exported,XLSX),{goals,hub})
   assert.deepEqual(model.fromWorkbook(exported,XLSX),goals)
   assert.deepEqual(model.stats(goals),{count:8,depth:6})
 })
-test('兼容旧模板并忽略多余列，允许先填写下级',()=>{
-  const old = [['所属素质目标','素质点名称','素质点描述','来源'],['安全责任','现场复查','保留问题编号','教师编制']]
-  assert.deepEqual(model.fromWorkbook(workbook(old),XLSX)[0].points,[{name:'现场复查',description:'保留问题编号'}])
-  const reordered = [header,row('签认','复验'),row('复验','巡查'),row('巡查','')]
-  assert.equal(model.fromWorkbook(workbook(reordered),XLSX)[0].points[0].children[0].children[0].name,'签认')
+test('支持关系表先写下级与选填素质信息，并兼容旧版两表模板',()=>{
+  const reordered = makeBook(
+    [relHeader,['签认','复验'],['复验','巡查'],['巡查','安全责任'],['安全责任','']],
+    [infoHeader,['安全责任','安全交底']],
+  )
+  const parsed = model.parseWorkbook(reordered,XLSX)
+  assert.equal(parsed.goals[0].description,'安全交底')
+  assert.equal(parsed.goals[0].points[0].children[0].children[0].name,'签认')
+  assert.equal(parsed.goals[0].points[0].description,'')
+  assert.equal(parsed.hub,null)
+
+  const noInfo = makeBook([relHeader,['安全责任',''],['巡查','安全责任']])
+  assert.deepEqual(model.fromWorkbook(noInfo,XLSX),[{name:'安全责任',description:'',points:[{name:'巡查',description:''}]}])
+
+  const legacyBook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([['素质目标名称','素质目标描述','来源'],['安全责任','安全交底','教师编制']]), '素质目标')
+  XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([['所属素质目标','素质点名称','素质点描述','来源'],['安全责任','现场复查','保留问题编号','教师编制']]), '素质点')
+  assert.deepEqual(model.fromWorkbook(legacyBook,XLSX)[0].points,[{name:'现场复查',description:'保留问题编号'}])
 })
-test('导入定位缺失上级、同名歧义、循环引用及超深层级',()=>{
-  for (const [rows,error] of [
-    [[row('点位','未知')],/第 2 行找不到上级/],
-    [[row('甲',''),row('乙',''),row('核对','甲'),row('核对','乙'),row('复验','核对')],/第 6 行存在同名上级/],
-    [[row('甲','乙'),row('乙','甲')],/循环上级/],
-    [Array.from({length:7},(_,i)=>row(String(i),i?String(i-1):'')),/超过六级/],
-  ]) assert.throws(()=>model.fromWorkbook(workbook([header,...rows]),XLSX),error)
+test('导入定位缺失上级、同名歧义、循环引用、超深层级、实体信息及底座异常',()=>{
+  for (const [book,error] of [
+    [makeBook([relHeader,['安全责任',''],['点位','未知']]),/找不到上级素质/],
+    [makeBook([relHeader,['甲',''],['乙',''],['核对','甲'],['核对','乙'],['复验','核对']]),/存在同名上级素质/],
+    [makeBook([relHeader,['甲','乙'],['乙','甲']]),/循环引用/],
+    [makeBook([relHeader,...Array.from({length:8},(_,i)=>[String(i),i?String(i-1):''])]),/超过六级素质点限制/],
+    [makeBook([relHeader,['安全责任',''],['核对','安全责任'],['核对','安全责任']]),/名称重复/],
+    [makeBook([relHeader,['安全责任','']],[infoHeader,['不存在','说明']]),/不存在/],
+    [makeBook([relHeader,['安全责任','']],[infoHeader,['安全责任','甲'],['安全责任','乙']]),/重复/],
+    [makeBook([relHeader,['甲',''],['乙',''],['核对','甲'],['核对','乙']],[infoHeader,['核对','说明']]),/存在同名素质/],
+    [makeBook([relHeader,['安全责任','']],undefined,[hubHeader,['甲','副甲','底座甲'],['乙','副乙','底座乙']]),/仅支持填写 1 行配置/],
+    [makeBook([relHeader,['安全责任','']],undefined,[['错误表头','列2','列3'],['甲','乙','丙']]),/总目标与价值底座表头不匹配/],
+    [makeBook([relHeader,['安全责任','']],undefined,[hubHeader,['','副标题','底座']]),/请填写顶檐主标题/],
+    [makeBook([relHeader,['安全责任','']],undefined,[hubHeader,['标题','副标题','']]),/请填写底部价值底座文案/],
+  ]) assert.throws(()=>model.parseWorkbook(book,XLSX),error)
 })
 test('嵌套的增量建议保留教师的修改，智能建造实践覆盖 R1–R9 六级层次',()=>{
   const current=[target([point('巡查',[point('点位')])])]
@@ -79,7 +112,11 @@ test('素质目标图谱 AI智能创建支持上传资料并直接生成落盘�
   assert.doesNotMatch(elSrc, /联网生成可在平台服务页面使用/)
   assert.doesNotMatch(elSrc, /按已有培养要求整理/)
   assert.match(authorBlock, /AI智能创建/)
+  assert.match(authorBlock, /上传附件/)
   assert.match(authorBlock, /name="materials"/)
+  assert.match(authorBlock, /补充要求/)
+  assert.match(authorBlock, /name="focus"/)
+  assert.doesNotMatch(authorBlock, /参考数据|平台已有，可多选|class="srcs"|class="chips"|data-qg="ai-chip"/)
   assert.match(authorBlock, /开始生成/)
   assert.match(generateBlock, /this\.applyGenerated\(/)
   assert.doesNotMatch(generateBlock, /this\.preview\(/)
@@ -150,7 +187,11 @@ test('素质目标图谱在 file:// 下点击 AI智能创建可添加资料并�
   el.openAuthor('ai')
   assert.ok(el._dialog)
   assert.match(el._dialog.innerHTML, /AI智能创建/)
+  assert.match(el._dialog.innerHTML, /上传附件/)
   assert.match(el._dialog.innerHTML, /name="materials"/)
+  assert.match(el._dialog.innerHTML, /补充要求/)
+  assert.match(el._dialog.innerHTML, /name="focus"/)
+  assert.doesNotMatch(el._dialog.innerHTML, /参考数据|平台已有，可多选|class="srcs"|class="chips"|data-qg="ai-chip"/)
   assert.match(el._dialog.innerHTML, /data-qg="local"[^>]*>开始生成</)
   assert.doesNotMatch(el._dialog.innerHTML, /联网生成可在平台服务页面使用/)
 
@@ -502,4 +543,161 @@ test('素质目标图谱首屏挂载（含同步注入 context/requirements）�
   // 5. 样式规则使用 backwards 避免锁定最终透明度影响悬浮变暗
   assert.match(presentationCss, /\.qg-map\[data-graph-enter\] \.cx-pillar > \.cx-anim[\s\S]*backwards/)
   assert.match(presentationCss, /\.qg-map\[data-graph-enter\] \.cx-plq > \.cx-anim[\s\S]*backwards/)
+})
+
+test('素质目标图谱顶栏统计不包含下级数量与最深层级', async () => {
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/quality-goal/model.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/quality-goal/element.js', import.meta.url), 'utf8')
+
+  let Element
+  const env = vm.createContext({
+    HTMLElement: class {
+      localName = 'quality-goal-graph'
+      dataset = {}
+      innerHTML = ''
+      getAttribute() { return '' }
+      addEventListener() {}
+      removeEventListener() {}
+      dispatchEvent() {}
+      querySelector() { return null }
+      querySelectorAll() { return [] }
+    },
+    URL,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    setTimeout() { return 1 },
+    clearTimeout() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    location: { protocol: 'http:', href: 'http://localhost/' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    structuredClone,
+  })
+  env.globalThis = env
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const el = new Element()
+  el.goals = [
+    {
+      name: '科学伦理与学术诚信',
+      description: '坚守科研底线',
+      points: [point('数据诚信', [point('原始记录核验', [point('异常数据如实复核')])])],
+    },
+    {
+      name: '绿色制造与生态担当',
+      description: '践行双碳目标',
+      points: [point('节能减排实践', [point('能耗核算')])],
+    },
+  ]
+  el.layout = 'pillars'
+  el.depth = 6
+  el.history = []
+  el.expanded = new Set()
+  el.bindStage = () => {}
+  el.fit = () => {}
+  el.setCam = () => {}
+  el.syncPop = () => {}
+  el.emitDataState = () => {}
+
+  el.render()
+  const vbar = el.innerHTML.match(/<header class="vbar">[\s\S]*?<\/header>/)?.[0] || ''
+  assert.match(vbar, /<span class="sum">2 个素质目标 · 2 个素质点<\/span>/)
+  assert.doesNotMatch(el.innerHTML, /下级 \d+ 项 · 最深 \d+ 级/)
+  assert.doesNotMatch(vbar, /下级|最深/)
+})
+
+test('素质目标图谱导入三表工作簿可更新顶檐与价值底座，导出写回当前配置', async () => {
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/quality-goal/model.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/quality-goal/element.js', import.meta.url), 'utf8')
+  let Element
+  const store = new Map()
+  const exported = []
+  const env = vm.createContext({
+    HTMLElement: class {
+      localName = 'quality-goal-graph'
+      dataset = {}
+      innerHTML = ''
+      getAttribute() { return '' }
+      addEventListener() {}
+      removeEventListener() {}
+      dispatchEvent() {}
+      contains() { return true }
+      querySelector() { return null }
+      querySelectorAll() { return [] }
+    },
+    URL,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    setTimeout() { return 1 },
+    clearTimeout() {},
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    location: { protocol: 'http:', href: 'http://localhost/' },
+    localStorage: {
+      getItem: k => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, v),
+      removeItem: k => store.delete(k),
+    },
+    structuredClone,
+    XLSX: {
+      ...XLSX,
+      writeFile(book, filename) { exported.push({ book, filename }) },
+    },
+  })
+  env.globalThis = env
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const el = new Element()
+  el._context = { major: '生物制造专业', scope: 'imu::bio', courses: [], ownCatalogue: true }
+  el.storageKey = 'quality-goal:v2:imu::bio'
+  el.saved = null
+  el.goals = []
+  el.basis = null
+  el.hub = null
+  el.history = []
+  el.expanded = new Set()
+  el.closeDialog = () => {}
+  el.render = () => {}
+  el.toast = () => {}
+
+  const importedGoals = [target([point('诚信记录')])]
+  const importedHub = { title: '厚德强技', subtitle: '生物制造 · 素质育人', foundation: '以产教融合价值引领为根基' }
+  const wb = model.workbook(XLSX, importedGoals, importedHub)
+  const buffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' })
+  el.draft = { kind: 'import' }
+  await el.readWorkbookFile({
+    name: '素质目标图谱导入模板.xlsx',
+    size: buffer.byteLength,
+    arrayBuffer: async () => buffer,
+  })
+  assert.deepEqual({ ...el.draft.hub }, importedHub)
+  const confirmBtn = { dataset: { qg: 'confirm-import' }, closest: s => s === 'button[data-qg]' ? confirmBtn : null }
+  el.onClick({ target: confirmBtn })
+  assert.deepEqual({ ...el.hub }, importedHub)
+  assert.match(el.pillars(), /<strong>厚德强技<\/strong>/)
+  assert.match(el.pillars(), /生物制造 · 素质育人/)
+  assert.match(el.pillars(), /以产教融合价值引领为根基/)
+
+  el.exportTemplateData()
+  assert.equal(exported.length, 1)
+  assert.deepEqual(exported[0].book.SheetNames, ['素质关系', '素质信息', '总目标与价值底座'])
+  assert.deepEqual(model.parseWorkbook(exported[0].book, XLSX).hub, importedHub)
+
+  // Case 'export' writes active hub into Sheet 3 as well
+  const exportBtn = { dataset: { qg: 'export' }, closest: s => s === 'button[data-qg]' ? exportBtn : null }
+  el.onClick({ target: exportBtn })
+  assert.equal(exported.length, 2)
+  assert.deepEqual(model.parseWorkbook(exported[1].book, XLSX).hub, importedHub)
 })

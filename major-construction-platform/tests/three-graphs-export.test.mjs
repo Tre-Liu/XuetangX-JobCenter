@@ -214,6 +214,12 @@ test('素质目标图谱支持数据模板导出与当前状态 PNG 导出', asy
   el.exportTemplateData()
   assert.equal(exportedXlsx.length, 1)
   assert.equal(exportedXlsx[0].filename, '生物制造专业-素质目标图谱.xlsx')
+  assert.deepEqual(exportedXlsx[0].book.SheetNames, ['素质关系', '素质信息', '总目标与价值底座'])
+  assert.deepEqual([...exportedXlsx[0].book.Sheets['总目标与价值底座'].rows[2]], [
+    '立德树人',
+    '生物制造专业 · 素质目标体系',
+    '以社会主义核心价值观为引领',
+  ])
 
   await el.exportCurrentScreenshot()
   assert.equal(getCaptured()?.target, workEl)

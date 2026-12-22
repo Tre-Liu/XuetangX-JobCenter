@@ -34,12 +34,22 @@
     { depth: 5, title: '五级问题', headers: ['所属四级问题*','五级问题名称*','问题描述','答案描述'] },
   ]
   const headers = {
+    问题关系:['问题名称*','上级问题'],
+    问题信息:['问题名称*','问题维度','问题描述','答案描述'],
     一级问题:['一级问题名称*','问题维度','问题描述','答案描述'],
     二级问题:['所属一级问题*','二级问题名称*','问题描述','答案描述'],
     三级问题:['所属二级问题*','三级问题名称*','问题描述','答案描述'],
     四级问题:['所属三级问题*','四级问题名称*','问题描述','答案描述'],
     五级问题:['所属四级问题*','五级问题名称*','问题描述','答案描述'],
     下级问题:['上级问题路径*','问题名称*','问题描述','答案描述'],
+  }
+  const stripMark = value => clean(value).replace(/[*＊]/g,'')
+  function matchHeader(row, expected) {
+    if (!Array.isArray(row)) return false
+    const trimmed = row.map(stripMark)
+    while (trimmed.length && !trimmed.at(-1)) trimmed.pop()
+    if (trimmed.length !== expected.length) return false
+    return expected.every((label, i) => trimmed[i] === label)
   }
   const limit = 8, maxDepth = 5, pathSeparator = ' > '
   // Collect all nodes at each depth (3..5) with parent reference (parent name if unique at depth-1, else full path).
@@ -446,37 +456,187 @@
   function workbook(x, items = []) {
     const book = x.utils.book_new()
     const notices = {
-      一级问题: '模板使用说明：\n* 为必填字段。每张图谱最多设置 ' + limit + ' 个一级问题，同一层级下问题名称不可重复。\n1. 「问题维度」支持自定义填写（常用维度如：' + dimensions.join('、') + '，不超过 ' + maxDimensionLen + ' 字，留空时默认归为“其他”）。\n2. 建议写清问题描述与答案描述；导入后可在图谱中继续完善。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
-      二级问题: '模板使用说明：\n* 为必填字段。用于维护各一级问题下的二级问题，同一一级问题下名称不可重复（可按需留空）。\n1. 「所属一级问题」须与「一级问题」工作表中的一级问题名称完全一致。\n2. 增量更新模式下，仅填写需新增或修改的字段，留空字段将保留原有内容。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
-      三级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充二级问题下的三级问题，不需要时可留空不填。\n1. 「所属二级问题」直接填写「二级问题」工作表中的二级问题名称；若不同分支存在同名二级问题，请填写路径“一级问题名称 > 二级问题名称”。\n2. 同一上级下的三级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
-      四级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充三级问题下的四级问题，不需要时可留空不填。\n1. 「所属三级问题」直接填写「三级问题」工作表中的三级问题名称；若不同分支存在同名三级问题，请按“ > ”拼接完整上级路径。\n2. 同一上级下的四级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
-      五级问题: '模板使用说明：\n* 为必填字段。选填工作表，用于补充四级问题下的五级问题（全图谱最深支持 ' + maxDepth + ' 级），不需要时可留空不填。\n1. 「所属四级问题」直接填写「四级问题」工作表中的四级问题名称；若不同分支存在同名四级问题，请按“ > ”拼接完整上级路径。\n2. 同一上级下的五级问题名称不可重复。\n3. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      问题关系: '模板使用说明：\n* 为必填字段。每行维护一个问题节点及其直接上级，用于构建多级问题树（最多支持 ' + maxDepth + ' 级，一级问题最多 ' + limit + ' 个）。\n1. 「问题名称」必填；一级问题的「上级问题」留空，下级问题填写其直接上级的「问题名称」。\n2. 问题名称建议全局唯一，同一上级下不可重复；上级问题须在本表中存在，且不可循环引用。\n3. 如需维护一级问题的问题维度，以及各层级问题的问题描述、答案描述，请在「问题信息」工作表中按「问题名称」对应填写。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      问题信息: '模板使用说明：\n* 为必填字段。本表为选填项，用于维护「问题关系」中各问题实体的详细信息。\n1. 「问题名称」须与「问题关系」工作表中的问题名称完全一致，且不可重复填写。\n2. 「问题维度」仅一级问题填写（下级问题留空），支持自定义填写（常用维度如：' + dimensions.join('、') + '，不超过 ' + maxDimensionLen + ' 字，一级问题留空时默认归为“其他”）。\n3. 「问题描述」「答案描述」用于补充该问题的场景矛盾与解决路径或交付物（均不超过 3000 字）；未在本表维护的节点可省略，导入时保留其层级关系。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
     }
-    const add = (title, header, dataRows, widths, noticeHeight = 104) => {
+    const displayWidth = text => Array.from(String(text || '')).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 2 : 1), 0)
+    const estimateLines = (text, colWidth, safety = 0.9) => {
+      if (!text) return 1
+      const usable = Math.max(10, (colWidth - 2) * safety)
+      return Math.max(1, String(text).split('\n').reduce((sum, para) => sum + (para ? Math.max(1, Math.ceil(displayWidth(para) / usable)) : 1), 0))
+    }
+    const add = (title, header, dataRows, widths, noticeHeight = 118, baseRowHeight = 30) => {
       const sheet = x.utils.aoa_to_sheet([[notices[title]], header, ...dataRows])
       sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }]
       sheet['!cols'] = widths.map(wch => ({wch}))
-      sheet['!rows'] = [{ hpt: noticeHeight }, { hpt: 22 }]
+      const totalWidth = widths.reduce((sum, w) => sum + w, 0)
+      const noticeHpt = Math.max(noticeHeight, Math.ceil(estimateLines(notices[title], totalWidth) * 16.5 + 24))
+      const rowHeights = dataRows.map(row => {
+        const maxLines = row.reduce((max, val, i) => Math.max(max, estimateLines(val, widths[i] || 34)), 1)
+        return { hpt: Math.max(baseRowHeight, Math.ceil(maxLines * 19 + 14)) }
+      })
+      sheet['!rows'] = [{ hpt: noticeHpt }, { hpt: 26 }, ...rowHeights]
       x.utils.book_append_sheet(book,sheet,title)
     }
-    const byDepth = levelRows(items)
-    add('一级问题',headers.一级问题,items.map(c=>[c.name,c.dimension,c.description,c.answer]),[36,18,52,52],104)
-    add('二级问题',headers.二级问题,items.flatMap(c=>c.points.map(p=>[c.name,p.name,p.description,p.answer])),[36,34,52,52],100)
-    add('三级问题',headers.三级问题,byDepth[3].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
-    add('四级问题',headers.四级问题,byDepth[4].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
-    add('五级问题',headers.五级问题,byDepth[5].map(([parentRef,n])=>[parentRef,n.name,n.description,n.answer]),[38,34,52,52],104)
+    const relationRows = []
+    const infoRows = []
+    const walk = (node, parentName, depth) => {
+      relationRows.push([node.name, parentName])
+      const dimension = depth === 1 ? clean(node.dimension) : ''
+      const description = clean(node.description)
+      const answer = clean(node.answer)
+      if (dimension || description || answer) infoRows.push([node.name, dimension, description, answer])
+      ;(node.points || []).forEach(child => walk(child, node.name, depth + 1))
+    }
+    for (const core of items) walk(core, '', 1)
+    add('问题关系', headers.问题关系, relationRows, [58, 58], 118, 30)
+    add('问题信息', headers.问题信息, infoRows, [48, 22, 68, 68], 118, 32)
     return book
   }
   function parseWorkbook(x, book) {
-    const rows = title => {
+    const readSheet = title => {
       const sheet = book.Sheets[title]
-      if (!sheet) return []
+      if (!sheet) return null
       if (!sheet['!ref']) throw new Error('“'+title+'”缺少表头。')
       const {e} = x.utils.decode_range(sheet['!ref'])
       if (e.r > 1501 || e.c > 12) throw new Error('“'+title+'”工作表范围过大。')
-      const allRows = x.utils.sheet_to_json(sheet,{header:1,raw:false,defval:'',blankrows:true})
-      const expected = headers[title].slice(0,4).map(label => label.replace(/[*＊]/g,''))
-      const matches = row => Array.isArray(row) && expected.every((label,i)=>clean(row[i]).replace(/[*＊]/g,'')===label)
+      return x.utils.sheet_to_json(sheet,{header:1,raw:false,defval:'',blankrows:true})
+    }
+    const hasLegacySheet = ['一级问题','二级问题','三级问题','四级问题','五级问题','下级问题'].some(name => book.Sheets[name])
+    const relationSheetName = book.Sheets['问题关系']
+      ? '问题关系'
+      : (!hasLegacySheet ? book.SheetNames[0] : '')
+    const relationAllRows = relationSheetName ? readSheet(relationSheetName) : null
+    let relationHeaderIndex = -1
+    if (relationAllRows) {
+      if (matchHeader(relationAllRows[0], ['问题名称', '上级问题'])) relationHeaderIndex = 0
+      else if (relationAllRows.length > 1 && matchHeader(relationAllRows[1], ['问题名称', '上级问题'])) relationHeaderIndex = 1
+    }
+    if (book.Sheets['问题关系'] && relationHeaderIndex === -1) {
+      throw new Error('“问题关系”表头不匹配，请使用导入模板。')
+    }
+    if (relationHeaderIndex !== -1) {
+      const records = []
+      const byName = new Map()
+      for (const [index, row] of relationAllRows.slice(relationHeaderIndex + 1).entries()) {
+        if (!Array.isArray(row) || !row.some(value => clean(value))) continue
+        const line = index + relationHeaderIndex + 2
+        if (row.slice(2).some(value => clean(value))) {
+          throw new Error('问题关系第 ' + line + ' 行包含多余列，请使用导入模板。')
+        }
+        const name = clean(row[0])
+        const parent = clean(row[1])
+        if (!name) throw new Error('问题关系第 ' + line + ' 行缺少问题名称。')
+        if (name.length > 160 || parent.length > 160) {
+          throw new Error('问题关系第 ' + line + ' 行的问题名称超过 160 字。')
+        }
+        const record = { line, name, parent, path: null, dimension: '', description: '', answer: '' }
+        records.push(record)
+        if (!byName.has(name)) byName.set(name, [])
+        byName.get(name).push(record)
+      }
+      if (!records.length) throw new Error('请至少在「问题关系」工作表中填写一个问题。')
+
+      const byPath = new Map()
+      const pathOf = (record, trail = new Set()) => {
+        if (record.path) return record.path
+        if (trail.has(record)) throw new Error('问题关系第 ' + record.line + ' 行存在循环引用。')
+        if (trail.size >= maxDepth) throw new Error('问题关系第 ' + record.line + ' 行超出当前模板的层级（最多支持 ' + maxDepth + ' 级）。')
+        let parentPath = []
+        if (record.parent) {
+          const parents = byName.get(record.parent) || []
+          if (!parents.length) throw new Error('问题关系第 ' + record.line + ' 行找不到上级问题“' + record.parent + '”。')
+          if (parents.length > 1) throw new Error('问题关系第 ' + record.line + ' 行存在同名上级问题“' + record.parent + '”，请调整问题名称避免重名。')
+          const nextTrail = new Set(trail)
+          nextTrail.add(record)
+          parentPath = pathOf(parents[0], nextTrail)
+        }
+        if (parentPath.length >= maxDepth) {
+          throw new Error('问题关系第 ' + record.line + ' 行超出当前模板的层级（最多支持 ' + maxDepth + ' 级）。')
+        }
+        record.path = [...parentPath, record.name]
+        return record.path
+      }
+
+      for (const record of records) {
+        const key = JSON.stringify(pathOf(record))
+        if (byPath.has(key)) throw new Error('问题关系第 ' + record.line + ' 行与同一上级下的问题名称重复。')
+        byPath.set(key, record)
+      }
+      if (!records.some(record => record.path.length === 1)) {
+        throw new Error('请至少在「问题关系」工作表中填写一个一级问题（上级问题留空）。')
+      }
+
+      const parseIssues = []
+      const infoSheetName = book.Sheets['问题信息']
+        ? '问题信息'
+        : (book.SheetNames.find(name => name !== relationSheetName && name !== '编制依据') || '')
+      const infoSheet = infoSheetName ? book.Sheets[infoSheetName] : null
+      if (infoSheet) {
+        const infoAllRows = infoSheet['!ref']
+          ? (() => {
+              const {e} = x.utils.decode_range(infoSheet['!ref'])
+              if (e.r > 1501 || e.c > 12) throw new Error('“'+infoSheetName+'”工作表范围过大。')
+              return x.utils.sheet_to_json(infoSheet,{header:1,raw:false,defval:'',blankrows:true})
+            })()
+          : []
+        if (infoAllRows.some(row => Array.isArray(row) && row.some(value => clean(value)))) {
+          let infoHeaderIndex = -1
+          if (matchHeader(infoAllRows[0], ['问题名称', '问题维度', '问题描述', '答案描述'])) infoHeaderIndex = 0
+          else if (infoAllRows.length > 1 && matchHeader(infoAllRows[1], ['问题名称', '问题维度', '问题描述', '答案描述'])) infoHeaderIndex = 1
+          if (infoHeaderIndex === -1) throw new Error('“问题信息”表头不匹配，请使用导入模板。')
+          const seenInfo = new Set()
+          for (const [index, row] of infoAllRows.slice(infoHeaderIndex + 1).entries()) {
+            if (!Array.isArray(row) || !row.some(value => clean(value))) continue
+            const line = index + infoHeaderIndex + 2
+            if (row.slice(4).some(value => clean(value))) {
+              throw new Error('问题信息第 ' + line + ' 行包含多余列，请使用导入模板。')
+            }
+            const name = clean(row[0])
+            const dimension = clean(row[1])
+            const description = clean(row[2])
+            const answer = clean(row[3])
+            if (!name) throw new Error('问题信息第 ' + line + ' 行缺少问题名称。')
+            if (seenInfo.has(name)) throw new Error('问题信息第 ' + line + ' 行的问题名称“' + name + '”重复。')
+            seenInfo.add(name)
+            if (description.length > 3000) throw new Error('问题信息第 ' + line + ' 行的问题描述超过 3000 字。')
+            if (answer.length > 3000) throw new Error('问题信息第 ' + line + ' 行的答案描述超过 3000 字。')
+            const matches = byName.get(name) || []
+            if (!matches.length) throw new Error('问题信息第 ' + line + ' 行的问题名称“' + name + '”在「问题关系」中不存在。')
+            if (matches.length > 1) throw new Error('问题信息第 ' + line + ' 行存在同名问题“' + name + '”，请调整问题名称避免重名。')
+            const target = matches[0]
+            if (target.path.length === 1) {
+              target.dimension = dimension
+            } else if (dimension) {
+              parseIssues.push('问题信息第 ' + line + ' 行的「问题维度」仅对一级问题生效，已忽略。')
+            }
+            target.description = description
+            target.answer = answer
+          }
+        }
+      }
+
+      const cores = []
+      const points = []
+      const levels = { 3: [], 4: [], 5: [] }
+      for (const record of records) {
+        const depth = record.path.length
+        if (depth === 1) {
+          cores.push({ cells: [record.name, record.dimension, record.description, record.answer], line: record.line })
+        } else if (depth === 2) {
+          points.push({ cells: [record.parent, record.name, record.description, record.answer], line: record.line })
+        } else if (levels[depth]) {
+          levels[depth].push({ cells: [record.parent, record.name, record.description, record.answer], line: record.line })
+        }
+      }
+      return { cores, points, levels, subs: [], issues: parseIssues }
+    }
+
+    const rows = title => {
+      const allRows = readSheet(title)
+      if (!allRows) return []
+      const expected = headers[title].slice(0,4).map(label => stripMark(label))
+      const matches = row => Array.isArray(row) && expected.every((label,i)=>stripMark(row[i])===label)
       let headerIndex = -1
       if (matches(allRows[0])) headerIndex = 0
       else if (allRows.length > 1 && matches(allRows[1])) headerIndex = 1
@@ -491,9 +651,9 @@
     }
     const subs = rows('下级问题')
     if (!cores.length && !points.length && !levels3to5[3].length && !levels3to5[4].length && !levels3to5[5].length && !subs.length) {
-      throw new Error('请至少在一级问题或二级问题工作表中填写内容。')
+      throw new Error('请至少在「问题关系」工作表中填写问题名称与上级问题。')
     }
-    return {cores,points,levels:levels3to5,subs}
+    return {cores,points,levels:levels3to5,subs,issues:[]}
   }
   function rowsFor(items) {
     const byDepth = levelRows(items)
@@ -510,7 +670,7 @@
   }
   function preview(current,rows,mode,origin) {
     const items = mode==='replace' ? [] : structuredClone(current)
-    const issues = []
+    const issues = [...(rows.issues || [])]
     let changed = 0
     // Blank input fields retain existing content on merge, including provenance.
     function update(target,values) {

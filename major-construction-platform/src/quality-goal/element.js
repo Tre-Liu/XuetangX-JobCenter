@@ -668,7 +668,7 @@
       try {
         if (!root.XLSX) throw new Error('Excel 组件未加载，请刷新后重试。')
         const major = String(this.context?.major || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-        root.XLSX.writeFile(model.workbook(root.XLSX, this.goals), (major ? major + '-' : '') + '素质目标图谱.xlsx')
+        root.XLSX.writeFile(model.workbook(root.XLSX, this.goals, this.activeHub()), (major ? major + '-' : '') + '素质目标图谱.xlsx')
         if (status) status.textContent = ''
       } catch (error) {
         if (status) status.textContent = error?.message || '图谱数据导出失败，请重试。'
@@ -814,7 +814,7 @@
     }
 
     defaultHub() {
-      const rawMajor = String(this.getAttribute('major-name') || this.context?.major || '').trim()
+      const rawMajor = String(this.getAttribute?.('major-name') || this.context?.major || '').trim()
       const majorLabel = rawMajor ? (rawMajor.endsWith('专业') ? rawMajor : rawMajor + '专业') : ''
       return {
         title: '立德树人',
@@ -1869,11 +1869,11 @@
       this.exportMenuOpen = false
 
       const has = this.goals.length > 0
-      const { count, depth } = model.stats(this.goals)
+      const { depth } = model.stats(this.goals)
       const n1 = this.goals.reduce((t, g) => t + (g.points?.length || 0), 0)
       const sumText = !has
         ? '暂无数据'
-        : `${this.goals.length} 个素质目标 · ${n1} 个素质点` + (count > n1 ? ` · 下级 ${count - n1} 项 · 最深 ${depth} 级` : '')
+        : `${this.goals.length} 个素质目标 · ${n1} 个素质点`
 
       const dark = this.isDark()
       const thmLabel = dark ? '切换到浅色' : '切换到深色'
@@ -2260,14 +2260,7 @@
       const ai = kind === 'ai'
       const local = location.protocol === 'file:'
       if (ai) {
-        const courseCount = (this.context?.courses || []).length
-        const promptChips = ['融入课程思政', '突出工程伦理与职业规范', '参考国家专业教学质量标准', '素质点要可观测、可评价']
         const body =
-          `<section class="fs"><h4>参考数据 <em>平台已有，可多选</em></h4><div class="srcs">` +
-          `<label><input type="checkbox" checked><div><b>培养方案</b><i>${escape(this.context?.plan?.name || (this.context?.major || '本专业') + '培养目标与毕业要求中的素质要求')}</i></div></label>` +
-          `<label><input type="checkbox" checked><div><b>课程思政</b><i>${courseCount} 门课程的思政元素与育人目标</i></div></label>` +
-          `<label><input type="checkbox" checked><div><b>行业规范</b><i>本专业相关行业职业规范与伦理准则</i></div></label>` +
-          `</div></section>` +
           `<section class="fs qg-ai-field"><h4 class="qg-ai-label">上传附件 <em>可选 · 培养方案、课程大纲、思政材料、行业标准等</em></h4>` +
           `<label class="drop qg-dropzone">${ICONS.upload}` +
           `<strong>培养方案/课程大纲/思政材料等</strong>` +
@@ -2275,8 +2268,7 @@
           `<input type="file" name="materials" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.xls,.txt,.md"></label>` +
           `<div class="qg-file-list" aria-live="polite"></div></section>` +
           `<section class="fs qg-ai-field"><h4 class="qg-ai-label">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
-          `<textarea name="focus" maxlength="3000" rows="3" placeholder="例如：素质目标对齐培养方案；把思想政治素质放在第一位；素质点用学生可以做到的可观测行为来描述。"></textarea>` +
-          `<div class="chips">${promptChips.map(c => `<button type="button" data-qg="ai-chip">${escape(c)}</button>`).join('')}</div></section>`
+          `<textarea name="focus" maxlength="3000" rows="3" placeholder="例如：素质目标对齐培养方案；把思想政治素质放在第一位；素质点用学生可以做到的可观测行为来描述。"></textarea></section>`
 
         const footNote = this.goals.length ? '新结果将替换当前素质目标图谱' : '将基于专业资料生成素质目标与素质点'
         const actionBtn = local
@@ -2318,7 +2310,7 @@
         `<section class="step"><span class="n">1</span><div class="sc">` +
         `<h4>下载模板并填写</h4>` +
         `<div class="tpl"><span class="xls">XLSX</span>` +
-        `<div><b>素质目标图谱导入模板.xlsx</b><i>含「素质目标」「素质点」2 张工作表（可填上级素质点，最多 6 级）</i></div>` +
+        `<div><b>素质目标图谱导入模板.xlsx</b><i>含「素质关系」「素质信息」「总目标与价值底座」3 张工作表（填写层级关系、实体描述与顶檐底座文案）</i></div>` +
         `<button type="button" class="btn-sec sm" data-qg="template">下载模板</button></div>` +
         (has ? `<p class="alt">已经有图谱？<button type="button" class="qg-link" data-qg="export">下载当前图谱数据</button>，在它的基础上修改后再导入，格式与模板相同。</p>` : '') +
         `</div></section>` +
@@ -2462,13 +2454,15 @@
       ].filter(item => item.value)
     }
 
-    preview(goals) {
+    preview(goals, hub = null) {
       if (!this.draft) return
       this.draft.goals = goals
+      this.draft.hub = hub
       const { count, depth } = model.stats(goals)
       const prevEl = this.querySelector?.('.qg-preview')
       if (prevEl) {
-        prevEl.innerHTML = `<div class="cxsum">已读取 <b>${goals.length}</b> 个素质目标、<b>${count}</b> 个素质点（最深 <b>${depth}</b> 级）。</div>`
+        const hubSummary = hub ? `，顶檐「<b>${escape(hub.title)}</b>」` : ''
+        prevEl.innerHTML = `<div class="cxsum">已读取 <b>${goals.length}</b> 个素质目标、<b>${count}</b> 个素质点（最深 <b>${depth}</b> 级）${hubSummary}。</div>`
       }
       const btn = this.querySelector?.('[data-qg="confirm-import"]')
       if (btn) btn.disabled = false
@@ -2498,17 +2492,25 @@
         if (!root.XLSX) throw new Error('Excel 组件未加载，请刷新后重试。')
         const bytes = await file.arrayBuffer()
         if (this.draft !== draft || draft.token !== token) return
-        const goals = model.fromWorkbook(root.XLSX.read(bytes, { type: 'array' }), root.XLSX)
+        const book = root.XLSX.read(bytes, { type: 'array' })
+        const parsed = model.parseWorkbook ? model.parseWorkbook(book, root.XLSX) : { goals: model.fromWorkbook(book, root.XLSX), hub: null }
+        const goals = parsed.goals
+        const hub = parsed.hub || null
         draft.basis = { source: '模板导入', materials: [file.name] }
+        draft.hub = hub
         if (dropEl && fileCard) {
           dropEl.hidden = true
           fileCard.hidden = false
           fileCard.classList.remove('bad')
           if (fileName) fileName.textContent = file.name
           const { count } = model.stats(goals)
-          if (fileInfo) fileInfo.textContent = `${Math.max(1, Math.round(file.size / 1024))} KB · 读取到 ${goals.length} 个素质目标、${count} 个素质点`
+          if (fileInfo) {
+            fileInfo.textContent =
+              `${Math.max(1, Math.round(file.size / 1024))} KB · 读取到 ${goals.length} 个素质目标、${count} 个素质点` +
+              (hub ? '（含总目标与价值底座）' : '')
+          }
         }
-        this.preview(goals)
+        this.preview(goals, hub)
       } catch (error) {
         if (this.draft === draft && draft.token === token) {
           if (dropEl && fileCard) {
@@ -2808,17 +2810,10 @@
           case 'ai':
           case 'import':
             return this.openAuthor(action)
-          case 'ai-chip': {
-            const ta = this.querySelector?.('.qg-dialog [name="focus"]')
-            if (ta) {
-              ta.value = [ta.value.trim(), target.textContent].filter(Boolean).join('；')
-              ta.focus?.({ preventScroll: true })
-            }
-            return
-          }
           case 'reselect-workbook': {
             if (!this.draft) return
             this.draft.goals = null
+            this.draft.hub = null
             const dropEl = this.querySelector?.('.qg-imp-drop')
             const fileCard = this.querySelector?.('[data-qg-imp-file]')
             if (dropEl) dropEl.hidden = false
@@ -2861,14 +2856,15 @@
           case 'export': {
             const x = root.XLSX
             if (!x) throw new Error('Excel 组件未加载，请刷新后重试。')
-            return x.writeFile(model.workbook(x, this.goals), (this.context.major || '专业') + '-素质目标图谱.xlsx')
+            return x.writeFile(model.workbook(x, this.goals, this.activeHub()), (this.context.major || '专业') + '-素质目标图谱.xlsx')
           }
           case 'confirm-import': {
             if (!this.draft?.goals) return
             const modeVal = this.querySelector?.('[name="qg-impmode"]:checked')?.value || 'replace'
             const isMerge = modeVal === 'merge' && this.goals.length > 0
             const next = isMerge ? model.merge(this.goals, this.draft.goals, false) : this.draft.goals
-            this.persist(next, { ...this.draft.basis, updatedAt: new Date().toISOString() })
+            const nextHub = this.draft.hub ?? (isMerge ? this.hub : null)
+            this.persist(next, { ...this.draft.basis, updatedAt: new Date().toISOString() }, true, nextHub)
             this.closeDialog()
             this.edit = false
             this.selection = null
@@ -2883,7 +2879,8 @@
           case 'replace':
           case 'merge': {
             const next = action === 'merge' ? model.merge(this.goals, this.draft.goals, this.draft.kind === 'ai') : this.draft.goals
-            this.persist(next, { ...this.draft.basis, updatedAt: new Date().toISOString() })
+            const nextHub = this.draft.hub ?? (action === 'merge' ? this.hub : null)
+            this.persist(next, { ...this.draft.basis, updatedAt: new Date().toISOString() }, true, nextHub)
             this.closeDialog()
             this.edit = false
             this.selection = null

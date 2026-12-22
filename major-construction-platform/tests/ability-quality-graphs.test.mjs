@@ -41,6 +41,41 @@ test('能力工作簿采用能力关系与能力信息两表精简结构，支�
   assert.throws(() => ability.fromWorkbook(makeBook([['核心', ''], ['子项', '核心'], ['子项', '核心']]), XLSX), /重复/)
   assert.throws(() => ability.fromWorkbook(makeBook([['核心', '']], [['不存在', '说明']]), XLSX), /不存在/)
 
+  // 不同范围的能力之间没有重名校验：支持跨分支同名、路径消歧、紧邻同名上级及信息表同步/精确匹配
+  const crossScopeTree = ability.fromWorkbook(
+    makeBook(
+      [
+        ['核心A', ''],
+        ['数据分析', '核心A'],
+        ['紧邻子项A', '数据分析'],
+        ['核心B', ''],
+        ['数据分析', '核心B'],
+        ['紧邻子项B', '数据分析'],
+        ['路径子项A', '核心A > 数据分析'],
+      ],
+      [['数据分析', '通用分析说明']],
+    ),
+    XLSX,
+  )
+  assert.equal(crossScopeTree.length, 2)
+  assert.equal(crossScopeTree[0].children[0].name, '数据分析')
+  assert.equal(crossScopeTree[0].children[0].description, '通用分析说明')
+  assert.deepEqual(crossScopeTree[0].children[0].children.map(c => c.name), ['紧邻子项A', '路径子项A'])
+  assert.equal(crossScopeTree[1].children[0].name, '数据分析')
+  assert.equal(crossScopeTree[1].children[0].description, '通用分析说明')
+  assert.deepEqual(crossScopeTree[1].children[0].children.map(c => c.name), ['紧邻子项B'])
+
+  // 含跨分支同名能力及不同描述的树经 workbook() -> fromWorkbook() 往返完全一致
+  crossScopeTree[0].children[0].description = '核心A下的数据分析'
+  crossScopeTree[1].children[0].description = '核心B下的数据分析'
+  const roundTripBook = ability.workbook(XLSX, crossScopeTree)
+  assert.deepEqual(ability.fromWorkbook(roundTripBook, XLSX), crossScopeTree)
+  const rtRelRows = XLSX.utils.sheet_to_json(roundTripBook.Sheets['能力关系'], { header: 1 })
+  assert.ok(rtRelRows.some(r => r[0] === '路径子项A' && r[1] === '核心A > 数据分析'))
+  const rtInfoRows = XLSX.utils.sheet_to_json(roundTripBook.Sheets['能力信息'], { header: 1 })
+  assert.ok(rtInfoRows.some(r => r[0] === '核心A > 数据分析' && r[1] === '核心A下的数据分析'))
+  assert.ok(rtInfoRows.some(r => r[0] === '核心B > 数据分析' && r[1] === '核心B下的数据分析'))
+
   // 兼容旧版「能力路径 + 节点信息」工作簿导入
   const legacyBook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(legacyBook, XLSX.utils.aoa_to_sheet([ability.levels, ['核心能力', '支撑能力']]), '能力路径')
@@ -54,9 +89,18 @@ test('能力工作簿采用能力关系与能力信息两表精简结构，支�
   assert.equal(legacyResult[0].children[0].course, '旧课程')
 })
 
-test('素质工作簿往返保留目标与素质点，增量导入保留已有点', () => {
+test('素质工作簿往返保留目标与素质点及总目标底座，增量导入保留已有点', () => {
   const goals = [{name:'职业伦理',description:'遵守行业规范',points:[{name:'诚信记录',description:'保留原始记录'}]}]
-  assert.deepEqual(quality.fromWorkbook(quality.workbook(XLSX, goals), XLSX), goals)
+  const hub = {title:'培根铸魂',subtitle:'工程素养体系',foundation:'以工匠精神为引领'}
+  const bookNoHub = quality.workbook(XLSX, goals)
+  assert.deepEqual(bookNoHub.SheetNames, ['素质关系', '素质信息', '总目标与价值底座'])
+  assert.deepEqual(quality.parseWorkbook(bookNoHub, XLSX), { goals, hub: null })
+  assert.deepEqual(quality.fromWorkbook(bookNoHub, XLSX), goals)
+
+  const bookWithHub = quality.workbook(XLSX, goals, hub)
+  assert.deepEqual(quality.parseWorkbook(bookWithHub, XLSX), { goals, hub })
+  assert.deepEqual(quality.fromWorkbook(bookWithHub, XLSX), goals)
+
   const next = quality.merge(goals,[{name:'职业伦理',description:'',points:[{name:'报告偏差',description:''}]}])
   assert.equal(next[0].description,'遵守行业规范')
   assert.deepEqual(next[0].points.map(point => point.name),['诚信记录','报告偏差'])
@@ -82,18 +126,29 @@ test('能力与素质标准导入模板采用两行头结构且可直接导入�
   assert.deepEqual(abilityBook.SheetNames, ['能力关系', '能力信息'])
   assert.deepEqual(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力关系'], { header: 1 })[1], ['能力名称*', '上级能力'])
   assert.deepEqual(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力信息'], { header: 1 })[1], ['能力名称*', '能力描述'])
+  assert.match(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力关系'], { header: 1 })[0][0], /不同范围的能力之间没有重名校验/)
+  assert.match(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力信息'], { header: 1 })[0][0], /不同范围的能力之间没有重名校验/)
   const abilityTree = ability.fromWorkbook(abilityBook, XLSX)
   assert.ok(abilityTree.length >= 2)
   assert.ok(ability.metadata(abilityTree).some(item => item.description))
   assert.ok(ability.metadata(abilityTree).every(item => !item.course))
 
   const qualityBook = XLSX.read(readFileSync(new URL('../src/quality-goal/素质目标图谱导入模板.xlsx', import.meta.url)), { type: 'buffer' })
-  assert.deepEqual(qualityBook.SheetNames, ['素质目标', '素质点'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(qualityBook.Sheets['素质目标'], { header: 1 })[1], ['素质目标名称*', '素质目标描述*'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(qualityBook.Sheets['素质点'], { header: 1 })[1], ['所属素质目标*', '素质点名称*', '上级素质点', '素质点描述*'])
+  assert.deepEqual(qualityBook.SheetNames, ['素质关系', '素质信息', '总目标与价值底座'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(qualityBook.Sheets['素质关系'], { header: 1 })[1], ['素质名称*', '上级素质'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(qualityBook.Sheets['素质信息'], { header: 1 })[1], ['素质名称*', '素质描述'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(qualityBook.Sheets['总目标与价值底座'], { header: 1 })[1], ['顶檐主标题（总目标）*', '顶檐副标题', '底部价值底座*'])
+  const parsedQuality = quality.parseWorkbook(qualityBook, XLSX)
+  assert.ok(parsedQuality.goals.length >= 2)
+  assert.ok(quality.stats(parsedQuality.goals).depth >= 2)
+  assert.ok(parsedQuality.goals.every(goal => goal.description))
+  assert.deepEqual(parsedQuality.hub, {
+    title: '立德树人',
+    subtitle: '生物制造专业 · 素质目标体系',
+    foundation: '以社会主义核心价值观为引领',
+  })
   const qualityGoals = quality.fromWorkbook(qualityBook, XLSX)
-  assert.ok(qualityGoals.length >= 2)
-  assert.ok(quality.stats(qualityGoals).depth >= 2)
+  assert.deepEqual(qualityGoals, parsedQuality.goals)
 })
 
 test('素质生成将选定资料交给模型并返回标准节点结构', async () => {

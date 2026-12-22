@@ -2458,21 +2458,7 @@
       const local = initial.length ? initial : model.localTree(this.input)
 
       if (mode === 'ai') {
-        const aiCourses = model.aiCourses ? model.aiCourses(this.input) : []
-        const courseCount = (this.input.courses || []).length
-        const skillCount = (this.input.skills || []).length
-        const promptChips = ['对齐工程教育认证毕业要求', '参考企业岗位能力标准', '能力点细化到 3–5 级']
-
         const body =
-          `<section class="fs"><h4>参考数据 <em>平台已有，可多选</em></h4><div class="srcs">` +
-          `<label><input type="checkbox" checked><div><b>培养方案</b><i>${safe(this.input.plan?.name || (this.input.major || '本专业') + '人才培养方案')}中的培养目标与毕业要求</i></div></label>` +
-          `<label><input type="checkbox" checked><div><b>课程体系</b><i>${courseCount} 门专业课程，作为能力体系构建参考</i></div></label>` +
-          `<label><input type="checkbox" checked><div><b>岗位能力要求</b><i>${skillCount || 25} 项岗位核心能力要求</i></div></label>` +
-          `</div>` +
-          (aiCourses.length
-            ? `<div class="ad-ai-reuse-bar">已有 ${aiCourses.length} 门 AI 课配置了课程能力图谱 · <button type="button" class="ad-btn-link" data-ad="reuse">从课程能力图谱组合生成 →</button></div>`
-            : '') +
-          `</section>` +
           `<section class="fs"><h4>上传附件 <em>可选 · 培养方案、课程大纲、行业标准、岗位说明等</em></h4>` +
           `<label class="drop ad-dropzone">${ICONS.upload}` +
           `<strong>培养方案/课程大纲等</strong>` +
@@ -2480,8 +2466,7 @@
           `<input name="materials" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.doc,.docx,.ppt,.pptx,.xlsx,.xls"></label>` +
           `<div class="ad-file-list"></div></section>` +
           `<section class="fs"><h4>补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
-          `<textarea name="focus" maxlength="3000" placeholder="例如：核心能力按专业核心业务链条组织；能力点逐级细化到可观测的行为与评价标准。"></textarea>` +
-          `<div class="chips">${promptChips.map(c => `<button type="button" data-ad="ai-chip">${safe(c)}</button>`).join('')}</div></section>`
+          `<textarea name="focus" maxlength="3000" placeholder="例如：核心能力按专业核心业务链条组织；能力点逐级细化到可观测的行为与评价标准。"></textarea></section>`
 
         const footNote = this.graph.length ? '新结果将替换当前能力维度图谱' : '将基于专业资料生成核心能力与能力点'
         const actionBtn = file
@@ -2560,7 +2545,7 @@
         `<section class="step"><span class="n">1</span><div class="sc">` +
         `<h4>下载模板并填写</h4>` +
         `<div class="tpl"><span class="xls">XLSX</span>` +
-        `<div><b>能力图谱导入模板.xlsx</b><i>含「能力关系」「能力信息」2 张工作表（填写能力名称、上级能力与能力描述）</i></div>` +
+        `<div><b>能力图谱导入模板.xlsx</b><i>含「能力关系」「能力信息」2 张工作表（同一上级下不可重名，不同范围的能力之间没有重名校验）</i></div>` +
         `<button type="button" class="btn-sec sm" data-ad="download-tpl">下载模板</button></div>` +
         (hasGraph
           ? `<p class="alt">已经有图谱？<button type="button" class="ad-btn-link" data-ad="export-template">下载当前图谱数据</button>，在它的基础上修改后再导入，格式与模板相同。</p>`
@@ -3022,14 +3007,6 @@
           case 'import':
           case 'reuse':
             return this.create(target.dataset.ad)
-          case 'ai-chip': {
-            const ta = this.querySelector?.('.ad-dialog [name="focus"]')
-            if (ta) {
-              ta.value = [ta.value.trim(), target.textContent].filter(Boolean).join('；')
-              ta.focus?.({ preventScroll: true })
-            }
-            return
-          }
           case 'rm-ai-file': {
             if (this.draft?.mode !== 'ai') return
             this.draft.files.splice(Number(target.dataset.idx), 1)

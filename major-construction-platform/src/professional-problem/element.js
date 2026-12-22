@@ -1458,26 +1458,7 @@
       const ai = kind === 'ai'
       const local = location.protocol === 'file:'
       if (ai) {
-        const srcs = this.sourceList()
-        const aiCourses = model.aiCourses ? model.aiCourses(this.input) : []
-        const promptChips = ['以产业问题为重点', '结合区域重点产业需求', '关注新技术带来的岗位变化', '包含社会共性问题']
-        const srcHtml = srcs.length
-          ? `<section class="fs"><h4>参考数据 <em>平台已有，可多选</em></h4><div class="srcs">` +
-            srcs
-              .map(
-                s =>
-                  `<label><input type="checkbox" name="pp-src" value="${esc(s.id)}" checked><div><b>${esc(s.name)}</b><i>${esc(s.desc)}</i></div></label>`,
-              )
-              .join('') +
-            `</div>` +
-            (aiCourses.length
-              ? `<div class="pp-ai-reuse-bar">已有 ${aiCourses.length} 门 AI 课配置了课程问题图谱 · <button type="button" class="pp-reuse-link" data-pp="reuse">从课程问题图谱组合生成 →</button></div>`
-              : '') +
-            `</section>`
-          : ''
-
         const body =
-          srcHtml +
           `<section class="fs pp-ai-field"><h4 class="pp-ai-label">上传附件 <em>可选 · 产业调研报告、培养方案、课程大纲、岗位说明等</em></h4>` +
           `<label class="drop pp-dropzone">${ICONS.upload}` +
           `<strong>产业调研报告/培养方案/岗位资料等</strong>` +
@@ -1485,8 +1466,7 @@
           `<input type="file" name="materials" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.xls,.txt,.md"></label>` +
           `<div class="files pp-file-list" aria-live="polite"></div></section>` +
           `<section class="fs pp-ai-field"><h4 class="pp-ai-label">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
-          `<textarea name="focus" rows="3" maxlength="3000" placeholder="例如：围绕本专业面向的核心产业，梳理企业最关注的 5–8 个关键问题；问题描述写清楚表现和原因，答案描述说明专业通过哪些课程和实践来解决。"></textarea>` +
-          `<div class="chips">${promptChips.map(c => `<button type="button" data-pp="chip">${esc(c)}</button>`).join('')}</div></section>`
+          `<textarea name="focus" rows="3" maxlength="3000" placeholder="例如：围绕本专业面向的核心产业，梳理企业最关注的 5–8 个关键问题；问题描述写清楚表现和原因，答案描述说明专业通过哪些课程和实践来解决。"></textarea></section>`
 
         const footNote = this.items.length ? '新结果将替换当前问题图谱' : '将基于专业资料生成一级问题与二级问题'
         const actionBtn = local
@@ -1528,7 +1508,7 @@
         `<section class="step"><span class="n">1</span><div class="sc">` +
         `<h4>下载模板并填写</h4>` +
         `<div class="tpl"><span class="xls">XLSX</span>` +
-        `<div><b>专业问题图谱导入模板.xlsx</b><i>含「一级问题」至「五级问题」5 张工作表，三至五级按需选填（一级问题最多 ${model.limit} 个）</i></div>` +
+        `<div><b>专业问题图谱导入模板.xlsx</b><i>含「问题关系」「问题信息」2 张工作表（维护问题层级关系、一级问题维度与问题描述/答案，一级问题最多 ${model.limit} 个）</i></div>` +
         `<button type="button" class="btn-sec sm" data-pp="template">下载模板</button></div>` +
         (has ? `<p class="alt">已经有图谱？<button type="button" class="pp-reuse-link" data-pp="export">下载当前图谱数据</button>，在它的基础上修改后再导入，格式与模板相同。</p>` : '') +
         `</div></section>` +
@@ -1545,7 +1525,7 @@
         `<h4>${has ? '选择导入方式与预览' : '导入预览'}</h4>` +
         (has
           ? `<div class="cxmodes">` +
-            `<label class="opt"><input type="radio" name="applymode" value="update" checked><div><b>补充与更新</b><i>按名称匹配：已有的更新描述与答案，新的追加进图谱，不删除现有内容。</i></div></label>` +
+            `<label class="opt"><input type="radio" name="applymode" value="update" checked><div><b>补充与更新</b><i>按名称匹配：已有的更新维度、描述与答案，新的追加进图谱，不删除现有内容。</i></div></label>` +
             `<label class="opt"><input type="radio" name="applymode" value="replace"><div><b>覆盖</b><i>清空当前图谱，完全按文件内容重建。</i></div></label>` +
             `</div>`
           : '') +
@@ -1871,7 +1851,8 @@
           fileCard.classList.remove('bad')
           if (fileName) fileName.textContent = file.name
           const kb = Math.max(1, Math.round(file.size / 1024))
-          if (fileInfo) fileInfo.textContent = `${kb} KB · 读取到 ${draft.rows.cores?.length || 0} 个一级问题、${draft.rows.points?.length || 0} 个二级问题`
+          const deeperCount = [3, 4, 5].reduce((sum, depth) => sum + (draft.rows.levels?.[depth]?.length || 0), 0)
+          if (fileInfo) fileInfo.textContent = `${kb} KB · 读取到 ${draft.rows.cores?.length || 0} 个一级问题、${draft.rows.points?.length || 0} 个二级问题` + (deeperCount ? `、${deeperCount} 个下级问题` : '')
         }
         this.showPreview()
       } catch (error) {
@@ -1894,12 +1875,7 @@
       const draft = this.draft
       const controller = new AbortController()
       this.job = controller
-      const checkedIds = new Set(
-        [...(d?.querySelectorAll?.('input[name="pp-src"]:checked') || [])].map(el => el.value),
-      )
-      const allSources = this.sourceList()
-      const picked = checkedIds.size ? allSources.filter(s => checkedIds.has(s.id)) : allSources
-      const sources = picked.map(s => ({ name: s.name.slice(0, 180), text: s.text.slice(0, 6000) }))
+      const sources = this.sourceList().map(s => ({ name: s.name.slice(0, 180), text: s.text.slice(0, 6000) }))
       const files = draft.files?.length ? draft.files : Array.from(d?.querySelector?.('[name=materials]')?.files || [])
       const major = this.input.major
       const focus = d?.querySelector?.('[name=focus]')?.value?.trim() || ''
@@ -1913,7 +1889,7 @@
       try {
         if (files.length) sources.push(...(await root.AbilityDimensionModel.readMaterials(files)))
         if (this.draft !== draft || controller.signal.aborted) return
-        if (!sources.length) throw new Error('请至少勾选一项参考数据或上传参考资料后再生成。')
+        if (!sources.length) throw new Error('请上传参考资料或完善专业培养信息后再生成。')
         const res = await fetch('/api/professional-problem', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -2177,14 +2153,6 @@
           }
           case 'confirm-reuse':
             return this.confirmReuse()
-          case 'chip': {
-            const input = this.querySelector('[name=focus]')
-            if (input) {
-              input.value = [input.value.trim(), el.textContent].filter(Boolean).join('；').slice(0, 3000)
-              input.focus?.({ preventScroll: true })
-            }
-            return
-          }
           case 'remove-material': {
             if (this.draft?.kind !== 'ai') return
             const idx = Number(el.dataset.index)

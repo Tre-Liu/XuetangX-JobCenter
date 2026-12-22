@@ -20,6 +20,7 @@
     }
     get readOnly() { return this.dataset.presentation === 'results' }
     get storageKey() { return this.scope ? 'major-panorama:v1:' + this.scope : '' }
+    get editStorageKey() { return this.scope ? 'major-panorama:edits:v1:' + this.scope : '' }
     connectedCallback() {
       this.header = document.createElement('header')
       this.header.className = 'panorama-header'
@@ -130,6 +131,7 @@
     confirmInitialize() {
       try {
         if (this.storageKey) root.localStorage.setItem(this.storageKey, initializedRecord)
+        if (this.editStorageKey) root.localStorage.removeItem(this.editStorageKey)
       } catch {
         const status = this.dialog?.querySelector('.panorama-dialog-error')
         if (status) {
@@ -140,6 +142,8 @@
       }
       this.closeDialog()
       this.initialized = true
+      this.hasCustomEdits = false
+      if (this.baseModel) this.model = this.baseModel
       this.relationsMode = 'all'
       this.renderer?.destroy()
       this.renderer = null
@@ -200,13 +204,28 @@
       this.scope = context.scope
       const isBio = String(context.major || '').trim().replace(/专业$/,'') === '生物制造'
       const bioPanorama = isBio ? root.FutureLearningCenterData?.panoramaModel : null
-      this.model = bioPanorama
+      this.baseModel = bioPanorama
         ? (this.input.catalogAvailable !== false ? bioPanorama : {nodes:[],edges:[]})
         : root.MajorPanoramaModel.build(context.ownCatalogue ? {
             ...this.input,
             catalogue:root.TalentPlanData,
             outlines:context.curriculumRevision ? context.courses : []
           } : null)
+      this.model = this.baseModel
+      this.hasCustomEdits = false
+      if (!this.readOnly && this.editStorageKey && typeof root.MajorPanoramaRelations?.applyPatch === 'function') {
+        try {
+          const rawPatch = root.localStorage.getItem(this.editStorageKey)
+          if (rawPatch) {
+            const patch = JSON.parse(rawPatch)
+            const patched = root.MajorPanoramaRelations.applyPatch(this.baseModel, patch)
+            if (patched && Array.isArray(patched.nodes) && Array.isArray(patched.edges)) {
+              this.model = { ...this.baseModel, nodes: patched.nodes, edges: patched.edges }
+              this.hasCustomEdits = true
+            }
+          }
+        } catch {}
+      }
       this.defaultView = this.model.nodes.length > 0 ? 'relations' : 'cards'
       this.initialized = false
       this.relationsMode = 'all'
@@ -274,6 +293,32 @@
           showThemeToggle:true,
           theme:this.dataset.theme || 'light',
           onToggleTheme:btn => root.MajorGraphPresentation.set(this.dataset.theme === 'dark' ? 'light' : 'dark',this,btn),
+          editable:!this.readOnly,
+          hasCustomEdits:Boolean(this.hasCustomEdits),
+          onGraphChange:next => {
+            if (this.readOnly || !next || !Array.isArray(next.nodes) || !Array.isArray(next.edges)) return
+            const base = this.baseModel || { nodes: [], edges: [] }
+            this.model = { ...base, nodes: next.nodes, edges: next.edges }
+            const patch = typeof root.MajorPanoramaRelations?.diffGraph === 'function'
+              ? root.MajorPanoramaRelations.diffGraph(base, next)
+              : null
+            this.hasCustomEdits = Boolean(patch)
+            if (this.editStorageKey) {
+              try {
+                if (patch) root.localStorage.setItem(this.editStorageKey, JSON.stringify(patch))
+                else root.localStorage.removeItem(this.editStorageKey)
+              } catch {}
+            }
+          },
+          onResetEdits:() => {
+            if (this.editStorageKey) {
+              try { root.localStorage.removeItem(this.editStorageKey) } catch {}
+            }
+            const base = this.baseModel || this.model || { nodes: [], edges: [] }
+            this.model = base
+            this.hasCustomEdits = false
+            return { nodes: base.nodes, edges: base.edges }
+          },
         })
       }
       if (view === 'cards') {

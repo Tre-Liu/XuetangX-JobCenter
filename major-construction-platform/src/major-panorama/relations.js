@@ -148,6 +148,583 @@
     return parts[1] || ''
   }
 
+  function objDisplayName(n) {
+    if (!n || n.layer !== 6) return n?.name || ''
+    const nm = String(n.name || '').trim()
+    if (nm && !/^课程目标\d+$/.test(nm)) return nm
+    return `目标${n.idx + 1}`
+  }
+
+  function objFullName(n) {
+    if (!n || n.layer !== 6) return n?.name || ''
+    const nm = String(n.name || '').trim()
+    const label = nm && !/^课程目标\d+$/.test(nm) ? nm : `课程目标${n.idx + 1}`
+    return n.course ? `${n.course.name} · ${label}` : label
+  }
+
+  const edgeKey = (from, to) => JSON.stringify([String(from), String(to)])
+
+  function cloneGraphData(nodes, edges) {
+    return {
+      nodes: (nodes || []).map(n => ({ ...n })),
+      edges: (edges || []).map(e => ({ from: String(e.from), to: String(e.to) })),
+    }
+  }
+
+  let customNodeSeq = 0
+  function nextCustomId(existingIds, layer) {
+    const stamp = Date.now().toString(36)
+    let id = ''
+    do {
+      customNodeSeq += 1
+      id = `custom-l${layer}-${stamp}-${customNodeSeq}`
+    } while (existingIds.has(id))
+    return id
+  }
+
+  function nextGoalNumber(nodes) {
+    let maxNum = 0
+    for (const n of nodes) {
+      if (n.layer !== 3) continue
+      const candidate = Number(n.num)
+      if (Number.isFinite(candidate) && candidate > maxNum) {
+        maxNum = candidate
+        continue
+      }
+      const m = String(n.code || n.label || '').match(/(\d+)/)
+      if (m && Number(m[1]) > maxNum) maxNum = Number(m[1])
+    }
+    return maxNum + 1
+  }
+
+  function nextReqCode(nodes) {
+    const reqs = nodes.filter(n => n.layer === 4)
+    let dotMajor = -1
+    let dotMinor = -1
+    let rMax = -1
+    let plainMax = 0
+    for (const n of reqs) {
+      const token = String(n.code || n.num || n.label || '').trim()
+      const md = token.match(/^(\d+)\.(\d+)/)
+      if (md) {
+        const maj = Number(md[1])
+        const min = Number(md[2])
+        if (maj > dotMajor || (maj === dotMajor && min > dotMinor)) {
+          dotMajor = maj
+          dotMinor = min
+        }
+        continue
+      }
+      const mr = token.match(/^R(\d+)/i)
+      if (mr) {
+        rMax = Math.max(rMax, Number(mr[1]))
+        continue
+      }
+      const mn = token.match(/^(\d+)/)
+      if (mn) plainMax = Math.max(plainMax, Number(mn[1]))
+    }
+    if (dotMajor >= 0) return `${dotMajor}.${dotMinor + 1}`
+    if (rMax >= 0) return `R${rMax + 1}`
+    return String(Math.max(plainMax, reqs.length) + 1)
+  }
+
+  function findCourseDescendantIds(nodes, edges, courseId) {
+    const cid = String(courseId)
+    const cCode = extractCodeKey(cid)
+    const objIds = new Set()
+    const kpIds = new Set()
+    const directObjs = new Set()
+    for (const e of edges) {
+      if (String(e.from) === cid) directObjs.add(String(e.to))
+    }
+    for (const n of nodes) {
+      if (n.layer !== 6) continue
+      const nid = String(n.id)
+      const explicit = n.courseId ? String(n.courseId) : ''
+      if (explicit === cid || (!explicit && cCode && extractCodeKey(nid) === cCode) || (!explicit && directObjs.has(nid))) {
+        objIds.add(nid)
+      }
+    }
+    const directKps = new Set()
+    for (const e of edges) {
+      if (objIds.has(String(e.from))) directKps.add(String(e.to))
+    }
+    for (const n of nodes) {
+      if (n.layer !== 7) continue
+      const nid = String(n.id)
+      const explicitCourse = n.courseId ? String(n.courseId) : ''
+      const explicitObj = n.primaryObjectiveId ? String(n.primaryObjectiveId) : (n.objectiveId ? String(n.objectiveId) : '')
+      if (
+        explicitCourse === cid ||
+        (explicitObj && objIds.has(explicitObj)) ||
+        (!explicitCourse && !explicitObj && cCode && extractCodeKey(nid) === cCode) ||
+        (!explicitCourse && !explicitObj && directKps.has(nid))
+      ) {
+        kpIds.add(nid)
+      }
+    }
+    return { objIds, kpIds }
+  }
+
+  function getDeleteImpact(data, nodeId) {
+    const nodes = data?.nodes || []
+    const edges = data?.edges || []
+    const tid = String(nodeId)
+    const target = nodes.find(n => String(n.id) === tid) || null
+    const cascadeIds = new Set()
+    let childJobs = 0
+    let childObjs = 0
+    let childKps = 0
+    let reassignedKpCount = 0
+    if (target) {
+      cascadeIds.add(tid)
+      if (target.layer === 2 && target.isGroup) {
+        const edgeChildren = new Set(edges.filter(e => String(e.from) === tid).map(e => String(e.to)))
+        for (const n of nodes) {
+          if (n.layer === 2 && !n.isGroup && (String(n.groupId || '') === tid || edgeChildren.has(String(n.id)))) {
+            cascadeIds.add(String(n.id))
+            childJobs += 1
+          }
+        }
+      } else if (target.layer === 5) {
+        const desc = findCourseDescendantIds(nodes, edges, tid)
+        desc.objIds.forEach(id => cascadeIds.add(id))
+        desc.kpIds.forEach(id => cascadeIds.add(id))
+        childObjs = desc.objIds.size
+        childKps = desc.kpIds.size
+      } else if (target.layer === 6) {
+        for (const n of nodes) {
+          if (n.layer === 7 && String(n.primaryObjectiveId || n.objectiveId || '') === tid) {
+            reassignedKpCount += 1
+          }
+        }
+      }
+    }
+    let edgeCount = 0
+    for (const e of edges) {
+      if (cascadeIds.has(String(e.from)) || cascadeIds.has(String(e.to))) edgeCount += 1
+    }
+    let summary = ''
+    if (target?.layer === 2 && target.isGroup && childJobs > 0) {
+      summary = `将同时删除该岗位群下的 ${childJobs} 个岗位及 ${edgeCount} 条关联关系`
+    } else if (target?.layer === 5 && (childObjs > 0 || childKps > 0)) {
+      summary = `将同时删除该课程下的 ${childObjs} 项课程目标、${childKps} 个知识点及 ${edgeCount} 条关联关系`
+    } else if (target?.layer === 6 && reassignedKpCount > 0) {
+      summary = `删除后将移除 ${edgeCount} 条关系，并将 ${reassignedKpCount} 个知识点的主目标重新分配`
+    } else {
+      summary = edgeCount > 0 ? `删除后将同步移除与该节点相连的 ${edgeCount} 条关系` : '该节点当前无关联关系，删除后可随时撤销'
+    }
+    return {
+      target,
+      cascadeIds: [...cascadeIds],
+      childJobs,
+      childObjs,
+      childKps,
+      reassignedKpCount,
+      edgeCount,
+      summary,
+    }
+  }
+
+  function addUniqueEdge(edgeMap, validIds, from, to) {
+    const f = String(from ?? '')
+    const t = String(to ?? '')
+    if (!f || !t || f === t) return
+    if (!validIds.has(f) || !validIds.has(t)) return
+    edgeMap.set(edgeKey(f, t), { from: f, to: t })
+  }
+
+  function addNode(data, payload = {}) {
+    const { nodes, edges } = cloneGraphData(data?.nodes, data?.edges)
+    const label = String(payload.label || '').trim()
+    if (!label) throw new Error('请输入节点名称')
+    const layer = Number(payload.layer)
+    if (!Number.isInteger(layer) || layer < 0 || layer >= LAYERS.length) {
+      throw new Error('请选择有效的节点层级')
+    }
+    const isGroup = layer === 2 && Boolean(payload.isGroup)
+    const detail = String(payload.detail || '').trim()
+    const hasExplicitGroups = nodes.some(n => n.layer === 2 && n.isGroup)
+    const byId = new Map(nodes.map(n => [String(n.id), n]))
+    const upstreamIds = [...new Set((payload.upstreamIds || []).map(String))]
+    const downstreamIds = [...new Set((payload.downstreamIds || []).map(String))]
+
+    if (layer === 2 && !isGroup && hasExplicitGroups) {
+      const gid = String(payload.groupId || '')
+      const grp = byId.get(gid)
+      if (!grp || grp.layer !== 2 || !grp.isGroup) throw new Error('请选择所属岗位群')
+    }
+    if (layer === 6 || layer === 7) {
+      const cid = String(payload.courseId || '')
+      const course = byId.get(cid)
+      if (!course || course.layer !== 5) throw new Error('请选择所属课程')
+    }
+
+    const id = nextCustomId(new Set(byId.keys()), layer)
+    const node = { id, layer, label, detail }
+
+    if (layer === 2 && isGroup) {
+      node.isGroup = true
+    } else if (layer === 2 && hasExplicitGroups) {
+      node.groupId = String(payload.groupId)
+    } else if (layer === 3) {
+      const rawNum = payload.num !== undefined && payload.num !== '' ? Number(payload.num) : nextGoalNumber(nodes)
+      const num = Number.isFinite(rawNum) && rawNum > 0 ? Math.round(rawNum) : nextGoalNumber(nodes)
+      node.num = num
+      node.code = String(payload.code || `目标${num}`).trim()
+    } else if (layer === 4) {
+      const code = String(payload.code || nextReqCode(nodes)).trim()
+      node.code = code
+      node.num = code
+    } else if (layer === 5) {
+      node.module = String(payload.module || '专业核心课').trim() || '专业核心课'
+      if (payload.semester) node.semester = String(payload.semester).trim()
+    } else if (layer === 6) {
+      const cid = String(payload.courseId)
+      const desc = findCourseDescendantIds(nodes, edges, cid)
+      node.courseId = cid
+      node.objectiveIndex = desc.objIds.size
+      if (payload.unitName) node.unitName = String(payload.unitName).trim()
+    } else if (layer === 7) {
+      const cid = String(payload.courseId)
+      const desc = findCourseDescendantIds(nodes, edges, cid)
+      const courseObjs = nodes.filter(n => n.layer === 6 && desc.objIds.has(String(n.id)))
+      const validObjIds = new Set(courseObjs.map(n => String(n.id)))
+      let primaryObjId = String(payload.primaryObjectiveId || '')
+      if (!validObjIds.has(primaryObjId)) {
+        primaryObjId = upstreamIds.find(uid => validObjIds.has(uid)) || (courseObjs[0] ? String(courseObjs[0].id) : '')
+      }
+      node.courseId = cid
+      if (primaryObjId) node.primaryObjectiveId = primaryObjId
+      const pObj = primaryObjId ? byId.get(primaryObjId) : null
+      node.unitIndex = Number.isInteger(payload.unitIndex)
+        ? payload.unitIndex
+        : (pObj && Number.isInteger(pObj.objectiveIndex) ? pObj.objectiveIndex : 0)
+      if (payload.unitName) node.unitName = String(payload.unitName).trim()
+      else if (pObj?.unitName) node.unitName = String(pObj.unitName).trim()
+    }
+
+    nodes.push(node)
+    byId.set(id, node)
+    const validIds = new Set(byId.keys())
+    const edgeMap = new Map(edges.map(e => [edgeKey(e.from, e.to), e]))
+
+    if (layer === 0) {
+      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 1) addUniqueEdge(edgeMap, validIds, id, did) })
+    } else if (layer === 1) {
+      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 0) addUniqueEdge(edgeMap, validIds, uid, id) })
+      downstreamIds.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 2 && (hasExplicitGroups ? Boolean(d.isGroup) : !d.isGroup)) {
+          addUniqueEdge(edgeMap, validIds, id, did)
+        }
+      })
+    } else if (layer === 2 && isGroup) {
+      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, id) })
+    } else if (layer === 2) {
+      if (hasExplicitGroups) {
+        addUniqueEdge(edgeMap, validIds, node.groupId, id)
+      } else {
+        upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, id) })
+      }
+      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 3) addUniqueEdge(edgeMap, validIds, id, did) })
+    } else if (layer === 3) {
+      upstreamIds.forEach(uid => {
+        const u = byId.get(uid)
+        if (u?.layer === 2 && !u.isGroup) addUniqueEdge(edgeMap, validIds, uid, id)
+      })
+      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 4) addUniqueEdge(edgeMap, validIds, id, did) })
+    } else if (layer === 4) {
+      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 3) addUniqueEdge(edgeMap, validIds, uid, id) })
+      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 5) addUniqueEdge(edgeMap, validIds, id, did) })
+    } else if (layer === 5) {
+      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, id) })
+    } else if (layer === 6) {
+      const cid = String(node.courseId)
+      addUniqueEdge(edgeMap, validIds, cid, id)
+      const desc = findCourseDescendantIds(nodes, edges, cid)
+      downstreamIds.forEach(did => {
+        if (byId.get(did)?.layer === 7 && desc.kpIds.has(did)) addUniqueEdge(edgeMap, validIds, id, did)
+      })
+    } else if (layer === 7) {
+      const cid = String(node.courseId)
+      const desc = findCourseDescendantIds(nodes, edges, cid)
+      const targetObjs = new Set(upstreamIds.filter(uid => byId.get(uid)?.layer === 6 && desc.objIds.has(uid)))
+      if (node.primaryObjectiveId) targetObjs.add(String(node.primaryObjectiveId))
+      targetObjs.forEach(oid => addUniqueEdge(edgeMap, validIds, oid, id))
+    }
+
+    return { nodes, edges: [...edgeMap.values()], node }
+  }
+
+  function updateNode(data, nodeId, payload = {}) {
+    const { nodes, edges } = cloneGraphData(data?.nodes, data?.edges)
+    const tid = String(nodeId)
+    const node = nodes.find(n => String(n.id) === tid)
+    if (!node) throw new Error('未找到要编辑的节点')
+    const label = String(payload.label ?? node.label ?? '').trim()
+    if (!label) throw new Error('请输入节点名称')
+    const byId = new Map(nodes.map(n => [String(n.id), n]))
+    const hasExplicitGroups = nodes.some(n => n.layer === 2 && n.isGroup)
+    const layer = node.layer
+    const isGroup = layer === 2 && Boolean(node.isGroup)
+
+    node.label = label
+    if (payload.detail !== undefined) node.detail = String(payload.detail || '').trim()
+
+    if (layer === 2 && !isGroup && hasExplicitGroups && payload.groupId !== undefined) {
+      const gid = String(payload.groupId || '')
+      const grp = byId.get(gid)
+      if (!grp || grp.layer !== 2 || !grp.isGroup) throw new Error('请选择有效的所属岗位群')
+    }
+
+    if (layer === 3) {
+      if (payload.code !== undefined) node.code = String(payload.code).trim()
+      if (payload.num !== undefined && payload.num !== '') {
+        const n = Number(payload.num)
+        if (Number.isFinite(n) && n > 0) node.num = Math.round(n)
+      }
+    } else if (layer === 4) {
+      if (payload.code !== undefined) {
+        const code = String(payload.code).trim()
+        node.code = code
+        node.num = code
+      }
+    } else if (layer === 5) {
+      if (payload.module !== undefined) node.module = String(payload.module).trim() || '专业核心课'
+      if (payload.semester !== undefined) node.semester = String(payload.semester).trim()
+    } else if (layer === 6) {
+      if (payload.unitName !== undefined) node.unitName = String(payload.unitName).trim()
+    } else if (layer === 7) {
+      if (payload.unitName !== undefined) node.unitName = String(payload.unitName).trim()
+      if (payload.primaryObjectiveId !== undefined) {
+        const pId = String(payload.primaryObjectiveId || '')
+        if (pId) {
+          node.primaryObjectiveId = pId
+          const pObj = byId.get(pId)
+          if (pObj && Number.isInteger(pObj.objectiveIndex)) node.unitIndex = pObj.objectiveIndex
+        } else {
+          delete node.primaryObjectiveId
+        }
+      }
+    }
+
+    const replaceUp = Array.isArray(payload.upstreamIds)
+    const replaceDown = Array.isArray(payload.downstreamIds)
+    const upSet = new Set(replaceUp ? payload.upstreamIds.map(String) : [])
+    const downSet = new Set(replaceDown ? payload.downstreamIds.map(String) : [])
+    const validIds = new Set(byId.keys())
+
+    let courseDesc = null
+    if (layer === 6 || layer === 7) {
+      let ownerCourseId = node.courseId ? String(node.courseId) : ''
+      if (!ownerCourseId && layer === 6) {
+        const inc = edges.find(e => String(e.to) === tid && byId.get(String(e.from))?.layer === 5)
+        if (inc) ownerCourseId = String(inc.from)
+      }
+      if (!ownerCourseId && layer === 7 && node.primaryObjectiveId) {
+        const pObj = byId.get(String(node.primaryObjectiveId))
+        if (pObj?.courseId) ownerCourseId = String(pObj.courseId)
+      }
+      if (ownerCourseId) courseDesc = findCourseDescendantIds(nodes, edges, ownerCourseId)
+    }
+
+    let nextEdges = edges.filter(e => {
+      const f = String(e.from)
+      const t = String(e.to)
+      const fn = byId.get(f)
+      const tn = byId.get(t)
+      if (!fn || !tn) return false
+      if (layer === 0 && replaceDown && f === tid && tn.layer === 1) return false
+      if (layer === 1) {
+        if (replaceUp && t === tid && fn.layer === 0) return false
+        if (replaceDown && f === tid && tn.layer === 2) return false
+      }
+      if (layer === 2 && isGroup && replaceUp && t === tid && fn.layer === 1) return false
+      if (layer === 2 && !isGroup) {
+        if (hasExplicitGroups && payload.groupId !== undefined && t === tid && fn.layer === 2 && fn.isGroup) return false
+        if (!hasExplicitGroups && replaceUp && t === tid && fn.layer === 1) return false
+        if (replaceDown && f === tid && tn.layer === 3) return false
+      }
+      if (layer === 3) {
+        if (replaceUp && t === tid && fn.layer === 2 && !fn.isGroup) return false
+        if (replaceDown && f === tid && tn.layer === 4) return false
+      }
+      if (layer === 4) {
+        if (replaceUp && t === tid && fn.layer === 3) return false
+        if (replaceDown && f === tid && tn.layer === 5) return false
+      }
+      if (layer === 5 && replaceUp && t === tid && fn.layer === 4) return false
+      if (layer === 6 && replaceDown && f === tid && tn.layer === 7) return false
+      if (layer === 7 && replaceUp && t === tid && fn.layer === 6) return false
+      return true
+    })
+
+    const edgeMap = new Map(nextEdges.map(e => [edgeKey(e.from, e.to), e]))
+
+    if (layer === 0 && replaceDown) {
+      downSet.forEach(did => { if (byId.get(did)?.layer === 1) addUniqueEdge(edgeMap, validIds, tid, did) })
+    } else if (layer === 1) {
+      if (replaceUp) upSet.forEach(uid => { if (byId.get(uid)?.layer === 0) addUniqueEdge(edgeMap, validIds, uid, tid) })
+      if (replaceDown) downSet.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 2 && (hasExplicitGroups ? Boolean(d.isGroup) : !d.isGroup)) {
+          addUniqueEdge(edgeMap, validIds, tid, did)
+        }
+      })
+    } else if (layer === 2 && isGroup && replaceUp) {
+      upSet.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, tid) })
+    } else if (layer === 2 && !isGroup) {
+      if (hasExplicitGroups && payload.groupId !== undefined) {
+        node.groupId = String(payload.groupId)
+        addUniqueEdge(edgeMap, validIds, node.groupId, tid)
+      } else if (!hasExplicitGroups && replaceUp) {
+        upSet.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, tid) })
+      }
+      if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 3) addUniqueEdge(edgeMap, validIds, tid, did) })
+    } else if (layer === 3) {
+      if (replaceUp) upSet.forEach(uid => {
+        const u = byId.get(uid)
+        if (u?.layer === 2 && !u.isGroup) addUniqueEdge(edgeMap, validIds, uid, tid)
+      })
+      if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 4) addUniqueEdge(edgeMap, validIds, tid, did) })
+    } else if (layer === 4) {
+      if (replaceUp) upSet.forEach(uid => { if (byId.get(uid)?.layer === 3) addUniqueEdge(edgeMap, validIds, uid, tid) })
+      if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 5) addUniqueEdge(edgeMap, validIds, tid, did) })
+    } else if (layer === 5 && replaceUp) {
+      upSet.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, tid) })
+    } else if (layer === 6 && replaceDown) {
+      downSet.forEach(did => {
+        if (byId.get(did)?.layer === 7 && (!courseDesc || courseDesc.kpIds.has(did))) {
+          addUniqueEdge(edgeMap, validIds, tid, did)
+        }
+      })
+    } else if (layer === 7 && replaceUp) {
+      const targetObjs = new Set()
+      upSet.forEach(uid => {
+        if (byId.get(uid)?.layer === 6 && (!courseDesc || courseDesc.objIds.has(uid))) targetObjs.add(uid)
+      })
+      if (node.primaryObjectiveId && byId.get(String(node.primaryObjectiveId))?.layer === 6 && (!courseDesc || courseDesc.objIds.has(String(node.primaryObjectiveId)))) {
+        targetObjs.add(String(node.primaryObjectiveId))
+      }
+      targetObjs.forEach(oid => addUniqueEdge(edgeMap, validIds, oid, tid))
+    }
+
+    return { nodes, edges: [...edgeMap.values()], node }
+  }
+
+  function deleteNode(data, nodeId) {
+    const { nodes, edges } = cloneGraphData(data?.nodes, data?.edges)
+    const tid = String(nodeId)
+    const impact = getDeleteImpact({ nodes, edges }, tid)
+    if (!impact.target) return { nodes, edges, deletedIds: [] }
+    const cascadeSet = new Set(impact.cascadeIds)
+    const edgeMap = new Map(edges.map(e => [edgeKey(e.from, e.to), e]))
+
+    if (impact.target.layer === 6) {
+      const courseId = impact.target.courseId ? String(impact.target.courseId) : ''
+      let fallbackObj = null
+      if (courseId) {
+        const desc = findCourseDescendantIds(nodes, edges, courseId)
+        fallbackObj = nodes.find(n => n.layer === 6 && !cascadeSet.has(String(n.id)) && desc.objIds.has(String(n.id))) || null
+      }
+      const validIds = new Set(nodes.map(n => String(n.id)))
+      for (const n of nodes) {
+        if (n.layer === 7 && !cascadeSet.has(String(n.id)) && String(n.primaryObjectiveId || n.objectiveId || '') === tid) {
+          if (fallbackObj) {
+            n.primaryObjectiveId = String(fallbackObj.id)
+            addUniqueEdge(edgeMap, validIds, fallbackObj.id, n.id)
+          } else {
+            delete n.primaryObjectiveId
+          }
+        }
+      }
+    }
+
+    const nextNodes = nodes.filter(n => !cascadeSet.has(String(n.id)))
+    const nextEdges = [...edgeMap.values()].filter(e => !cascadeSet.has(String(e.from)) && !cascadeSet.has(String(e.to)))
+    return { nodes: nextNodes, edges: nextEdges, deletedIds: [...cascadeSet] }
+  }
+
+  function canonicalNode(node) {
+    const out = {}
+    Object.keys(node || {}).sort().forEach(k => {
+      if (node[k] !== undefined) out[k] = node[k]
+    })
+    return JSON.stringify(out)
+  }
+
+  function diffGraph(base, current) {
+    const baseNodes = new Map((base?.nodes || []).map(n => [String(n.id), n]))
+    const curNodes = new Map((current?.nodes || []).map(n => [String(n.id), n]))
+    const added = []
+    const updated = []
+    const deleted = []
+    for (const [id, n] of curNodes) {
+      const bn = baseNodes.get(id)
+      if (!bn) added.push({ ...n })
+      else if (canonicalNode(bn) !== canonicalNode(n)) updated.push({ ...n })
+    }
+    for (const id of baseNodes.keys()) {
+      if (!curNodes.has(id)) deleted.push(id)
+    }
+    const baseEdges = new Map((base?.edges || []).map(e => [edgeKey(e.from, e.to), { from: String(e.from), to: String(e.to) }]))
+    const curEdges = new Map((current?.edges || []).map(e => [edgeKey(e.from, e.to), { from: String(e.from), to: String(e.to) }]))
+    const edgeAdded = []
+    const edgeRemoved = []
+    for (const [k, e] of curEdges) {
+      if (!baseEdges.has(k)) edgeAdded.push(e)
+    }
+    for (const [k, e] of baseEdges) {
+      if (!curEdges.has(k)) edgeRemoved.push(e)
+    }
+    if (!added.length && !updated.length && !deleted.length && !edgeAdded.length && !edgeRemoved.length) {
+      return null
+    }
+    return { v: 1, added, updated, deleted, edgeAdded, edgeRemoved }
+  }
+
+  function applyPatch(base, patch) {
+    const { nodes, edges } = cloneGraphData(base?.nodes, base?.edges)
+    if (!patch || typeof patch !== 'object' || patch.v !== 1) return { nodes, edges }
+    const deletedSet = new Set(Array.isArray(patch.deleted) ? patch.deleted.map(String) : [])
+    const updatedMap = new Map(Array.isArray(patch.updated) ? patch.updated.filter(n => n && n.id !== undefined).map(n => [String(n.id), { ...n }]) : [])
+    const nextNodes = []
+    const seen = new Set()
+    for (const n of nodes) {
+      const id = String(n.id)
+      if (deletedSet.has(id)) continue
+      nextNodes.push(updatedMap.has(id) ? updatedMap.get(id) : n)
+      seen.add(id)
+    }
+    if (Array.isArray(patch.added)) {
+      for (const n of patch.added) {
+        if (!n || n.id === undefined) continue
+        const id = String(n.id)
+        if (deletedSet.has(id) || seen.has(id)) continue
+        nextNodes.push({ ...n })
+        seen.add(id)
+      }
+    }
+    const removedSet = new Set(Array.isArray(patch.edgeRemoved) ? patch.edgeRemoved.map(e => edgeKey(e.from, e.to)) : [])
+    const edgeMap = new Map()
+    for (const e of edges) {
+      const k = edgeKey(e.from, e.to)
+      if (removedSet.has(k) || !seen.has(e.from) || !seen.has(e.to)) continue
+      edgeMap.set(k, e)
+    }
+    if (Array.isArray(patch.edgeAdded)) {
+      for (const e of patch.edgeAdded) {
+        if (!e || e.from === undefined || e.to === undefined) continue
+        const f = String(e.from)
+        const t = String(e.to)
+        if (!seen.has(f) || !seen.has(t) || f === t) continue
+        edgeMap.set(edgeKey(f, t), { from: f, to: t })
+      }
+    }
+    return { nodes: nextNodes, edges: [...edgeMap.values()] }
+  }
+
   function buildGraph(rawNodes, rawEdges) {
     const nodes = []
     const L = LAYERS.map(() => [])
@@ -417,20 +994,25 @@
       basis = '',
       wheelZoom = 'always',
       title = '',
-      majorName = '',
       showThemeToggle = false,
       onToggleTheme = null,
       theme: initialTheme = '',
       initialMode = 'all',
       onModeChange = null,
+      editable = false,
+      hasCustomEdits: initialHasCustomEdits = false,
+      onGraphChange = null,
+      onResetEdits = null,
     } = options
 
+    const initialData = cloneGraphData(rawNodes, rawEdges)
+    let curNodes = initialData.nodes
+    let curEdges = initialData.edges
+    let hasCustomEdits = Boolean(initialHasCustomEdits)
+    const undoStack = []
+    const MAX_UNDO = 30
+
     const availableParts = industryEnabled ? PARTS : PARTS.filter(p => p.key !== 'industry')
-    const majorLabel = (() => {
-      const clean = String(majorName || '').trim()
-      if (!clean) return '本专业'
-      return /专业$/.test(clean) ? clean : `${clean}专业`
-    })()
 
     function makeMode(key) {
       if (key === 'none' || key === '') {
@@ -493,176 +1075,51 @@
     const events = new AbortController()
     const listen = (el, type, fn, opts) => el.addEventListener(type, fn, { ...opts, signal: events.signal })
 
-    const built = buildGraph(rawNodes, rawEdges)
-    const macroId = 'mpr-grad-' + mountCount
+    const built = buildGraph(curNodes, curEdges)
     const hasIndustry = availableParts.some(p => p.key === 'industry')
-    const chainN = built.L[0].length
-    const segN = built.L[1].length
-    const groupN = built.G.length
-    const jobN = built.L[2].length
-    const goalN = built.L[3].length
-    const reqN = built.L[4].length
-    const courseN = built.L[5].length
-    const objN = built.L[6].length
-    const kpN = built.L[7].length
 
-    const arrowSvg = `<svg class="mpr-macro-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M9 4.2 12.8 8 9 11.8"/></svg>`
-    const renderMacroCard = (key, zone, name, stats, layers, desc) => `
-      <button type="button" class="mpr-macro-card" data-macro="${key}" aria-label="展开${name}">
-        <div class="mpr-macro-card-top">
-          <div class="mpr-macro-card-title">
-            <i class="mpr-macro-dot" aria-hidden="true"></i>
-            <h3 class="mpr-macro-name">${name}</h3>
-            <span class="mpr-macro-zone">${zone}</span>
-          </div>
-          <span class="mpr-macro-open">展开${arrowSvg}</span>
-        </div>
-        <div class="mpr-macro-stats">
-          ${stats.map(([val, lbl]) => `<div><strong>${val.toLocaleString()}</strong><span>${lbl}</span></div>`).join('')}
-        </div>
-        <div class="mpr-macro-chain" aria-label="${name}包含层级">
-          ${layers.map((l, idx) => `${idx ? '<i aria-hidden="true">›</i>' : ''}<span>${l}</span>`).join('')}
-        </div>
-        <p class="mpr-macro-desc">${desc}</p>
-      </button>`
-
-    const totalNodesN = built.nodes.length
-    const macroHtml = hasIndustry
-      ? `
-      <div class="mpr-macro" hidden aria-label="三类图谱环形关系总览">
-        <div class="mpr-ring-stage">
-          <svg class="mpr-ring-svg" viewBox="0 0 1000 556" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="${macroId}-r1" gradientUnits="userSpaceOnUse" x1="184" y1="306" x2="334" y2="96">
-                <stop offset="0%" stop-color="#0f9e96"/>
-                <stop offset="100%" stop-color="#3d6bf3"/>
-              </linearGradient>
-              <linearGradient id="${macroId}-r2" gradientUnits="userSpaceOnUse" x1="666" y1="96" x2="816" y2="306">
-                <stop offset="0%" stop-color="#3d6bf3"/>
-                <stop offset="100%" stop-color="#7c5cf3"/>
-              </linearGradient>
-              <linearGradient id="${macroId}-r3" gradientUnits="userSpaceOnUse" x1="350" y1="450" x2="650" y2="450">
-                <stop offset="0%" stop-color="#0f9e96"/>
-                <stop offset="50%" stop-color="#3d6bf3"/>
-                <stop offset="100%" stop-color="#7c5cf3"/>
-              </linearGradient>
-            </defs>
-            <ellipse class="mpr-ring-halo" cx="500" cy="296" rx="284" ry="198"/>
-            <circle class="mpr-ring-inner" cx="500" cy="296" r="98"/>
-            <line class="mpr-ring-spoke" x1="500" y1="226" x2="500" y2="188"/>
-            <line class="mpr-ring-spoke" x1="436" y1="332" x2="352" y2="372"/>
-            <line class="mpr-ring-spoke" x1="564" y1="332" x2="648" y2="372"/>
-            <g class="mpr-ring-arc" data-conn="industry,major">
-              <path class="mpr-arc-path" d="M 184 306 C 184 198, 240 112, 334 96" stroke="url(#${macroId}-r1)"/>
-              <path class="mpr-arc-head" d="M 325 91 L 335 96 L 327 104" stroke="#3d6bf3"/>
-              <circle class="mpr-arc-dot" cx="184" cy="306" r="3.5" fill="#0f9e96"/>
-            </g>
-            <g class="mpr-ring-arc" data-conn="major,course">
-              <path class="mpr-arc-path" d="M 666 96 C 760 112, 816 198, 816 306" stroke="url(#${macroId}-r2)"/>
-              <path class="mpr-arc-head" d="M 809 298 L 816 307 L 823 298" stroke="#7c5cf3"/>
-              <circle class="mpr-arc-dot" cx="666" cy="96" r="3.5" fill="#3d6bf3"/>
-            </g>
-            <g class="mpr-ring-arc" data-conn="industry,course">
-              <path class="mpr-arc-path" d="M 350 450 C 422 498, 578 498, 650 450" stroke="url(#${macroId}-r3)"/>
-              <path class="mpr-arc-head" d="M 641 448 L 651 450 L 647 460" stroke="#7c5cf3"/>
-              <circle class="mpr-arc-dot" cx="350" cy="450" r="3.5" fill="#0f9e96"/>
-            </g>
-          </svg>
-
-          <div class="mpr-ring-hub" aria-label="${esc(majorLabel)}核心枢纽">
-            <span class="mpr-hub-dots" aria-hidden="true"><em></em><em></em><em></em></span>
-            <strong>${esc(majorLabel)}</strong>
-            <small>三图谱协同闭环</small>
-            <span class="mpr-hub-count">${totalNodesN.toLocaleString()} 个节点</span>
-          </div>
-
-          ${renderMacroCard(
-            'major',
-            '人才培养',
-            '专业图谱',
-            [[goalN, '培养目标'], [reqN, '毕业要求'], [courseN, '课程体系']],
-            ['培养目标', '毕业要求', '课程体系'],
-            '承接外部需求，定义培养目标与毕业要求指标点，统筹专业课程体系结构。'
-          )}
-
-          ${renderMacroCard(
-            'industry',
-            '产业需求',
-            '产业图谱',
-            [[chainN, '产业链'], [segN, '产业环节'], [jobN, groupN ? `${groupN} 群 · 岗位` : '核心岗位']],
-            groupN ? ['产业链', '产业环节', '岗位群·岗位'] : ['产业链', '产业环节', '岗位'],
-            '锚定区域产业链与典型岗位群能力需求，为专业培养提供外部产业输入。'
-          )}
-
-          ${renderMacroCard(
-            'course',
-            '教学实施',
-            '课程图谱',
-            [[courseN, '核心课程'], [objN, '课程目标'], [kpN, '知识点']],
-            ['课程体系', '课程目标', '知识点'],
-            '将培养要求拆解至课程目标与细粒度知识点，形成教学实施与达成闭环。'
-          )}
-
-          <button type="button" class="mpr-ring-rel" data-rel-pos="tl" data-macro-pair="industry,major" title="同时查看产业图谱与专业图谱">
-            <b>培养牵引</b>
-            <span>岗位需求 → 培养目标</span>
-          </button>
-          <button type="button" class="mpr-ring-rel" data-rel-pos="tr" data-macro-pair="major,course" title="同时查看专业图谱与课程图谱">
-            <b>指导分解</b>
-            <span>毕业要求 → 课程教学</span>
-          </button>
-          <button type="button" class="mpr-ring-rel" data-rel-pos="bt" data-macro-pair="industry,course" title="同时查看产业图谱与课程图谱（岗课对接）">
-            <b>岗课支撑</b>
-            <span>岗位能力直接映射课程</span>
-          </button>
-        </div>
-      </div>`
-      : `
-      <div class="mpr-macro" hidden aria-label="两类图谱关系架构总览">
-        <div class="mpr-dual-stage">
-          <div class="mpr-dual-head">
-            <span class="mpr-hub-dots" aria-hidden="true"><em></em><em></em></span>
-            <strong>${esc(majorLabel)}</strong>
-            <small>双图谱协同闭环 · ${totalNodesN.toLocaleString()} 个节点</small>
-          </div>
-          <div class="mpr-dual-grid">
-            ${renderMacroCard(
-              'major',
-              '人才培养',
-              '专业图谱',
-              [[goalN, '培养目标'], [reqN, '毕业要求'], [courseN, '课程体系']],
-              ['培养目标', '毕业要求', '课程体系'],
-              '定义培养目标与毕业要求指标点，统筹专业课程体系顶层结构。'
-            )}
-            <div class="mpr-dual-conn" data-conn="major,course">
-              <svg class="mpr-dual-conn-svg" viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                  <linearGradient id="${macroId}-d1" gradientUnits="userSpaceOnUse" x1="6" y1="9" x2="90" y2="9">
-                    <stop offset="0%" stop-color="#3d6bf3"/>
-                    <stop offset="100%" stop-color="#7c5cf3"/>
-                  </linearGradient>
-                </defs>
-                <path class="mpr-arc-path" d="M 6 9 L 90 9" stroke="url(#${macroId}-d1)"/>
-                <path class="mpr-arc-head" d="M 84 4 L 92 9 L 84 14" stroke="#7c5cf3"/>
-              </svg>
-              <button type="button" class="mpr-ring-rel is-inline" data-macro-pair="major,course" title="同时查看专业图谱与课程图谱">
-                <b>指导分解</b>
-                <span>毕业要求 → 课程教学</span>
-              </button>
-            </div>
-            ${renderMacroCard(
-              'course',
-              '教学实施',
-              '课程图谱',
-              [[courseN, '核心课程'], [objN, '课程目标'], [kpN, '知识点']],
-              ['课程体系', '课程目标', '知识点'],
-              '将培养要求拆解至课程目标与细粒度知识点，形成教学实施与达成闭环。'
-            )}
-          </div>
-        </div>
-      </div>`
+    const guideHtml = hasIndustry
+      ? `<div class="mpr-guide" aria-label="三个图谱的关系" aria-hidden="true">
+          <canvas class="mpr-guide-cv"></canvas>
+          <div class="mpr-pg-hd"><h3>从产业需求，到专业培养，再到课程教学</h3><p>点击图谱单独查看，点击连线查看两个图谱之间的关系</p></div>
+          <button type="button" class="mpr-pg-n" data-m="industry"><b>产业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>产业需要什么人</span><em></em></button>
+          <button type="button" class="mpr-pg-n" data-m="major"><b>专业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>专业培养什么人</span><em></em></button>
+          <button type="button" class="mpr-pg-n" data-m="course"><b>课程图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>课程教什么</span><em></em></button>
+          <button type="button" class="mpr-pg-r" data-p="industry,major"><b><i class="i"></i>产业 + 专业<i class="m"></i></b><span>岗位 → 培养目标</span><em></em></button>
+          <button type="button" class="mpr-pg-r" data-p="major,course"><b><i class="m"></i>专业 + 课程<i class="c"></i></b><span>毕业要求 → 课程</span><em></em></button>
+          <button type="button" class="mpr-pg-r wide" data-p="industry,course"><b><i class="i"></i>产业 + 课程<i class="c"></i></b><span>岗课对接</span><em></em></button>
+          <button type="button" class="mpr-pg-all" data-p="all">查看全景图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+        </div>`
+      : `<div class="mpr-guide" aria-label="两个图谱的关系" aria-hidden="true">
+          <canvas class="mpr-guide-cv"></canvas>
+          <div class="mpr-pg-hd"><h3>从专业培养，到课程教学</h3><p>点击图谱单独查看，点击连线查看两个图谱之间的关系</p></div>
+          <button type="button" class="mpr-pg-n" data-m="major"><b>专业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>专业培养什么人</span><em></em></button>
+          <button type="button" class="mpr-pg-n" data-m="course"><b>课程图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>课程教什么</span><em></em></button>
+          <button type="button" class="mpr-pg-r" data-p="major,course"><b><i class="m"></i>专业 + 课程<i class="c"></i></b><span>毕业要求 → 课程</span><em></em></button>
+          <button type="button" class="mpr-pg-all" data-p="all">查看全景图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+        </div>`
 
     const m0 = makeMode(initialMode)
+
+    const editToggleHtml = editable
+      ? `<button type="button" class="mpr-edit-toggle" data-mpr-act="toggle-edit" aria-pressed="false" title="编辑图谱节点（增删改）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg><span>编辑</span></button>`
+      : ''
+    const focusEditHtml = editable
+      ? `<button type="button" class="mpr-focus-edit" data-mpr-act="edit-focused"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg>编辑节点</button>`
+      : ''
+    const editBarHtml = editable
+      ? `<div class="mpr-editbar" aria-label="图谱编辑工具栏">
+          <span class="mpr-edit-dot" aria-hidden="true"></span>
+          <span class="mpr-edit-tip">编辑中：点击节点修改内容和关联，点击列标题添加</span>
+          <button type="button" data-mpr-act="add-node">+ 新增节点</button>
+          <button type="button" data-mpr-act="undo" disabled>撤销</button>
+          ${onResetEdits ? '<button type="button" class="mpr-reset-btn" data-mpr-act="reset-edits" hidden>还原更改</button>' : ''}
+          <button type="button" class="ok" data-mpr-act="done-edit">完成</button>
+        </div>`
+      : ''
+    const popHtml = editable
+      ? `<div class="mpr-pop" role="dialog" aria-label="编辑节点"></div>`
+      : ''
 
     host.innerHTML = `<section class="mpr-graph" data-theme="${dark ? 'dark' : 'light'}" aria-label="专业全景图谱">
       <header class="mpr-bar">
@@ -676,6 +1133,7 @@
           <input type="text" role="combobox" aria-label="搜索图谱节点" aria-autocomplete="list" aria-expanded="false" aria-controls="${uid}" autocomplete="off" spellcheck="false">
           <ul class="mpr-suggestions" id="${uid}" role="listbox" hidden></ul>
         </div>
+        ${editToggleHtml}
         <div class="mpr-zoom" role="group" aria-label="图谱缩放">
           <button type="button" data-z="out" title="缩小" aria-label="缩小"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
           <button type="button" data-z="fit" title="适应窗口" aria-label="适应窗口"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
@@ -689,16 +1147,19 @@
       </header>
       <div class="mpr-stage">
         <canvas></canvas>
-        ${macroHtml}
+        ${guideHtml}
         <div class="mpr-tip"></div>
         <div class="mpr-toast" role="status" aria-live="polite"></div>
         <div class="mpr-hint">点击任意节点，查看它的上下游关系 · 滚轮缩放 · 拖动平移</div>
         <div class="mpr-focus">
           <div class="who"><i class="mpr-ftag"></i><b class="mpr-fname"></b></div>
           <div class="flow"></div>
+          ${focusEditHtml}
           <button type="button" class="mpr-back"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5L2.5 8l4 4.5M3 8h10.5"/></svg>返回全景</button>
         </div>
-        ${!rawNodes.length ? '<p class="mpr-empty">当前范围暂无图谱节点</p>' : ''}
+        ${editBarHtml}
+        ${popHtml}
+        <p class="mpr-empty"${curNodes.length ? ' hidden' : ''}>当前范围暂无图谱节点</p>
       </div>
     </section>`
 
@@ -707,7 +1168,7 @@
     const $$ = s => [...graph.querySelectorAll(s)]
     const stage = $('.mpr-stage')
     const cv = $('.mpr-stage canvas')
-    const macroEl = $('.mpr-macro')
+    const guideEl = $('.mpr-guide')
     const tip = $('.mpr-tip')
     const hint = $('.mpr-hint')
     const focusBar = $('.mpr-focus')
@@ -718,6 +1179,10 @@
     const resEl = $('.mpr-suggestions')
     const zoomBtns = $$('.mpr-zoom button')
     const themeBtn = $('.mpr-theme')
+    const editToggleBtn = $('.mpr-edit-toggle')
+    const editBarEl = $('.mpr-editbar')
+    const popEl = $('.mpr-pop')
+    const emptyEl = $('.mpr-empty')
 
     const st = {
       ctx: cv.getContext('2d'),
@@ -745,8 +1210,13 @@
       cellW: CELL,
       focus: null,
       fset: null,
+      sel: null,
       hover: null,
       hl: null,
+      editing: false,
+      headerAddBtns: [],
+      hoverAddLayer: -1,
+      resetArmed: false,
       anim: false,
       t0: 0,
       dur: 560,
@@ -761,7 +1231,7 @@
     const tagStyle = n => `background:${mix(LC[n.layer], 0.88)};color:${tone(LC[n.layer], 0.25)}`
     const teachCols = () => [5, 6, 7].filter(has)
     const em = n => (st.hl ? (st.hl.all.has(n) ? 2 : 0) : 1)
-    const isSel = n => n === st.focus
+    const isSel = n => n === st.sel || n === st.focus
 
     // 兼容祖先节点存在 CSS zoom（如 --workspace-scale: 0.92 / 0.9）时的指针坐标换算
     function ptrPos(e) {
@@ -1574,14 +2044,14 @@
             ctx.textBaseline = 'middle'
             if (det && p.w >= 72) {
               ctx.textAlign = 'left'
-              ctx.fillText(`目标${g.idx + 1}`, p.x + 7, p.y + p.h / 2 + 0.5)
+              ctx.fillText(ell(ctx, objDisplayName(g), p.w - 38), p.x + 7, p.y + p.h / 2 + 0.5)
               ctx.font = `500 ${fs - 1}px ${FONT}`
               ctx.fillStyle = sel ? 'rgba(255,255,255,.85)' : TH.mute
               ctx.textAlign = 'right'
               ctx.fillText(`${g.down.filter(x => x.layer === 7).length}点`, p.x + p.w - 6, p.y + p.h / 2 + 0.5)
             } else {
               ctx.textAlign = 'center'
-              ctx.fillText(`目标${g.idx + 1}`, p.x + p.w / 2, p.y + p.h / 2 + 0.5)
+              ctx.fillText(ell(ctx, objDisplayName(g), p.w - 8), p.x + p.w / 2, p.y + p.h / 2 + 0.5)
             }
           } else {
             ctx.beginPath()
@@ -1697,6 +2167,8 @@
       }
 
       const vis = st.fset
+      const showAdd = Boolean(editable && st.editing && !st.mode.empty)
+      st.headerAddBtns = []
       st.mode.cols.forEach(i => {
         const l = LAYERS[i]
         const x = X[i].x * k + tx
@@ -1718,14 +2190,16 @@
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillText(String(i + 1), x + bx, 41)
+        const addR = compact ? 7.5 : 8.5
+        const addPad = showAdd ? addR * 2 + 8 : 0
         let cnt = cntText(i)
         ctx.font = `500 ${compact ? 10.5 : 11}px ${FONT}`
-        if (i === 2 && st.hasGroups && !vis && ctx.measureText(cnt).width > w * 0.48) {
+        if (i === 2 && st.hasGroups && !vis && ctx.measureText(cnt).width > (w - addPad) * 0.48) {
           cnt = `${st.L[2].length}岗`
         }
         const cw = ctx.measureText(cnt).width
-        const showCnt = tx_ + 36 + cw + 8 <= w
-        const nameMaxW = showCnt ? w - tx_ - cw - 10 : w - tx_ - 6
+        const showCnt = tx_ + 36 + cw + 8 + addPad <= w
+        const nameMaxW = showCnt ? w - tx_ - cw - 10 - addPad : w - tx_ - 6 - addPad
         ctx.font = `600 ${compact ? 11 : 12}px ${FONT}`
         ctx.textAlign = 'left'
         ctx.fillStyle = tone(col, 0.3)
@@ -1734,7 +2208,30 @@
           ctx.font = `500 ${compact ? 10.5 : 11}px ${FONT}`
           ctx.fillStyle = vis ? tone(col, 0.2) : TH.mute
           ctx.textAlign = 'right'
-          ctx.fillText(cnt, x + w - 6, 41)
+          ctx.fillText(cnt, x + w - 6 - addPad, 41)
+        }
+        if (showAdd) {
+          const ax = x + w - addR - 5
+          const ay = 40.5
+          const hovered = st.hoverAddLayer === i
+          st.headerAddBtns.push({ layer: i, x: ax, y: ay, r: addR, rx: x, ry: 27, rw: w, rh: 27 })
+          ctx.beginPath()
+          ctx.arc(ax, ay, addR, 0, Math.PI * 2)
+          ctx.fillStyle = hovered ? col : TH.card
+          ctx.fill()
+          ctx.lineWidth = 1.2
+          ctx.strokeStyle = hovered ? col : hexA(col, 0.55)
+          ctx.stroke()
+          ctx.strokeStyle = hovered ? '#fff' : col
+          ctx.lineWidth = 1.5
+          ctx.lineCap = 'round'
+          const arm = addR * 0.42
+          ctx.beginPath()
+          ctx.moveTo(ax - arm, ay)
+          ctx.lineTo(ax + arm, ay)
+          ctx.moveTo(ax, ay - arm)
+          ctx.lineTo(ax, ay + arm)
+          ctx.stroke()
         }
       })
     }
@@ -1832,6 +2329,15 @@
     const fitCam = () => ({ k: st.k0, tx: 0, ty: PADY })
 
     /* ---------- 命中测试与提示 ---------- */
+    function hitHeaderAdd(mx, my) {
+      if (!editable || !st.editing || st.mode.empty || my > HEAD) return -1
+      for (const b of st.headerAddBtns) {
+        if (Math.hypot(mx - b.x, my - b.y) <= b.r + 4) return b.layer
+        if (b.rw && mx >= b.rx && mx <= b.rx + b.rw && my >= b.ry && my <= b.ry + b.rh) return b.layer
+      }
+      return -1
+    }
+
     function hit(mx, my) {
       if (my < HEAD || !st.nodes.length) return null
       const wx = (mx - st.tx) / st.k
@@ -1886,8 +2392,8 @@
         ? `${n.code ? n.code + ' ' : ''}${n.name}`
         : n.layer === 4
           ? `${n.code || n.num} ${n.name}`
-          : n.layer === 6 && n.course
-            ? `${n.course.name} · 课程目标${n.idx + 1}`
+          : n.layer === 6
+            ? objFullName(n)
             : n.name
       let s
       if (n.grp) {
@@ -1934,7 +2440,7 @@
     function setHover(n, mx, my) {
       if (n !== st.hover) {
         st.hover = n
-        st.hl = n ? lineage(n) : null
+        st.hl = n ? lineage(n) : st.sel ? lineage(st.sel) : null
         stage.classList.toggle('hot', !!n)
         if (n) tip.innerHTML = tipHtml(n)
         req()
@@ -1953,7 +2459,7 @@
 
     function renderFocus() {
       const n = st.focus
-      focusBar.classList.toggle('on', !!n)
+      focusBar.classList.toggle('on', Boolean(n) && !st.editing)
       if (n) hint.classList.add('off')
       if (!n) return
       const ftag = $('.mpr-ftag')
@@ -1961,7 +2467,7 @@
       const flow = $('.mpr-focus .flow')
       ftag.textContent = tagName(n)
       ftag.style.cssText = tagStyle(n)
-      fname.textContent = n.layer === 6 && n.course ? `${n.course.name} · 目标${n.idx + 1}` : n.name
+      fname.textContent = n.layer === 6 ? objFullName(n) : n.name
       const cnt = a => a.filter(x => st.fset.has(x)).length
       const lbl = i => {
         if (i === 2 && st.hasGroups) {
@@ -2028,8 +2534,10 @@
       st.cs = new Set(m.cols)
       st.focus = null
       st.fset = null
+      st.sel = null
       st.hover = null
       st.hl = null
+      st.hoverAddLayer = -1
       tip.classList.remove('on')
       $$('.mpr-parts button').forEach(b => {
         const on = m.parts.includes(b.dataset.m)
@@ -2038,7 +2546,13 @@
       })
       graph.classList.toggle('is-macro', Boolean(m.empty))
       stage.classList.toggle('is-macro', Boolean(m.empty))
-      if (macroEl) macroEl.hidden = !m.empty
+      if (m.empty && st.editing) {
+        st.editing = false
+        closeEditor()
+        syncEditChrome()
+      } else if (edState) {
+        closeEditor()
+      }
       qInput.disabled = Boolean(m.empty)
       zoomBtns.forEach(b => { b.disabled = Boolean(m.empty) })
       qInput.placeholder = m.ph
@@ -2049,9 +2563,12 @@
       if (anim && typeof onModeChange === 'function') onModeChange(m.key, m)
       if (m.empty) {
         st.anim = false
+        st.nodes.forEach(n => { n.cur.a = n.to.a = 0; n.from = null })
         draw()
+        GD.show()
         return
       }
+      GD.hide()
       if (!geom()) return
       layout()
       if (anim && !wasEmpty) animate(fitCam(), 600)
@@ -2079,6 +2596,7 @@
       st.ty = y - (y - st.ty) * F
       st.k = k2
       clampPan()
+      followPop()
       req()
     }
 
@@ -2093,7 +2611,9 @@
       }
       ellC.clear()
       draw()
+      GD.retheme()
       renderFocus()
+      if (edState) redrawPop()
     }
 
     /* ---------- 事件绑定 ---------- */
@@ -2111,37 +2631,1273 @@
       setMode(next || 'none')
     })
 
-    if (macroEl) {
-      listen(macroEl, 'click', e => {
-        const pairBtn = e.target.closest('[data-macro-pair]')
-        if (pairBtn) {
-          setMode(pairBtn.dataset.macroPair)
-          return
+    /* ---------- 引导：产业、专业、课程全部取消选择时展示三圆球缩略图与动态关系连线 ---------- */
+    const PC = {
+      industry: ['#0f9e96', '#2bbdb3'],
+      major: ['#3d6bf3', '#6b8dff'],
+      course: ['#8a55ee', '#a27bff'],
+    }
+    const pcol = k => PC[k][TH.dk ? 1 : 0]
+
+    const GD = (() => {
+      if (!guideEl) return { show() {}, hide() {}, resize() {}, retheme() {}, get on() { return false } }
+      const gcv = guideEl.querySelector('.mpr-guide-cv')
+      const gctx = gcv.getContext('2d')
+      const KEYS = hasIndustry ? ['industry', 'major', 'course'] : ['major', 'course']
+      const PAIRS = hasIndustry ? [['industry', 'major'], ['major', 'course'], ['industry', 'course']] : [['major', 'course']]
+      const still = () => Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+      const TAU = Math.PI * 2
+      let on = false
+      let W = 0
+      let H = 0
+      let dpr = 1
+      let R = 0
+      let C = []
+      let art = []
+      let flow = []
+      let hot = null
+      let gRaf = 0
+      let last = 0
+      let spin = 0
+      const lv = { d: KEYS.map(() => 1), p: PAIRS.map(() => 0), q: PAIRS.map(() => 1) }
+
+      function texts() {
+        const n = i => st.L[i].length
+        const sum = (i, f) => st.L[i].reduce((t, x) => t + f(x), 0)
+        const T = {
+          industry: `${n(0)} 条产业链 · ${n(1)} 个环节 · ${n(2)} 个岗位`,
+          major: `${n(3)} 个培养目标 · ${n(4)} 项毕业要求`,
+          course: `${n(5)} 门课程 · ${n(7).toLocaleString()} 个知识点`,
         }
-        const cardBtn = e.target.closest('[data-macro]')
-        if (cardBtn) {
-          setMode(cardBtn.dataset.macro)
+        KEYS.forEach(k => {
+          const emEl = guideEl.querySelector(`.mpr-pg-n[data-m="${k}"] em`)
+          if (emEl) emEl.textContent = T[k]
+        })
+        const P = {
+          'industry,major': `${sum(2, x => x.down.filter(d => d.layer === 3).length)} 条对应`,
+          'major,course': `${sum(4, x => x.down.filter(d => d.layer === 5).length)} 条支撑`,
+          'industry,course': '每个岗位最相关的课程',
         }
-      })
-      listen(macroEl, 'pointerover', e => {
-        const card = e.target.closest('[data-macro]')
-        const pair = e.target.closest('[data-macro-pair]')
-        if (card) macroEl.dataset.hoverTarget = card.dataset.macro
-        else if (pair) macroEl.dataset.hoverTarget = pair.dataset.macroPair
-      })
-      listen(macroEl, 'pointerout', e => {
-        const from = e.target.closest('[data-macro], [data-macro-pair]')
-        if (!from) return
-        if (e.relatedTarget && from.contains(e.relatedTarget)) return
-        if (!e.relatedTarget || !macroEl.contains(e.relatedTarget) || !e.relatedTarget.closest?.('[data-macro], [data-macro-pair]')) {
-          delete macroEl.dataset.hoverTarget
+        PAIRS.forEach(pair => {
+          const key = pair.join(',')
+          const emEl = guideEl.querySelector(`.mpr-pg-r[data-p="${key}"] em`)
+          if (emEl) emEl.textContent = P[key]
+        })
+      }
+
+      function layoutG() {
+        const cw = guideEl.clientWidth
+        const ch = guideEl.clientHeight
+        if (cw < 50 || ch < 50) return false
+        W = cw
+        H = ch
+        dpr = Math.min(2, root.devicePixelRatio || 1)
+        gcv.width = Math.round(W * dpr)
+        gcv.height = Math.round(H * dpr)
+        const sm = W < 820
+        guideEl.classList.toggle('sm', sm)
+        const put = (e, css) => { if (e) Object.assign(e.style, css) }
+        const hdEl = guideEl.querySelector('.mpr-pg-hd')
+        const allEl = guideEl.querySelector('.mpr-pg-all')
+
+        if (hasIndustry) {
+          const D = Math.min(W * 0.338, 430)
+          const gap = sm ? 108 : 150
+          const NH = 76
+          const HH = 56
+          R = clamp(Math.min((D - gap) / 2, (H - 320) / 2), 48, 150)
+          const drop = clamp(R * 0.5, 36, 70)
+          const base = HH + 24 + NH + 8 + 2 * R + drop + 23 + 20 + 38
+          const ex = clamp((H - base) / 7, 0, 30)
+          let y = Math.max(8, (H - base - ex * 3) / 2)
+          put(hdEl, { top: y + 'px' })
+          y += HH + 24 + ex
+          const cy = y + NH + 8 + R
+          const nw = Math.max(2 * R, Math.min(D - 14, 236))
+          C = [-1, 0, 1].map(i => ({ x: W / 2 + i * D, y: cy }))
+          KEYS.forEach((k, i) => {
+            put(guideEl.querySelector(`.mpr-pg-n[data-m="${k}"]`), {
+              left: C[i].x - nw / 2 + 'px',
+              top: y - 6 + 'px',
+              width: nw + 'px',
+              height: NH + 8 + 2 * R + 12 + 'px',
+              padding: '6px 0 0',
+            })
+          })
+          const my = cy + R + drop + ex * 0.6
+          put(guideEl.querySelector('.mpr-pg-r[data-p="industry,major"]'), { left: W / 2 - D / 2 + 'px', top: cy + 'px' })
+          put(guideEl.querySelector('.mpr-pg-r[data-p="major,course"]'), { left: W / 2 + D / 2 + 'px', top: cy + 'px' })
+          put(guideEl.querySelector('.mpr-pg-r[data-p="industry,course"]'), { left: W / 2 + 'px', top: my + 'px' })
+          const allTop = Math.min(Math.max(my + 23 + 20 + ex, my + 28), Math.max(12, H - 52))
+          put(allEl, { left: W / 2 + 'px', top: allTop + 'px' })
+          links(D, my)
+        } else {
+          const D = Math.min(W * 0.44, 460)
+          const gap = sm ? 120 : 180
+          const NH = 76
+          const HH = 56
+          R = clamp(Math.min((D - gap) / 2, (H - 250) / 2), 54, 150)
+          const base = HH + 24 + NH + 8 + 2 * R + 34 + 38
+          const ex = clamp((H - base) / 6, 0, 28)
+          let y = Math.max(12, (H - base - ex * 2) / 2)
+          put(hdEl, { top: y + 'px' })
+          y += HH + 24 + ex
+          const cy = y + NH + 8 + R
+          const nw = Math.max(2 * R, Math.min(D - 14, 248))
+          C = [{ x: W / 2 - D / 2, y: cy }, { x: W / 2 + D / 2, y: cy }]
+          KEYS.forEach((k, i) => {
+            put(guideEl.querySelector(`.mpr-pg-n[data-m="${k}"]`), {
+              left: C[i].x - nw / 2 + 'px',
+              top: y - 6 + 'px',
+              width: nw + 'px',
+              height: NH + 8 + 2 * R + 12 + 'px',
+              padding: '6px 0 0',
+            })
+          })
+          put(guideEl.querySelector('.mpr-pg-r[data-p="major,course"]'), { left: W / 2 + 'px', top: cy + 'px' })
+          const allTop = Math.min(cy + R + 30 + ex, Math.max(12, H - 52))
+          put(allEl, { left: W / 2 + 'px', top: allTop + 'px' })
+          links(D, cy)
         }
+        art = KEYS.map(k => disc(k))
+        return true
+      }
+
+      function links(D, my) {
+        const ang = (t, a) => (t - 0.5) * 2 * a
+        const A = 0.72
+        const pt = (c, a, s = 1) => [c.x + s * Math.cos(a) * (R + 3), c.y + Math.sin(a) * (R + 3)]
+        const idx = a => new Map(a.map((n, i) => [n, a.length > 1 ? i / (a.length - 1) : 0.5]))
+        const direct = (la, lb, c1, c2) => {
+          const lbArr = st.L[lb]
+          const laArr = st.L[la]
+          if (!laArr.length || !lbArr.length) return []
+          const ib = idx(lbArr)
+          const out = []
+          laArr.forEach((a, i) => {
+            const p = pt(c1, ang(laArr.length > 1 ? i / (laArr.length - 1) : 0.5, A))
+            a.down.forEach(b => {
+              if (b.layer !== lb || !ib.has(b)) return
+              const q = pt(c2, ang(ib.get(b), A), -1)
+              const dx = (q[0] - p[0]) * 0.5
+              out.push([p[0], p[1], p[0] + dx, p[1], q[0] - dx, q[1], q[0], q[1]])
+            })
+          })
+          return out
+        }
+        const mk = (list, c0, c1, l0, l1, n, dash) => ({
+          list,
+          c0,
+          c1,
+          l0,
+          l1,
+          dash: Boolean(dash),
+          dots: list.length
+            ? Array.from({ length: n }, (_, i) => ({
+                l: list[(i * 7 + 3) % list.length],
+                t: (i * 0.618) % 1,
+                v: 0.09 + (i % 5) * 0.012,
+              }))
+            : [],
+        })
+        if (hasIndustry) {
+          const l5 = st.L[5]
+          const l2 = st.L[2]
+          const ic = idx(l5)
+          const arc = []
+          if (l2.length && l5.length) {
+            l2.forEach((j, i) => {
+              const bd = j.bdown || []
+              if (!bd.length) return
+              const c = bd[i % bd.length]
+              if (!c || !ic.has(c)) return
+              const u = l2.length > 1 ? i / (l2.length - 1) : 0.5
+              const a1 = 1.08 + u * 0.5
+              const a2 = 1.08 + (1 - ic.get(c)) * 0.5
+              const p = pt(C[0], a1)
+              const q = pt(C[2], a2, -1)
+              const y = my + (u - 0.5) * 14
+              const yc = (8 * y - p[1] - q[1]) / 6
+              arc.push([p[0], p[1], p[0] + D * 0.3, yc, q[0] - D * 0.3, yc, q[0], q[1]])
+            })
+          }
+          flow = [
+            mk(direct(2, 3, C[0], C[1]), 0, 1, 2, 3, 16, false),
+            mk(direct(4, 5, C[1], C[2]), 1, 2, 4, 5, 18, false),
+            mk(arc, 0, 2, 0, 7, 10, true),
+          ]
+        } else {
+          flow = [mk(direct(4, 5, C[0], C[1]), 0, 1, 4, 5, 18, false)]
+        }
+      }
+
+      function disc(key) {
+        const S = Math.ceil((R + 14) * 2)
+        const c = document.createElement('canvas')
+        c.width = c.height = Math.ceil(S * dpr)
+        const x = c.getContext('2d')
+        x.scale(dpr, dpr)
+        x.translate(S / 2, S / 2)
+        const dk = TH.dk
+        const col = l => lit(LC[l], 0.18)
+        const pos = (a, r) => [Math.cos(a) * r, Math.sin(a) * r]
+        const dot = (p, r, f) => { x.beginPath(); x.arc(p[0], p[1], r, 0, TAU); x.fillStyle = f; x.fill() }
+        const line = (p, q, f, w) => {
+          const m = [(p[0] + q[0]) * 0.42, (p[1] + q[1]) * 0.42]
+          x.beginPath()
+          x.moveTo(p[0], p[1])
+          x.quadraticCurveTo(m[0], m[1], q[0], q[1])
+          x.strokeStyle = f
+          x.lineWidth = w
+          x.stroke()
+        }
+        const ring = (list, r) => new Map(list.map((n, j) => [n, { a: (j / Math.max(1, list.length)) * TAU - Math.PI / 2, r }]))
+        const P = m => pos(m.a, m.r)
+        const s = R / 130
+        if (key === 'industry') {
+          const jobs = ring(st.L[2], R * 0.9)
+          const segs = ring(st.L[1], R * 0.6)
+          const ch = new Map()
+          st.L[0].forEach((n, j) => {
+            const k = n.down.map(d => segs.get(d)).filter(Boolean)
+            const a = k.length
+              ? Math.atan2(k.reduce((t, m) => t + Math.sin(m.a), 0), k.reduce((t, m) => t + Math.cos(m.a), 0))
+              : (j / Math.max(1, st.L[0].length)) * TAU - Math.PI / 2
+            ch.set(n, { a, r: R * 0.27 })
+          })
+          st.L[1].forEach(n => {
+            const sp = segs.get(n)
+            if (!sp) return
+            n.down.forEach(d => {
+              if (d.grp) {
+                d.down.forEach(j => { if (jobs.has(j)) line(P(sp), P(jobs.get(j)), hexA(LC[2], dk ? 0.26 : 0.2), 0.7) })
+              } else if (jobs.has(d)) {
+                line(P(sp), P(jobs.get(d)), hexA(LC[2], dk ? 0.26 : 0.2), 0.7)
+              }
+            })
+          })
+          st.L[0].forEach(n => {
+            const cp = ch.get(n)
+            if (!cp) return
+            n.down.forEach(d => { if (segs.has(d)) line(P(cp), P(segs.get(d)), hexA(LC[0], dk ? 0.7 : 0.5), 1.1) })
+          })
+          jobs.forEach(m => dot(P(m), 3.4 * s, col(2)))
+          segs.forEach(m => dot(P(m), 4.8 * s, col(1)))
+          ch.forEach(m => dot(P(m), 8.5 * s, col(0)))
+        } else if (key === 'major') {
+          const o = ring(st.L[3], R * 0.36)
+          const q = ring(st.L[4], R * 0.66)
+          const cs = ring(st.L[5], R * 0.94)
+          st.L[4].forEach(n => {
+            const qp = q.get(n)
+            if (!qp) return
+            n.down.forEach(d => { if (cs.has(d)) line(P(qp), P(cs.get(d)), hexA(LC[5], dk ? 0.3 : 0.2), 0.7) })
+          })
+          st.L[3].forEach(n => {
+            const op = o.get(n)
+            if (!op) return
+            n.down.forEach(d => { if (q.has(d)) line(P(op), P(q.get(d)), hexA(LC[3], dk ? 0.55 : 0.38), 0.9) })
+          })
+          cs.forEach(m => dot(P(m), 2.1 * s, hexA(LC[5], dk ? 0.85 : 0.6)))
+          o.forEach(m => dot(P(m), 3.4 * s, col(3)))
+          q.forEach(m => dot(P(m), 7 * s, col(4)))
+        } else {
+          const courses = st.L[5]
+          const tot = Math.max(1, courses.reduce((t, c) => t + Math.max(0.4, c.rowKps.length), 0))
+          const rows = 8
+          let a0 = -Math.PI / 2
+          const g = new Path2D()
+          courses.forEach(n => {
+            const list = n.rowKps || []
+            const cobjs = n.rowCobjs || []
+            const w = (Math.max(0.4, list.length) / tot) * TAU
+            const mid = a0 + w / 2
+            const pc = pos(mid, R * 0.34)
+            const nc = Math.max(1, Math.ceil(list.length / rows))
+            cobjs.forEach((z, j) => {
+              const pz = pos(a0 + (w * (j + 0.5)) / Math.max(1, cobjs.length), R * 0.52)
+              line(pc, pz, hexA(LC[6], dk ? 0.5 : 0.35), 0.7)
+              dot(pz, 1.5 * s, col(6))
+            })
+            list.forEach((k, j) => {
+              const p = pos(a0 + (w * (Math.floor(j / rows) + 0.5)) / nc, R * (0.62 + (j % rows) * 0.046))
+              g.moveTo(p[0] + 1.25 * s, p[1])
+              g.arc(p[0], p[1], 1.25 * s, 0, TAU)
+            })
+            dot(pc, 2.4 * s, col(5))
+            a0 += w
+          })
+          x.globalAlpha = dk ? 0.8 : 0.55
+          x.fillStyle = lit(LC[7], 0.12)
+          x.fill(g)
+          x.globalAlpha = 1
+        }
+        return { c, S }
+      }
+
+      const inv = (h, i) => !h || h.includes(KEYS[i])
+      function target() {
+        return {
+          d: KEYS.map((k, i) => (inv(hot, i) ? 1 : 0.3)),
+          p: PAIRS.map(p => (hot && hot.length > 1 && p.every(k => hot.includes(k)) && p.length === hot.length ? 1 : 0)),
+          q: PAIRS.map(p => (!hot ? 1 : hot.length > 1 && p.every(k => hot.includes(k)) ? 1 : 0.28)),
+        }
+      }
+
+      function paint() {
+        if (!W || !H || !C.length) return
+        gctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        gctx.clearRect(0, 0, W, H)
+        const rm = still()
+        flow.forEach((f, i) => {
+          if (!f.list.length) return
+          const g = gctx.createLinearGradient(C[f.c0].x + (f.dash ? 0 : R), 0, C[f.c1].x - (f.dash ? 0 : R), 0)
+          const a0 = f.dash ? pcol('industry') : LC[f.l0]
+          const a1 = f.dash ? pcol('course') : LC[f.l1]
+          const al = ((TH.dk ? 0.34 : 0.26) + lv.p[i] * 0.34) * lv.q[i]
+          g.addColorStop(0, hexA(a0, al))
+          g.addColorStop(1, hexA(a1, al))
+          gctx.strokeStyle = g
+          gctx.lineWidth = 1 + lv.p[i] * 0.3
+          gctx.setLineDash(f.dash ? [3, 5] : [])
+          gctx.beginPath()
+          f.list.forEach(p => {
+            gctx.moveTo(p[0], p[1])
+            gctx.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7])
+          })
+          gctx.stroke()
+          gctx.setLineDash([])
+          if (!rm) {
+            f.dots.forEach(d => {
+              const p = d.l
+              const t = d.t
+              const u = 1 - t
+              const b0 = u * u * u
+              const b1 = 3 * u * u * t
+              const b2 = 3 * u * t * t
+              const b3 = t * t * t
+              gctx.globalAlpha = Math.min(1, Math.sin(t * Math.PI) * 1.6) * (0.55 + lv.p[i] * 0.4) * lv.q[i]
+              gctx.fillStyle = lit(t < 0.5 ? a0 : a1, 0.2)
+              gctx.beginPath()
+              gctx.arc(
+                b0 * p[0] + b1 * p[2] + b2 * p[4] + b3 * p[6],
+                b0 * p[1] + b1 * p[3] + b2 * p[5] + b3 * p[7],
+                1.8 + lv.p[i] * 0.6,
+                0,
+                TAU
+              )
+              gctx.fill()
+            })
+          }
+          gctx.globalAlpha = 1
+        })
+        KEYS.forEach((k, i) => {
+          const c = C[i]
+          const a = art[i]
+          if (!c || !a) return
+          const col = pcol(k)
+          const one = hot && hot.length === 1 && hot[0] === k
+          gctx.globalAlpha = 1
+          gctx.beginPath()
+          gctx.arc(c.x, c.y, R + 8, 0, TAU)
+          gctx.fillStyle = TH.bg
+          gctx.fill()
+          const g = gctx.createRadialGradient(c.x, c.y, R * 0.1, c.x, c.y, R + 8)
+          g.addColorStop(0, hexA(col, TH.dk ? 0.2 : 0.13))
+          g.addColorStop(1, hexA(col, TH.dk ? 0.05 : 0.04))
+          gctx.globalAlpha = lv.d[i]
+          gctx.fillStyle = g
+          gctx.fill()
+          gctx.lineWidth = one ? 1.8 : 1.1
+          gctx.strokeStyle = hexA(col, one ? 0.85 : 0.4)
+          gctx.stroke()
+          gctx.save()
+          gctx.translate(c.x, c.y)
+          gctx.rotate(spin * (KEYS.length === 3 && i === 1 ? -1 : 1))
+          gctx.drawImage(a.c, -a.S / 2, -a.S / 2, a.S, a.S)
+          gctx.restore()
+        })
+        gctx.globalAlpha = 1
+      }
+
+      function tick(now) {
+        gRaf = 0
+        if (!on || events.signal.aborted) return
+        const dt = Math.min(0.05, (now - last) / 1000 || 0)
+        const T = target()
+        const rm = still()
+        const f = rm ? 1 : 1 - Math.exp(-dt * 9)
+        last = now
+        let busy = false
+        ;['d', 'p', 'q'].forEach(k => {
+          lv[k].forEach((v, i) => {
+            const z = T[k][i]
+            const next = Math.abs(z - v) < 0.004 ? z : v + (z - v) * f
+            if (next !== z) busy = true
+            lv[k][i] = next
+          })
+        })
+        if (!rm) {
+          spin += dt * 0.018
+          flow.forEach((s, i) => {
+            if (!s.list.length) return
+            s.dots.forEach(d => {
+              d.t += dt * d.v * (1 + lv.p[i] * 1.4)
+              if (d.t > 1) {
+                d.t -= 1
+                d.l = s.list[Math.floor(Math.random() * s.list.length)]
+              }
+            })
+          })
+        }
+        paint()
+        if (!rm || busy) gRaf = requestAnimationFrame(tick)
+      }
+
+      const run = () => {
+        if (on && !gRaf && !events.signal.aborted) {
+          last = performance.now()
+          gRaf = requestAnimationFrame(tick)
+        }
+      }
+
+      function hover(key) {
+        hot = key ? key.split(',') : null
+        $$('.mpr-pg-n').forEach(b => b.classList.toggle('dim', Boolean(hot) && !hot.includes(b.dataset.m)))
+        $$('.mpr-pg-r').forEach(b => b.classList.toggle('dim', Boolean(hot) && b.dataset.p !== key))
+        $$('.mpr-parts button').forEach(b => b.classList.toggle('tip-on', Boolean(hot) && hot.includes(b.dataset.m)))
+        run()
+      }
+
+      const keyOf = b => b.dataset.m || b.dataset.p
+      const hk = b => {
+        const k = keyOf(b)
+        return k === 'all' ? null : k
+      }
+      listen(guideEl, 'pointerover', e => {
+        const b = e.target.closest('button')
+        hover(b ? hk(b) : null)
       })
+      listen(guideEl, 'pointerleave', () => hover(null))
+      listen(guideEl, 'focusin', e => {
+        const b = e.target.closest('button')
+        if (b && b.matches?.(':focus-visible')) hover(hk(b))
+      })
+      listen(guideEl, 'focusout', () => hover(null))
+      listen(guideEl, 'click', e => {
+        const b = e.target.closest('button')
+        if (b) setMode(keyOf(b))
+      })
+
+      return {
+        show() {
+          on = true
+          hot = null
+          guideEl.classList.add('on')
+          guideEl.setAttribute('aria-hidden', 'false')
+          texts()
+          if (layoutG()) paint()
+          run()
+        },
+        hide() {
+          if (!on) return
+          on = false
+          if (gRaf) cancelAnimationFrame(gRaf)
+          gRaf = 0
+          guideEl.classList.remove('on')
+          guideEl.setAttribute('aria-hidden', 'true')
+          $$('.mpr-parts button').forEach(b => b.classList.remove('tip-on'))
+        },
+        resize() {
+          if (!on) return
+          texts()
+          if (layoutG()) paint()
+          run()
+        },
+        retheme() {
+          if (on && layoutG()) paint()
+        },
+        get on() { return on },
+      }
+    })()
+
+    /* ---------- 节点编辑（浮动卡片，增删改、关系维护、撤销） ---------- */
+    let edState = null
+
+    function syncEditChrome() {
+      if (!editable) return
+      graph.classList.toggle('is-editing', st.editing)
+      if (editToggleBtn) {
+        editToggleBtn.classList.toggle('on', st.editing)
+        editToggleBtn.setAttribute('aria-pressed', String(st.editing))
+        const span = editToggleBtn.querySelector('span')
+        if (span) span.textContent = st.editing ? '完成编辑' : '编辑'
+      }
+      if (editBarEl) {
+        editBarEl.classList.toggle('on', st.editing && !st.mode.empty)
+        const undoBtn = editBarEl.querySelector('[data-mpr-act="undo"]')
+        if (undoBtn) undoBtn.disabled = undoStack.length === 0
+        const resetBtn = editBarEl.querySelector('[data-mpr-act="reset-edits"]')
+        if (resetBtn) {
+          resetBtn.hidden = !hasCustomEdits
+          resetBtn.textContent = st.resetArmed ? '确认还原' : '还原更改'
+          resetBtn.classList.toggle('arm', st.resetArmed)
+        }
+      }
+      if (st.editing) hint.classList.add('off')
+      if (emptyEl) emptyEl.hidden = curNodes.length > 0
+      renderFocus()
+    }
+
+    function pushUndoSnapshot() {
+      undoStack.push(cloneGraphData(curNodes, curEdges))
+      if (undoStack.length > MAX_UNDO) undoStack.shift()
+    }
+
+    function rebuildGraph(nextNodes, nextEdges, opts = {}) {
+      const { notify = false, focusRawId = null, toast = '', refit = false } = opts
+      const prevFocusId = focusRawId !== null ? focusRawId : (st.focus ? st.focus.rawId : null)
+      const prevK0 = st.k0
+      const wasFitted = Math.abs(st.k - prevK0) < 0.02
+      curNodes = cloneGraphData(nextNodes, nextEdges).nodes
+      curEdges = cloneGraphData(nextNodes, nextEdges).edges
+      const nextBuilt = buildGraph(curNodes, curEdges)
+      st.nodes = nextBuilt.nodes
+      st.L = nextBuilt.L
+      st.G = nextBuilt.G
+      st.modNames = nextBuilt.modNames
+      st.hasGroups = nextBuilt.hasExplicitGroups
+      ellC.clear()
+      st.sel = null
+      st.hover = null
+      st.hl = null
+      tip.classList.remove('on')
+
+      if (prevFocusId) {
+        const match = st.nodes.find(n => n.rawId === String(prevFocusId)) || null
+        if (match && has(match.layer)) {
+          st.focus = match
+          st.fset = lineage(match).all
+        } else {
+          st.focus = null
+          st.fset = null
+        }
+      } else {
+        st.focus = null
+        st.fset = null
+      }
+
+      if (notify) {
+        hasCustomEdits = true
+        st.resetArmed = false
+        if (typeof onGraphChange === 'function') {
+          onGraphChange(cloneGraphData(curNodes, curEdges))
+        }
+      }
+
+      summary()
+      if (GD.on) {
+        GD.resize()
+      } else if (!st.mode.empty && geom()) {
+        layout()
+        snap()
+        if (refit || wasFitted) Object.assign(st, fitCam())
+        else clampPan()
+      }
+      syncEditChrome()
+      draw()
+      if (toast) showToast(toast)
+    }
+
+    function editorTypeOptions() {
+      const opts = []
+      if (hasIndustry) {
+        opts.push({ key: '0', layer: 0, isGroup: false, label: '产业链' })
+        opts.push({ key: '1', layer: 1, isGroup: false, label: '产业环节' })
+        if (st.hasGroups) opts.push({ key: '2g', layer: 2, isGroup: true, label: '岗位群' })
+        opts.push({ key: '2', layer: 2, isGroup: false, label: '岗位' })
+      }
+      opts.push({ key: '3', layer: 3, isGroup: false, label: '培养目标' })
+      opts.push({ key: '4', layer: 4, isGroup: false, label: '毕业要求' })
+      opts.push({ key: '5', layer: 5, isGroup: false, label: '课程' })
+      opts.push({ key: '6', layer: 6, isGroup: false, label: '课程目标' })
+      opts.push({ key: '7', layer: 7, isGroup: false, label: '知识点' })
+      return opts
+    }
+
+    function setEditorError(msg) {
+      if (!popEl) return
+      const w = popEl.querySelector('.warn')
+      if (!w) return
+      w.textContent = msg || ''
+      w.hidden = !msg
+    }
+
+    function closeEditor() {
+      edState = null
+      st.sel = null
+      if (!popEl) return
+      popEl.classList.remove('on')
+      graph.classList.remove('is-editor-open')
+      if (st.hover) {
+        st.hl = lineage(st.hover)
+      } else {
+        st.hl = null
+      }
+      req()
+    }
+
+    function courseDescendants(courseId) {
+      return findCourseDescendantIds(curNodes, curEdges, courseId)
+    }
+
+    function relTargetLayer(role, layer, isGroup) {
+      if (role === 'up') {
+        if (layer === 1) return 0
+        if (layer === 2) return 1
+        if (layer === 3) return 2
+        if (layer === 4) return 3
+        if (layer === 5) return 4
+        if (layer === 7) return 6
+      } else {
+        if (layer === 0) return 1
+        if (layer === 1) return 2
+        if (layer === 2 && !isGroup) return 3
+        if (layer === 3) return 4
+        if (layer === 4) return 5
+        if (layer === 6) return 7
+      }
+      return layer
+    }
+
+    function renderRelSectionHtml(role, titleText, targetLayer, items, selectedSet) {
+      const col = LC[targetLayer] || LC[3]
+      const cur = items.filter(it => selectedSet.has(String(it.id)))
+      const rest = items.filter(it => !selectedSet.has(String(it.id)))
+      const optHtml = it => `<option value="${esc(it.id)}">${esc(it.label)}</option>`
+      let optionsMarkup = ''
+      const hasGroupsInRest = rest.some(it => it.group)
+      if (hasGroupsInRest) {
+        const grouped = new Map()
+        rest.forEach(it => {
+          const g = it.group || '其他'
+          if (!grouped.has(g)) grouped.set(g, [])
+          grouped.get(g).push(it)
+        })
+        optionsMarkup = [...grouped.entries()]
+          .map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(optHtml).join('')}</optgroup>`)
+          .join('')
+      } else {
+        optionsMarkup = rest.map(optHtml).join('')
+      }
+      const chips = cur
+        .map(it => `<span class="rc"><span title="${esc(it.label)}">${esc(it.label)}</span><button type="button" data-rm="${role}" data-k="${esc(it.id)}" aria-label="取消关联${esc(it.label)}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span>`)
+        .join('')
+      const selectHtml = rest.length
+        ? `<select data-rel="${role}" aria-label="关联${esc(titleText)}"><option value="">+ 关联${esc(titleText)}</option>${optionsMarkup}</select>`
+        : ''
+      return `<div class="rel" style="--rb:${mix(col, 0.88)};--rt:${tone(col, 0.25)}"><b>${role === 'up' ? '上游' : '下游'} · ${esc(titleText)}<em>${cur.length || ''}</em></b><div class="chs">${chips}</div>${selectHtml}</div>`
+    }
+
+    function getRelationItems(role, layer, isGroup, courseId) {
+      const byId = new Map(curNodes.map(n => [String(n.id), n]))
+      const sortLabel = (a, b) => a.label.localeCompare(b.label, 'zh-CN')
+      const labelWithCode = n => {
+        const lbl = String(n.label || '').trim()
+        const code = String(n.code || '').trim()
+        if (!code || lbl.startsWith(code)) return lbl
+        return `${code} ${lbl}`
+      }
+      if (role === 'up') {
+        if (layer === 1) return curNodes.filter(n => n.layer === 0).map(n => ({ id: n.id, label: n.label }))
+        if (layer === 2 && isGroup) {
+          return curNodes.filter(n => n.layer === 1).map(n => {
+            const chain = st.L[0].find(ch => ch.down.some(seg => seg.rawId === String(n.id)))
+            return { id: n.id, label: n.label, group: chain ? chain.name : '' }
+          })
+        }
+        if (layer === 2 && !st.hasGroups) {
+          return curNodes.filter(n => n.layer === 1).map(n => {
+            const chain = st.L[0].find(ch => ch.down.some(seg => seg.rawId === String(n.id)))
+            return { id: n.id, label: n.label, group: chain ? chain.name : '' }
+          })
+        }
+        if (layer === 3) {
+          return curNodes.filter(n => n.layer === 2 && !n.isGroup).map(n => ({
+            id: n.id,
+            label: n.label,
+            group: n.groupId ? byId.get(String(n.groupId))?.label || '' : '',
+          }))
+        }
+        if (layer === 4) return curNodes.filter(n => n.layer === 3).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 5) return curNodes.filter(n => n.layer === 4).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 7 && courseId) {
+          const desc = courseDescendants(courseId)
+          return curNodes
+            .filter(n => n.layer === 6 && desc.objIds.has(String(n.id)))
+            .map(n => ({ id: n.id, label: n.label, group: n.unitName || '' }))
+        }
+        return []
+      }
+      if (role === 'down') {
+        if (layer === 0) return curNodes.filter(n => n.layer === 1).map(n => ({ id: n.id, label: n.label }))
+        if (layer === 1) {
+          return st.hasGroups
+            ? curNodes.filter(n => n.layer === 2 && n.isGroup).map(n => ({ id: n.id, label: n.label }))
+            : curNodes.filter(n => n.layer === 2 && !n.isGroup).map(n => ({ id: n.id, label: n.label }))
+        }
+        if (layer === 2 && !isGroup) return curNodes.filter(n => n.layer === 3).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 3) return curNodes.filter(n => n.layer === 4).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 4) return curNodes.filter(n => n.layer === 5).map(n => ({ id: n.id, label: n.label, group: n.module || '' })).sort(sortLabel)
+        if (layer === 6 && courseId) {
+          const desc = courseDescendants(courseId)
+          return curNodes
+            .filter(n => n.layer === 7 && desc.kpIds.has(String(n.id)))
+            .map(n => ({ id: n.id, label: n.label, group: n.unitName || '' }))
+        }
+        return []
+      }
+      return []
+    }
+
+    function relationTitles(layer, isGroup) {
+      if (layer === 0) return { up: '', down: '产业环节' }
+      if (layer === 1) return { up: '产业链', down: st.hasGroups ? '岗位群' : '岗位' }
+      if (layer === 2 && isGroup) return { up: '产业环节', down: '' }
+      if (layer === 2) return { up: st.hasGroups ? '' : '产业环节', down: '培养目标' }
+      if (layer === 3) return { up: '岗位', down: '毕业要求' }
+      if (layer === 4) return { up: '培养目标', down: '课程' }
+      if (layer === 5) return { up: '毕业要求', down: '' }
+      if (layer === 6) return { up: '', down: '知识点' }
+      return { up: '课程目标', down: '' }
+    }
+
+    function placePop(node) {
+      if (!popEl || !edState) return
+      const topPad = HEAD + 10
+      const bottomPad = st.editing && !st.mode.empty ? 72 : 12
+      const maxH = Math.max(200, st.sh - topPad - bottomPad)
+      popEl.style.maxHeight = maxH + 'px'
+      const w = popEl.offsetWidth || 336
+      const h = Math.min(popEl.offsetHeight || 280, maxH)
+      const k = st.k
+      let x = 12
+      let y = topPad
+      if (node && node.to && node.to.a > 0) {
+        const c = node.to
+        const dot = node.layer === 7 || !c.h
+        const x0 = st.tx + (c.x - (dot ? c.w : 0)) * k
+        const x1 = st.tx + (c.x + (node.layer === 7 && st.detail ? c.h : c.w)) * k
+        const cy = HEAD + st.ty + (c.y + (dot ? 0 : Math.min(c.h, 30) / 2)) * k
+        x = x1 + 12 + w < st.sw - 12 ? x1 + 12 : x0 - 12 - w
+        if (x < 12) x = clamp((x0 + x1) / 2 - w / 2, 12, Math.max(12, st.sw - w - 12))
+        y = cy - Math.min(90, h * 0.25)
+      } else if (st.X && st.X[edState.layer]) {
+        const colRect = st.X[edState.layer]
+        const a = st.tx + colRect.x * k
+        const b = st.tx + (colRect.x + colRect.w) * k
+        x = b + 10 + w < st.sw - 12 ? b + 10 : a - 10 - w
+        if (x < 12) x = clamp(a, 12, Math.max(12, st.sw - w - 12))
+        y = topPad
+      } else {
+        x = Math.max(12, (st.sw - w) / 2)
+        y = topPad
+      }
+      y = clamp(y, topPad, Math.max(topPad, st.sh - bottomPad - h))
+      popEl.style.left = x + 'px'
+      popEl.style.top = y + 'px'
+    }
+
+    function followPop() {
+      if (!edState || !popEl?.classList.contains('on')) return
+      const node = edState.mode === 'edit' ? st.nodes.find(n => n.rawId === edState.nodeId) || null : null
+      placePop(node)
+    }
+
+    function renderPop(opts = {}) {
+      if (!popEl || !edState) return
+      const { preserveScroll = false, quiet = false } = opts
+      const prevTop = preserveScroll ? popEl.scrollTop : 0
+      const prevLeft = popEl.style.left
+      const prevY = popEl.style.top
+      const { mode, layer, isGroup, nodeId, draft, upIds, downIds, allowLayerSwitch } = edState
+      const col = LC[layer] || LC[3]
+      const typeName = layer === 2 && isGroup ? '岗位群' : layer === 2 ? '岗位' : (LAYERS[layer].item || LAYERS[layer].name)
+      const isNew = mode === 'create'
+      const node = isNew ? null : st.nodes.find(n => n.rawId === nodeId) || null
+
+      const parts = []
+      parts.push(`<div class="hd"><span class="tg" style="background:${mix(col, 0.88)};color:${tone(col, 0.2)}"><svg width="8" height="8" aria-hidden="true"><circle cx="4" cy="4" r="4" fill="${col}"/></svg>${isNew ? '添加' : '编辑'}${esc(typeName)}</span><button type="button" class="x" data-mpr-act="close-editor" aria-label="关闭"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`)
+
+      if (isNew && allowLayerSwitch) {
+        const typeKey = layer === 2 && isGroup ? '2g' : String(layer)
+        parts.push(`<label>节点类型</label><select name="nodeType">${
+          editorTypeOptions().map(o => `<option value="${o.key}"${o.key === typeKey ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+        }</select>`)
+      } else if (isNew && layer === 2 && st.hasGroups) {
+        parts.push(`<div class="kind"><button type="button" data-kind="2" class="${isGroup ? '' : 'on'}">岗位</button><button type="button" data-kind="2g" class="${isGroup ? 'on' : ''}">岗位群</button></div>`)
+      }
+
+      if (layer === 6 && !isNew && node?.course) {
+        parts.push(`<div class="fixn">${esc(node.course.name)} · ${esc(objDisplayName(node))}</div>`)
+      }
+
+      parts.push(`<label>名称</label><input type="text" name="label" maxlength="120" value="${esc(draft.label)}" placeholder="${esc(typeName)}名称">`)
+
+      if (layer === 2 && !isGroup && st.hasGroups) {
+        const grps = curNodes.filter(n => n.layer === 2 && n.isGroup)
+        parts.push(`<label>所属岗位群</label><select name="groupId"><option value="">请选择所属岗位群</option>${
+          grps.map(g => `<option value="${esc(g.id)}"${String(g.id) === String(draft.groupId) ? ' selected' : ''}>${esc(g.label)}</option>`).join('')
+        }</select>`)
+      }
+
+      if (layer === 6 || layer === 7) {
+        const courses = curNodes.filter(n => n.layer === 5)
+        parts.push(`<label>所属课程</label><select name="courseId"${mode === 'edit' ? ' disabled' : ''}><option value="">请选择所属课程</option>${
+          courses.map(c => `<option value="${esc(c.id)}"${String(c.id) === String(draft.courseId) ? ' selected' : ''}>${esc(c.label)}${c.module ? `（${esc(c.module)}）` : ''}</option>`).join('')
+        }</select>`)
+      }
+
+      if (layer === 3 || layer === 4) {
+        parts.push(`<label>编号</label><input type="text" name="code" maxlength="32" value="${esc(draft.code)}" placeholder="${layer === 3 ? '留空自动编号，如 目标21' : '留空自动编号，如 4.4'}">`)
+      }
+
+      if (layer === 5) {
+        const modOpts = [...new Set(['通识', '学科基础课', '专业核心课', '专业方向课', '实践', ...st.modNames, draft.module].filter(Boolean))]
+        parts.push(`<div class="row2">
+          <div><label>课程模块</label><select name="module">${
+            modOpts.map(m => `<option value="${esc(m)}"${m === draft.module ? ' selected' : ''}>${esc(m)}</option>`).join('')
+          }</select></div>
+          <div><label>开课学期</label><input type="text" name="semester" maxlength="32" value="${esc(draft.semester)}" placeholder="如 第3学期"></div>
+        </div>`)
+      }
+
+      if (layer === 6) {
+        parts.push(`<label>对应教学单元</label><input type="text" name="unitName" maxlength="80" value="${esc(draft.unitName)}" placeholder="可选">`)
+      }
+
+      if (layer === 7) {
+        const desc = draft.courseId ? courseDescendants(draft.courseId) : { objIds: new Set() }
+        const courseObjs = curNodes.filter(n => n.layer === 6 && desc.objIds.has(String(n.id)))
+        parts.push(`<label>主归属课程目标</label><select name="primaryObjectiveId"><option value="">${courseObjs.length ? '自动归属首个目标' : '请先选择课程'}</option>${
+          courseObjs.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(draft.primaryObjectiveId) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+        }</select>`)
+        parts.push(`<label>所属单元</label><input type="text" name="unitName" maxlength="80" value="${esc(draft.unitName)}" placeholder="可选">`)
+      }
+
+      parts.push(`<label>描述</label><textarea name="detail" maxlength="1000" placeholder="可选">${esc(draft.detail)}</textarea>`)
+
+      const titles = relationTitles(layer, isGroup)
+      if (titles.up) {
+        const upItems = getRelationItems('up', layer, isGroup, draft.courseId)
+        parts.push(renderRelSectionHtml('up', titles.up, relTargetLayer('up', layer, isGroup), upItems, upIds))
+      }
+      if (titles.down) {
+        const downItems = getRelationItems('down', layer, isGroup, draft.courseId)
+        parts.push(renderRelSectionHtml('down', titles.down, relTargetLayer('down', layer, isGroup), downItems, downIds))
+      }
+
+      if (!isNew && node) {
+        if (layer === 0 && has(1)) {
+          parts.push(`<div class="up">包含 ${node.down.length} 个产业环节 · <a data-mpr-act="quick-child" data-q-layer="1">+ 添加产业环节</a></div>`)
+        } else if (layer === 2 && isGroup) {
+          parts.push(`<div class="up">包含 ${node.down.length} 个岗位 · <a data-mpr-act="quick-child" data-q-layer="2" data-q-group="0">+ 添加岗位</a></div>`)
+        } else if (layer === 5) {
+          parts.push(`<div class="up">包含 ${node.rowCobjs.length} 个课程目标 · <a data-mpr-act="quick-child" data-q-layer="6">+ 添加课程目标</a> · <a data-mpr-act="quick-child" data-q-layer="7">+ 添加知识点</a></div>`)
+        } else if (layer === 6 && has(7)) {
+          const linkedKpN = node.down.filter(x => x.layer === 7).length
+          parts.push(`<div class="up">关联 ${linkedKpN} 个知识点 · <a data-mpr-act="quick-child" data-q-layer="7">+ 添加知识点</a></div>`)
+        }
+      }
+
+      parts.push(`<div class="warn" role="alert" hidden></div>`)
+      parts.push(`<div class="ft">${isNew ? '' : '<button type="button" class="del" data-mpr-act="del">删除</button>'}<span class="sp"></span><button type="button" data-mpr-act="close-editor">取消</button><button type="button" class="ok" data-mpr-act="save-node">${isNew ? '添加' : '保存'}</button></div>`)
+
+      popEl.innerHTML = parts.join('')
+      popEl.classList.add('on')
+      graph.classList.add('is-editor-open')
+      if (preserveScroll && prevLeft) {
+        const topPad = HEAD + 10
+        const bottomPad = st.editing && !st.mode.empty ? 72 : 12
+        const maxH = Math.max(200, st.sh - topPad - bottomPad)
+        popEl.style.maxHeight = maxH + 'px'
+        popEl.style.left = prevLeft
+        const h = Math.min(popEl.offsetHeight || 280, maxH)
+        popEl.style.top = clamp(parseFloat(prevY) || topPad, topPad, Math.max(topPad, st.sh - bottomPad - h)) + 'px'
+        popEl.scrollTop = prevTop
+      } else {
+        popEl.scrollTop = 0
+        placePop(node)
+      }
+      if (!quiet) {
+        const inp = popEl.querySelector('input[name="label"]')
+        if (inp) {
+          setTimeout(() => {
+            if (!edState || !popEl.classList.contains('on')) return
+            inp.focus({ preventScroll: true })
+            inp.setSelectionRange(inp.value.length, inp.value.length)
+          }, 30)
+        }
+      }
+    }
+
+    function redrawPop() {
+      renderPop({ preserveScroll: true, quiet: true })
+    }
+
+    function openCreateEditor(layer, isGroup = false, preset = {}) {
+      if (!editable) return
+      const validLayer = Number.isInteger(layer) ? layer : (st.mode.cols[0] ?? (hasIndustry ? 0 : 3))
+      const resolvedGroup = validLayer === 2 && st.hasGroups ? Boolean(isGroup) : false
+      const defaultCourseId = preset.courseId || (st.focus?.layer === 5 ? st.focus.rawId : st.focus?.course?.rawId || '')
+      const defaultGroupId = preset.groupId || (st.focus?.grp ? st.focus.rawId : st.focus?.group?.rawId || '')
+      const defaultPrimaryObj = preset.primaryObjectiveId || (st.focus?.layer === 6 ? st.focus.rawId : '')
+      const upIds = new Set((preset.upstreamIds || []).map(String))
+      const downIds = new Set((preset.downstreamIds || []).map(String))
+      if (validLayer === 7 && defaultPrimaryObj && !upIds.size) upIds.add(String(defaultPrimaryObj))
+      st.sel = null
+      st.hl = null
+      edState = {
+        mode: 'create',
+        layer: validLayer,
+        isGroup: resolvedGroup,
+        allowLayerSwitch: Boolean(preset.allowLayerSwitch),
+        nodeId: null,
+        confirmDelete: false,
+        upIds,
+        downIds,
+        draft: {
+          label: '',
+          detail: '',
+          code: validLayer === 3 ? `目标${nextGoalNumber(curNodes)}` : validLayer === 4 ? nextReqCode(curNodes) : '',
+          groupId: defaultGroupId,
+          courseId: defaultCourseId,
+          module: st.modNames[0] || '专业核心课',
+          semester: '',
+          unitName: '',
+          primaryObjectiveId: defaultPrimaryObj,
+        },
+      }
+      renderPop()
+      req()
+    }
+
+    function openEditEditor(node) {
+      if (!editable || !node) return
+      const raw = curNodes.find(x => String(x.id) === String(node.rawId))
+      if (!raw) return
+      const layer = raw.layer
+      const isGroup = layer === 2 && Boolean(raw.isGroup)
+      const upIds = new Set()
+      const downIds = new Set()
+      const byId = new Map(curNodes.map(x => [String(x.id), x]))
+      for (const e of curEdges) {
+        const f = String(e.from)
+        const t = String(e.to)
+        const fn = byId.get(f)
+        const tn = byId.get(t)
+        if (!fn || !tn) continue
+        if (t === String(raw.id)) {
+          if (layer === 1 && fn.layer === 0) upIds.add(f)
+          if (layer === 2 && isGroup && fn.layer === 1) upIds.add(f)
+          if (layer === 2 && !isGroup && !st.hasGroups && fn.layer === 1) upIds.add(f)
+          if (layer === 3 && fn.layer === 2 && !fn.isGroup) upIds.add(f)
+          if (layer === 4 && fn.layer === 3) upIds.add(f)
+          if (layer === 5 && fn.layer === 4) upIds.add(f)
+          if (layer === 7 && fn.layer === 6) upIds.add(f)
+        }
+        if (f === String(raw.id)) {
+          if (layer === 0 && tn.layer === 1) downIds.add(t)
+          if (layer === 1 && tn.layer === 2 && (st.hasGroups ? Boolean(tn.isGroup) : !tn.isGroup)) downIds.add(t)
+          if (layer === 2 && !isGroup && tn.layer === 3) downIds.add(t)
+          if (layer === 3 && tn.layer === 4) downIds.add(t)
+          if (layer === 4 && tn.layer === 5) downIds.add(t)
+          if (layer === 6 && tn.layer === 7) downIds.add(t)
+        }
+      }
+      const ownerCourseId = raw.courseId ? String(raw.courseId) : (node.course?.rawId || '')
+      const primaryObjId = raw.primaryObjectiveId ? String(raw.primaryObjectiveId) : (node.cobj?.rawId || '')
+      st.sel = node
+      st.hl = lineage(node)
+      edState = {
+        mode: 'edit',
+        layer,
+        isGroup,
+        allowLayerSwitch: false,
+        nodeId: String(raw.id),
+        confirmDelete: false,
+        upIds,
+        downIds,
+        draft: {
+          label: raw.label || node.name || '',
+          detail: raw.detail || '',
+          code: raw.code || (raw.num !== undefined ? String(raw.num) : ''),
+          groupId: raw.groupId ? String(raw.groupId) : (node.group?.rawId || ''),
+          courseId: ownerCourseId,
+          module: raw.module || node.modLabel || '专业核心课',
+          semester: raw.semester || '',
+          unitName: raw.unitName || '',
+          primaryObjectiveId: primaryObjId,
+        },
+      }
+      renderPop()
+      req()
+    }
+
+    function syncDraftFromDom() {
+      if (!popEl || !edState) return
+      const val = name => {
+        const el = popEl.querySelector(`[name="${name}"]`)
+        return el ? el.value : undefined
+      }
+      const d = edState.draft
+      const vLabel = val('label')
+      if (vLabel !== undefined) d.label = vLabel
+      const vDetail = val('detail')
+      if (vDetail !== undefined) d.detail = vDetail
+      const vCode = val('code')
+      if (vCode !== undefined) d.code = vCode
+      const vGroup = val('groupId')
+      if (vGroup !== undefined) d.groupId = vGroup
+      const vCourse = val('courseId')
+      if (vCourse !== undefined) d.courseId = vCourse
+      const vModule = val('module')
+      if (vModule !== undefined) d.module = vModule
+      const vSem = val('semester')
+      if (vSem !== undefined) d.semester = vSem
+      const vUnit = val('unitName')
+      if (vUnit !== undefined) d.unitName = vUnit
+      const vPrimary = val('primaryObjectiveId')
+      if (vPrimary !== undefined) d.primaryObjectiveId = vPrimary
+    }
+
+    function saveEditor() {
+      if (!edState) return
+      syncDraftFromDom()
+      const { mode, layer, isGroup, nodeId, draft, upIds, downIds } = edState
+      const payload = {
+        layer,
+        isGroup,
+        label: draft.label,
+        detail: draft.detail,
+        code: draft.code,
+        groupId: draft.groupId,
+        courseId: draft.courseId,
+        module: draft.module,
+        semester: draft.semester,
+        unitName: draft.unitName,
+        primaryObjectiveId: draft.primaryObjectiveId,
+      }
+      const titles = relationTitles(layer, isGroup)
+      if (titles.up) payload.upstreamIds = [...upIds]
+      if (titles.down) payload.downstreamIds = [...downIds]
+      try {
+        const res = mode === 'create'
+          ? addNode({ nodes: curNodes, edges: curEdges }, payload)
+          : updateNode({ nodes: curNodes, edges: curEdges }, nodeId, payload)
+        pushUndoSnapshot()
+        const toastMsg = mode === 'create' ? `已新增「${res.node.label}」` : `已保存「${res.node.label}」`
+        closeEditor()
+        rebuildGraph(res.nodes, res.edges, { notify: true, toast: toastMsg })
+      } catch (err) {
+        setEditorError(err?.message || '保存失败，请检查填写内容')
+      }
+    }
+
+    function confirmDeleteEditor() {
+      if (!edState || edState.mode !== 'edit') return
+      const targetId = edState.nodeId
+      const targetName = edState.draft.label || '节点'
+      const res = deleteNode({ nodes: curNodes, edges: curEdges }, targetId)
+      if (!res.deletedIds.length) {
+        closeEditor()
+        return
+      }
+      pushUndoSnapshot()
+      closeEditor()
+      rebuildGraph(res.nodes, res.edges, {
+        notify: true,
+        focusRawId: st.focus && res.deletedIds.includes(st.focus.rawId) ? null : (st.focus?.rawId || null),
+        toast: res.deletedIds.length > 1 ? `已删除「${targetName}」及相关 ${res.deletedIds.length - 1} 项` : `已删除「${targetName}」`,
+      })
+    }
+
+    function undoEdit() {
+      if (!editable || !undoStack.length) return
+      const prev = undoStack.pop()
+      closeEditor()
+      rebuildGraph(prev.nodes, prev.edges, { notify: true, toast: '已撤销上一步操作' })
+    }
+
+    function resetAllEdits() {
+      if (!editable || typeof onResetEdits !== 'function') return
+      if (!st.resetArmed) {
+        st.resetArmed = true
+        syncEditChrome()
+        setTimeout(() => {
+          if (st.resetArmed) {
+            st.resetArmed = false
+            syncEditChrome()
+          }
+        }, 4500)
+        return
+      }
+      st.resetArmed = false
+      pushUndoSnapshot()
+      const base = onResetEdits()
+      hasCustomEdits = false
+      closeEditor()
+      if (base && Array.isArray(base.nodes) && Array.isArray(base.edges)) {
+        rebuildGraph(base.nodes, base.edges, { notify: false, toast: '已还原至初始图谱', refit: true })
+      } else {
+        syncEditChrome()
+      }
+    }
+
+    function setEditing(next) {
+      if (!editable) return
+      const want = Boolean(next)
+      if (want && st.mode.empty) {
+        setMode(availableParts.map(p => p.key).join(','), false)
+      }
+      st.editing = want
+      st.hoverAddLayer = -1
+      st.resetArmed = false
+      if (!want) closeEditor()
+      syncEditChrome()
+      if (want && st.focus) {
+        openEditEditor(st.focus)
+      } else {
+        draw()
+      }
+    }
+
+    if (editable) {
+      if (editToggleBtn) {
+        listen(editToggleBtn, 'click', () => setEditing(!st.editing))
+      }
+      const focusEditBtn = $('.mpr-focus-edit')
+      if (focusEditBtn) {
+        listen(focusEditBtn, 'click', () => {
+          if (!st.focus) return
+          const target = st.focus
+          st.editing = true
+          syncEditChrome()
+          draw()
+          openEditEditor(target)
+        })
+      }
+      if (editBarEl) {
+        listen(editBarEl, 'click', e => {
+          const btn = e.target.closest('button[data-mpr-act]')
+          if (!btn) return
+          const act = btn.dataset.mprAct
+          if (act === 'add-node') {
+            openCreateEditor(st.focus?.layer ?? st.mode.cols[0] ?? (hasIndustry ? 0 : 3), Boolean(st.focus?.grp), { allowLayerSwitch: true })
+          } else if (act === 'undo') undoEdit()
+          else if (act === 'reset-edits') resetAllEdits()
+          else if (act === 'done-edit') setEditing(false)
+        })
+      }
+      if (popEl) {
+        listen(popEl, 'input', () => setEditorError(''))
+        listen(popEl, 'change', e => {
+          if (!edState) return
+          const t = e.target
+          if (t.dataset.rel && t.value) {
+            syncDraftFromDom()
+            const set = t.dataset.rel === 'up' ? edState.upIds : edState.downIds
+            set.add(String(t.value))
+            redrawPop()
+            return
+          }
+          if (t.name === 'nodeType') {
+            syncDraftFromDom()
+            const nextKey = t.value
+            const opt = editorTypeOptions().find(o => o.key === nextKey)
+            if (opt) {
+              edState.layer = opt.layer
+              edState.isGroup = opt.isGroup
+              edState.upIds = new Set()
+              edState.downIds = new Set()
+              edState.draft.code = opt.layer === 3 ? `目标${nextGoalNumber(curNodes)}` : opt.layer === 4 ? nextReqCode(curNodes) : ''
+              edState.draft.primaryObjectiveId = ''
+              redrawPop()
+            }
+            return
+          }
+          if (t.name === 'courseId' && (edState.layer === 6 || edState.layer === 7)) {
+            syncDraftFromDom()
+            edState.upIds = new Set()
+            edState.downIds = new Set()
+            edState.draft.primaryObjectiveId = ''
+            redrawPop()
+          }
+        })
+        listen(popEl, 'click', e => {
+          if (!edState) return
+          const rm = e.target.closest('[data-rm]')
+          if (rm) {
+            syncDraftFromDom()
+            const set = rm.dataset.rm === 'up' ? edState.upIds : edState.downIds
+            set.delete(String(rm.dataset.k))
+            redrawPop()
+            return
+          }
+          const kd = e.target.closest('[data-kind]')
+          if (kd) {
+            syncDraftFromDom()
+            edState.isGroup = kd.dataset.kind === '2g'
+            edState.upIds = new Set()
+            edState.downIds = new Set()
+            redrawPop()
+            return
+          }
+          const btn = e.target.closest('[data-mpr-act]')
+          if (!btn) return
+          const act = btn.dataset.mprAct
+          if (act === 'close-editor') closeEditor()
+          else if (act === 'save-node') saveEditor()
+          else if (act === 'del') {
+            if (!btn.classList.contains('arm')) {
+              const impact = getDeleteImpact({ nodes: curNodes, edges: curEdges }, edState.nodeId)
+              const childCount = impact.childJobs + impact.childObjs + impact.childKps
+              btn.classList.add('arm')
+              btn.textContent = childCount > 0 ? `确认删除（含下级 ${childCount} 项）` : '确认删除'
+              setEditorError(impact.summary)
+              return
+            }
+            confirmDeleteEditor()
+          } else if (act === 'quick-child') {
+            const qLayer = Number(btn.dataset.qLayer)
+            const qGroup = btn.dataset.qGroup === '1'
+            const preset = {}
+            if (edState.layer === 0 && qLayer === 1) preset.upstreamIds = [edState.nodeId]
+            if (edState.layer === 2 && edState.isGroup && qLayer === 2) preset.groupId = edState.nodeId
+            if (edState.layer === 5 && (qLayer === 6 || qLayer === 7)) preset.courseId = edState.nodeId
+            if (edState.layer === 6 && qLayer === 7) {
+              preset.courseId = edState.draft.courseId
+              preset.primaryObjectiveId = edState.nodeId
+              preset.upstreamIds = [edState.nodeId]
+            }
+            openCreateEditor(qLayer, qGroup, preset)
+          }
+        })
+        listen(popEl, 'keydown', e => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            closeEditor()
+          } else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text' && !e.isComposing) {
+            e.preventDefault()
+            saveEditor()
+          }
+        })
+      }
     }
 
     let drag = null
     listen(stage, 'pointerdown', e => {
-      if (st.mode.empty || e.target.closest?.('.mpr-macro')) return
+      if (st.mode.empty || e.target.closest?.('.mpr-guide, .mpr-pop, .mpr-editbar, .mpr-focus')) return
       hint.classList.add('off')
       if (e.button !== 0) return
       const p = ptrPos(e)
@@ -2151,6 +3907,10 @@
 
     listen(stage, 'pointermove', e => {
       if (st.mode.empty) return
+      if (!drag && e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide')) {
+        setHover(null)
+        return
+      }
       const p = ptrPos(e)
       if (drag) {
         if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) > 4) {
@@ -2162,8 +3922,19 @@
           st.tx = drag.tx + p.x - drag.x
           st.ty = drag.ty + p.y - drag.y
           clampPan()
+          followPop()
           req()
         }
+        return
+      }
+      const addLayer = hitHeaderAdd(p.x, p.y)
+      if (addLayer !== st.hoverAddLayer) {
+        st.hoverAddLayer = addLayer
+        req()
+      }
+      if (addLayer >= 0) {
+        setHover(null)
+        stage.classList.add('hot')
         return
       }
       if (!st.anim) setHover(hit(p.x, p.y), p.x, p.y)
@@ -2174,7 +3945,17 @@
       drag = null
       stage.classList.remove('drag')
       if (!d || d.moved || st.mode.empty) return
+      const addLayer = hitHeaderAdd(d.x, d.y)
+      if (addLayer >= 0) {
+        openCreateEditor(addLayer, false)
+        return
+      }
       const n = hit(d.x, d.y)
+      if (st.editing) {
+        if (n) openEditEditor(n)
+        else if (edState) closeEditor()
+        return
+      }
       if (n) {
         if (n !== st.focus) focus(n)
       } else if (st.focus) {
@@ -2183,10 +3964,18 @@
     }
     listen(stage, 'pointerup', endDrag)
     listen(stage, 'pointercancel', () => { drag = null; stage.classList.remove('drag') })
-    listen(stage, 'pointerleave', () => { if (!drag) setHover(null) })
+    listen(stage, 'pointerleave', () => {
+      if (!drag) {
+        setHover(null)
+        if (st.hoverAddLayer >= 0) {
+          st.hoverAddLayer = -1
+          req()
+        }
+      }
+    })
 
     listen(stage, 'wheel', e => {
-      if (st.mode.empty) return
+      if (st.mode.empty || e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide')) return
       if (wheelZoom === 'pinch' && !e.ctrlKey) return
       e.preventDefault()
       const p = ptrPos(e)
@@ -2213,8 +4002,13 @@
       if (!graph.isConnected || graph.offsetParent === null) return
       const tag = document.activeElement?.tagName
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable
-      if (e.key === 'Escape' && document.activeElement !== qInput && st.focus) {
-        focus(null)
+      if (e.key === 'Escape' && document.activeElement !== qInput) {
+        if (edState) closeEditor()
+        else if (st.focus) focus(null)
+        else if (st.editing) setEditing(false)
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !inField && editable && st.editing) {
+        e.preventDefault()
+        undoEdit()
       } else if ((e.key === 't' || e.key === 'T') && !inField && !e.metaKey && !e.ctrlKey && !e.altKey && themeBtn && onToggleTheme) {
         onToggleTheme(themeBtn)
       }
@@ -2311,12 +4105,17 @@
     listen(qInput, 'blur', () => setTimeout(closeSearch, 120))
 
     function resize() {
+      if (st.mode.empty) {
+        GD.resize()
+        return
+      }
       if (!geom()) return
       layout()
       snap()
       Object.assign(st, fitCam())
       st.anim = false
       draw()
+      followPop()
     }
 
     const observer = new ResizeObserver(() => resize())
@@ -2333,12 +4132,15 @@
 
     const hintTimer = setTimeout(() => hint.classList.add('off'), 9000)
     setMode(m0.key, false)
+    syncEditChrome()
     resize()
 
     return {
       retheme,
       resize,
       setMode,
+      setEditing,
+      getData: () => cloneGraphData(curNodes, curEdges),
       focusName(name) {
         const n = st.nodes.find(x => (x.name === name || x.rawLabel === name) && has(x.layer))
         if (n) focus(n)
@@ -2346,6 +4148,7 @@
       },
       unfocus() { focus(null) },
       destroy() {
+        GD.hide()
         clearTimeout(hintTimer)
         clearTimeout(toastTimer)
         if (raf) cancelAnimationFrame(raf)
@@ -2359,5 +4162,15 @@
   }
 
   let mountCount = 0
-  root.MajorPanoramaRelations = { mount, buildGraph }
+  root.MajorPanoramaRelations = {
+    mount,
+    buildGraph,
+    cloneGraphData,
+    getDeleteImpact,
+    addNode,
+    updateNode,
+    deleteNode,
+    diffGraph,
+    applyPatch,
+  }
 })(globalThis)

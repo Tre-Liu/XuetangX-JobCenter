@@ -130,25 +130,44 @@
     const relationHeader = ['能力名称*', '上级能力']
     const detailHeader = ['能力名称*', '能力描述']
     const notices = {
-      能力关系: '模板使用说明：\n* 为必填字段。每行维护一个能力节点及其直接上级，用于构建多级能力树（最多支持七级，即核心能力及六级下钻）。\n1. 「能力名称」必填；顶级核心能力的「上级能力」留空，下级能力填写其直接上级的「能力名称」。\n2. 能力名称建议全局唯一，同一上级下不可重复；上级能力须在本表中存在，且不可循环引用。\n3. 如需维护能力描述等实体信息，请在「能力信息」工作表中按「能力名称」对应填写。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
-      能力信息: '模板使用说明：\n* 为必填字段。本表为选填项，用于维护「能力关系」中各能力实体的详细信息。\n1. 「能力名称」须与「能力关系」工作表中的能力名称完全一致，且不可重复填写。\n2. 「能力描述」用于补充该能力的目标说明、操作要点或评价标准等内容（不超过 1200 字）。\n3. 未在本表维护的能力节点可省略，导入时仅保留其层级关系。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      能力关系: '模板使用说明：\n* 为必填字段。每行维护一个能力节点及其直接上级，用于构建多级能力树（最多支持七级，即核心能力及六级下钻）。\n1. 「能力名称」必填；顶级核心能力的「上级能力」留空，下级能力填写其直接上级的「能力名称」。\n2. 同一上级下的能力名称不可重复，不同范围的能力之间没有重名校验；上级能力须在本表中存在，且不可循环引用（若不同分支存在同名上级，可按「上级 > 当前上级」路径填写「上级能力」或紧随对应上级行填写）。\n3. 如需维护能力描述等实体信息，请在「能力信息」工作表中按「能力名称」对应填写。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
+      能力信息: '模板使用说明：\n* 为必填字段。本表为选填项，用于维护「能力关系」中各能力实体的详细信息。\n1. 「能力名称」须与「能力关系」工作表中的能力名称一致，且在本表内不可重复填写（不同范围的能力之间没有重名校验；若不同分支存在同名能力，填写简称将同步应用到同名节点，也可填写「上级 > 能力名称」路径精确指定）。\n2. 「能力描述」用于补充该能力的目标说明、操作要点或评价标准等内容（不超过 1200 字）。\n3. 未在本表维护的能力节点可省略，导入时仅保留其层级关系。\n4. 请不要删除第1行说明和第2行表头，从第3行开始填写。',
     }
-    const add = (name, header, dataRows, widths, noticeHeight = 110) => {
+    const displayWidth = text => Array.from(String(text || '')).reduce((sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 2 : 1), 0)
+    const estimateLines = (text, colWidth, safety = 0.9) => {
+      if (!text) return 1
+      const usable = Math.max(10, (colWidth - 2) * safety)
+      return Math.max(1, String(text).split('\n').reduce((sum, para) => sum + (para ? Math.max(1, Math.ceil(displayWidth(para) / usable)) : 1), 0))
+    }
+    const add = (name, header, dataRows, widths, noticeHeight = 110, baseRowHeight = 28) => {
       const sheet = xlsx.utils.aoa_to_sheet([[notices[name]], header, ...dataRows])
       sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }]
       sheet['!cols'] = widths.map(wch => ({wch}))
-      sheet['!rows'] = [{ hpt: noticeHeight }, { hpt: 22 }]
+      const totalWidth = widths.reduce((sum, w) => sum + w, 0)
+      const noticeHpt = Math.max(noticeHeight, Math.ceil(estimateLines(notices[name], totalWidth) * 16.5 + 24))
+      const rowHeights = dataRows.map(row => {
+        const maxLines = row.reduce((max, val, i) => Math.max(max, estimateLines(val, widths[i] || 34)), 1)
+        return { hpt: Math.max(baseRowHeight, Math.ceil(maxLines * 19 + 14)) }
+      })
+      sheet['!rows'] = [{ hpt: noticeHpt }, { hpt: 26 }, ...rowHeights]
       xlsx.utils.book_append_sheet(book, sheet, name)
     }
+    const nameCounts = new Map()
+    walk(tree, item => nameCounts.set(item.name, (nameCounts.get(item.name) || 0) + 1))
     const relationRows = []
     const detailRows = []
     walk(tree, (item, path) => {
-      relationRows.push([item.name, path.length > 1 ? path[path.length - 2] : ''])
+      const parentName = path.length > 1 ? path[path.length - 2] : ''
+      const parentRef = parentName && (nameCounts.get(parentName) || 0) > 1 ? path.slice(0, -1).join(' > ') : parentName
+      relationRows.push([item.name, parentRef])
       const description = clean(item.description)
-      if (description) detailRows.push([item.name, description])
+      if (description) {
+        const infoRef = (nameCounts.get(item.name) || 0) > 1 ? path.join(' > ') : item.name
+        detailRows.push([infoRef, description])
+      }
     })
-    add('能力关系', relationHeader, relationRows, [32, 32], 118)
-    add('能力信息', detailHeader, detailRows, [32, 64], 104)
+    add('能力关系', relationHeader, relationRows, [52, 52], 118, 28)
+    add('能力信息', detailHeader, detailRows, [44, 92], 104, 30)
     return book
   }
   function fromWorkbook(book, xlsx) {
@@ -181,11 +200,12 @@
         const name = clean(row[0])
         const parent = clean(row[1])
         if (!name) throw new Error('能力关系第 ' + line + ' 行缺少能力名称。')
-        if (name.length > maxName || parent.length > maxName) {
+        const parentParts = parent && parent.includes('>') ? parent.split('>').map(clean) : []
+        if (name.length > maxName || (parentParts.length ? parentParts.some(part => !part || part.length > maxName) : parent.length > maxName)) {
           throw new Error('能力关系第 ' + line + ' 行的能力名称超过 ' + maxName + ' 字。')
         }
         if (records.length + 1 > limit) throw new Error('每张图谱最多可容纳 ' + limit + ' 个节点。')
-        const record = { line, name, parent, node: node(name), path: null }
+        const record = { line, name, parent, parentParts, node: node(name), path: null }
         records.push(record)
         if (!byName.has(name)) byName.set(name, [])
         byName.get(name).push(record)
@@ -193,18 +213,38 @@
       if (!records.length) throw new Error('请至少填写一项核心能力。')
 
       const byPath = new Map()
+      const matchesPath = (path, expected) => path.length === expected.length && expected.every((part, i) => path[i] === part)
       function pathOf(record, trail = new Set()) {
         if (record.path) return record.path
         if (trail.has(record)) throw new Error('能力关系第 ' + record.line + ' 行存在循环引用。')
         if (trail.size >= levels.length) throw new Error('能力关系第 ' + record.line + ' 行超出当前模板的层级（最多支持七级）。')
         let parentPath = []
         if (record.parent) {
-          const parents = byName.get(record.parent) || []
-          if (!parents.length) throw new Error('能力关系第 ' + record.line + ' 行找不到上级能力“' + record.parent + '”。')
-          if (parents.length > 1) throw new Error('能力关系第 ' + record.line + ' 行存在同名上级能力“' + record.parent + '”，请调整能力名称避免重名。')
           const nextTrail = new Set(trail)
           nextTrail.add(record)
-          parentPath = pathOf(parents[0], nextTrail)
+          if (record.parentParts.length) {
+            const targetName = record.parentParts.at(-1)
+            const candidates = (byName.get(targetName) || []).filter(item => !nextTrail.has(item))
+            let matched = null
+            for (const candidate of candidates) {
+              const candPath = pathOf(candidate, nextTrail)
+              if (matchesPath(candPath, record.parentParts)) {
+                matched = candPath
+                break
+              }
+            }
+            if (!matched) throw new Error('能力关系第 ' + record.line + ' 行找不到上级能力“' + record.parent + '”。')
+            parentPath = matched
+          } else {
+            const parents = byName.get(record.parent) || []
+            if (!parents.length) throw new Error('能力关系第 ' + record.line + ' 行找不到上级能力“' + record.parent + '”。')
+            let chosenParent = parents[0]
+            if (parents.length > 1) {
+              const prior = parents.filter(item => item.line < record.line)
+              if (prior.length) chosenParent = prior.at(-1)
+            }
+            parentPath = pathOf(chosenParent, nextTrail)
+          }
         }
         if (parentPath.length >= levels.length) {
           throw new Error('能力关系第 ' + record.line + ' 行超出当前模板的层级（最多支持七级）。')
@@ -250,10 +290,17 @@
           if (seenInfo.has(name)) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”重复。')
           seenInfo.add(name)
           if (description.length > 1200) throw new Error('能力信息第 ' + line + ' 行的能力描述超过 1200 字。')
-          const matches = byName.get(name) || []
-          if (!matches.length) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”在「能力关系」中不存在。')
-          if (matches.length > 1) throw new Error('能力信息第 ' + line + ' 行存在同名能力“' + name + '”，请调整能力名称避免重名。')
-          if (description) matches[0].node.description = description
+          if (name.includes('>')) {
+            const parts = name.split('>').map(clean)
+            if (parts.some(part => !part)) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”在「能力关系」中不存在。')
+            const target = byPath.get(JSON.stringify(parts))
+            if (!target) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”在「能力关系」中不存在。')
+            if (description) target.description = description
+          } else {
+            const matches = byName.get(name) || []
+            if (!matches.length) throw new Error('能力信息第 ' + line + ' 行的能力名称“' + name + '”在「能力关系」中不存在。')
+            if (description) matches.forEach(item => { item.node.description = description })
+          }
         }
       }
       return roots

@@ -34,6 +34,8 @@ import './industry-domain/availability.js'
 import type { BusinessJob } from './industry-domain/model'
 import './industry-domain/node-detail.js'
 import './industry-domain/region-companies.js'
+import './talent-plan/plan-levels.js'
+import './talent-plan/plan-levels.css'
 import {
   createFilledTalentPlanModules,
   createTalentPlanImportTransition,
@@ -4793,6 +4795,19 @@ const removeCourseTaskItem = (jobId: string, taskName: string) => {
 const courseModelUrl = computed(() => {
   return buildStandaloneViewUrl('course-model')
 })
+type TalentPlanLevelsApi = {
+  setCourses: (rows: readonly (readonly string[])[]) => void
+  sidebarHtml: () => string
+  contextHtml: () => string
+  courseHtml: () => string
+}
+const talentLevels = (globalThis as unknown as { TalentPlanLevels: TalentPlanLevelsApi }).TalentPlanLevels
+talentLevels.setCourses(talentCourses as unknown as string[][])
+const handleTalentLevelHostClick = (event: MouseEvent) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('[data-course-name-model], [data-open-course-model]')) openCourseModelPage()
+}
+
 const openCourseModelPage = () => {
   closeCourseMemberDialog()
   openStandaloneView(courseModelUrl.value)
@@ -8621,10 +8636,7 @@ onBeforeUnmount(() => {
               <strong>建设成果</strong>
             </div>
             <div class="talent-sub-menu">
-              <button class="talent-version-select" type="button" aria-label="当前人才方案版本：2026版本">
-                <span>2026版本</span>
-                <span class="talent-version-chevron" aria-hidden="true"></span>
-              </button>
+              <div class="tpl-host" v-html="talentLevels.sidebarHtml()"></div>
               <div class="talent-sub-title">· 方案内容 ·</div>
               <button
                 v-for="item in sideItems"
@@ -8790,6 +8802,7 @@ onBeforeUnmount(() => {
             class="talent-plan-page"
           >
             <header class="talent-panel-head">
+              <span class="tpl-host" v-html="talentLevels.contextHtml()"></span>
               <h2>{{ activeTalentSection }}</h2>
               <button type="button" class="edit-link">✎ 编辑</button>
             </header>
@@ -8894,6 +8907,7 @@ onBeforeUnmount(() => {
             </template>
             <template v-else>
               <header class="talent-panel-head">
+                <span class="tpl-host" v-html="talentLevels.contextHtml()"></span>
                 <h2>{{ activeTalentSection }}</h2>
                 <div class="graduation-view-actions">
                   <button type="button" class="graduation-optimize-button" @click="openGraduationRequirementOptimizer">智能优化</button>
@@ -8950,71 +8964,12 @@ onBeforeUnmount(() => {
             <div class="talent-empty-pagination"><button type="button" disabled>‹</button><button type="button" class="active">1</button><button type="button" disabled>›</button><span>◎　跳至</span><input value="1" readonly><span>页</span></div>
           </section>
 
-          <section
+          <div
             v-else-if="activeTalentSectionMode === 'courses-data'"
-            class="talent-plan-page"
-          >
-            <header class="talent-panel-head">
-              <h2>{{ activeTalentSection }}</h2>
-              <button type="button" class="edit-link">✎ 编辑</button>
-            </header>
-            <section class="talent-section-body full">
-              <div class="talent-tabs">
-                <button class="selected" type="button">全部教务课程({{ talentCourses.length }})</button>
-                <button type="button">按课程类型</button>
-                <button type="button">按开课学期</button>
-              </div>
-              <div class="talent-toolbar">
-                <div class="search-control"><span>⌕</span><input value="" placeholder="搜索课程名称/代码/ID" readonly><button>搜索</button></div>
-                <button class="select-control" type="button">课程类型　全部⌄</button>
-                <button class="select-control" type="button">开课学期　全部⌄</button>
-                <button class="clear-button" type="button">清空</button>
-                <div class="toolbar-spacer"></div>
-                <button class="outline-action" type="button">▣ 批量分配课程成员</button>
-                <button class="outline-action" type="button">▣ 批量导入</button>
-                <button class="outline-action" type="button">＋ 添加课程</button>
-              </div>
-              <table class="talent-table talent-course-table">
-                <thead>
-                  <tr><th><input type="checkbox"></th><th>课程代码</th><th>课程名称</th><th>关联的AI课</th><th>课程团队</th><th>课程学分</th><th>课程类型</th><th>开课学期</th><th>课程目标</th><th>操作</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="course in talentCourses" :key="course[0]">
-                    <td><input type="checkbox"></td>
-                    <td>{{ course[0] }}</td>
-                    <td>
-                      <button
-                        class="course-name-link"
-                        type="button"
-                        data-course-name-model
-                        @click="openCourseModelPage"
-                      >
-                        {{ course[1] }}
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        v-if="course[2]"
-                        class="ai-course-link"
-                        type="button"
-                        @click="openCourseModelPage"
-                      >
-                        <span class="ai-course">AI</span>{{ course[2] }}
-                      </button>
-                      <span v-else>⌕</span>
-                    </td>
-                    <td>{{ course[3] }}</td>
-                    <td>{{ course[4] }}</td>
-                    <td>{{ course[5] }}</td>
-                    <td>{{ course[6] }}</td>
-                    <td><a>{{ course[7] }}</a></td>
-                    <td><a>移除</a><a>编辑</a></td>
-                  </tr>
-                </tbody>
-              </table>
-              <div class="pagination"><button>‹</button><button class="active">1</button><button>2</button><button>›</button><span>◎</span><span>跳至</span><input value="1" readonly><span>页</span></div>
-            </section>
-          </section>
+            class="tpl-host tpl-host-fill"
+            @click="handleTalentLevelHostClick"
+            v-html="talentLevels.courseHtml()"
+          ></div>
 
           <section
             v-else-if="activeTalentSectionMode === 'matrix-goal-empty' || activeTalentSectionMode === 'matrix-goal-data' || activeTalentSectionMode === 'matrix-course-empty'"

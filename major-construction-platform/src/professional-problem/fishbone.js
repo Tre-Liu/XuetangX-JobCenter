@@ -580,11 +580,11 @@
     const mix = (hex, t) => blend(hex, TH.base, t)
     const ico1 = `<svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true"><rect x=".5" y=".5" width="19" height="13" rx="3.5" fill="${TH.card}" stroke="${mix(P0, 0.6)}"/><circle cx="5.5" cy="7" r="3.2" fill="${P0}"/><path d="M10.5 5h6M10.5 9h4" stroke="${TH.faint}" stroke-width="1.4" stroke-linecap="round"/></svg>`
     const ico2 = `<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><path d="M1.5 13L6.5 1" stroke="${mix(P0, 0.35)}" stroke-width="1.8" stroke-linecap="round"/><path d="M4.4 7h4" stroke="${mix(P0, 0.5)}" stroke-width="1.2"/><rect x="8.5" y="3.5" width="15" height="7" rx="2.5" fill="${TH.card}" stroke="${mix(P0, 0.6)}"/></svg>`
-    const ico3 = `<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><rect x=".5" y="1.5" width="29" height="13" rx="6.5" fill="${P0}"/><text x="15" y="11.2" text-anchor="middle" font-size="8.5" font-weight="600" fill="#fff">产业</text></svg>`
+    const ico3 = `<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><rect x=".5" y="1.5" width="29" height="13" rx="6.5" fill="${P0}"/><text x="15" y="11.2" text-anchor="middle" font-size="8.5" font-weight="600" fill="#fff">维度</text></svg>`
     return (
       `<span class="lg">${ico1}一级问题</span>` +
       `<span class="lg">${ico2}二级问题</span>` +
-      `<span class="lg">${ico3}产业问题（重点）</span>` +
+      `<span class="lg">${ico3}问题维度</span>` +
       `<span class="nt"><b>问题鱼骨图</b>：鱼头是专业要解决的关键问题，每根大骨是一个一级问题，挂在上面的卡片是二级问题；点击问题查看问题描述和答案描述</span>`
     )
   }
