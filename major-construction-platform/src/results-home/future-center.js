@@ -1698,12 +1698,12 @@
           this.taskQuery = ''
           const firstRole = this.data.learningTaskRoles?.[0]?.name || this.data.learningWorkTasks?.[0]?.role?.name || null
           this.taskSelectedRole = firstRole
-          this.taskPanorama?.clearFocus?.()
           const searchInput = this.querySelector('[data-flc-task-search]')
           if (searchInput) searchInput.value = ''
           const courseSelect = this.querySelector('[data-flc-task-course]')
           if (courseSelect) courseSelect.value = '全部'
           this.updateTaskLibraryGrid(false)
+          this.syncTaskPanoramaRole({ scroll: false })
           return
         }
 
@@ -1977,6 +1977,15 @@
           event.preventDefault()
           this.openLearningTaskModal(card.dataset.flcTaskOpen)
         }
+      })
+
+      this.addEventListener('mouseover', event => {
+        const wtTag = event.target.closest?.('.flc-rd-wt-tag')
+        if (wtTag) this.positionWtTooltip(wtTag)
+      })
+      this.addEventListener('focusin', event => {
+        const wtTag = event.target.closest?.('.flc-rd-wt-tag')
+        if (wtTag) this.positionWtTooltip(wtTag)
       })
     }
 
@@ -5858,10 +5867,11 @@
           const parsedHoursAll = allTasks.map(t => this.parseLearningTaskHours(t)).filter(v => v !== null)
           const hasHoursData = parsedHoursAll.length > 0
           const totalHours = parsedHoursAll.reduce((sum, v) => sum + v, 0)
-          const matchedHours = matchedTasks
+          const parsedHoursMatched = matchedTasks
             .map(t => this.parseLearningTaskHours(t))
             .filter(v => v !== null)
-            .reduce((sum, v) => sum + v, 0)
+          const matchedHasHoursData = parsedHoursMatched.length > 0
+          const matchedHours = parsedHoursMatched.reduce((sum, v) => sum + v, 0)
           const matchedCourses = [...new Set(matchedTasks.map(t => t.course?.name).filter(Boolean))]
           const matchedAbilitiesCount = matchedTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
           const matchedAbilityBreakdown = ['知识', '技能', '素养'].map(cat => ({
@@ -5886,6 +5896,7 @@
             matchedTasks,
             hasHoursData,
             totalHours,
+            matchedHasHoursData,
             matchedHours,
             matchedCourses,
             matchedAbilitiesCount,
@@ -5924,16 +5935,62 @@
       }
     }
 
+    syncTaskPanoramaRole({ scroll = false } = {}) {
+      if (!this.taskPanorama) return
+      if (this.taskSelectedRole) {
+        this.taskPanorama.focusRole?.(this.taskSelectedRole, { scroll })
+      } else {
+        this.taskPanorama.clearFocus?.()
+      }
+    }
+
+    positionWtTooltip(tagEl) {
+      const tip = tagEl?.querySelector?.('.flc-rd-wt-tooltip')
+      if (!tip || typeof tip.getBoundingClientRect !== 'function') return
+      const vw = root.innerWidth || 1440
+      if (vw <= 767) {
+        tip.style.left = ''
+        tip.style.maxWidth = ''
+        return
+      }
+      const strip = tagEl.closest?.('.flc-role-detail-strip') || tagEl.closest?.('.flc-role-directory')
+      const stripRect = strip?.getBoundingClientRect?.()
+      const safeLeft = Math.max(12, stripRect ? stripRect.left + 8 : 12)
+      const safeRight = Math.min(vw - 12, stripRect ? stripRect.right - 8 : vw - 12)
+      const maxW = Math.max(180, Math.min(360, Math.floor(safeRight - safeLeft)))
+      tip.style.maxWidth = `${maxW}px`
+      tip.style.left = '0px'
+      const tipRect = tip.getBoundingClientRect()
+      if (!tipRect.width) return
+      let shift = 0
+      if (tipRect.right > safeRight) {
+        shift = safeRight - tipRect.right
+      }
+      if (tipRect.left + shift < safeLeft) {
+        shift = safeLeft - tipRect.left
+      }
+      tip.style.left = `${Math.round(shift)}px`
+    }
+
     toggleTaskRoleSelection(roleName) {
       if (!roleName) return
-      if (this.taskSelectedRole === roleName) {
-        this.taskSelectedRole = null
-        this.taskPanorama?.clearFocus?.()
-      } else {
-        this.taskSelectedRole = roleName
-        this.taskPanorama?.focusRole?.(roleName, { scroll: false })
-      }
+      const isCollapsing = this.taskSelectedRole === roleName
+      this.taskSelectedRole = isCollapsing ? null : roleName
+      this.syncTaskPanoramaRole({ scroll: false })
       this.updateTaskLibraryGrid(false)
+      if (!isCollapsing && (root.innerWidth || 1440) <= 1180) {
+        const detailEl = this.querySelector('[data-flc-role-detail]')
+        if (detailEl && typeof detailEl.getBoundingClientRect === 'function') {
+          const rect = detailEl.getBoundingClientRect()
+          const vh = root.innerHeight || 900
+          if (rect.top < 72 || rect.bottom > vh - 16) {
+            detailEl.scrollIntoView?.({
+              behavior: reducedMotion() ? 'auto' : 'smooth',
+              block: 'nearest',
+            })
+          }
+        }
+      }
     }
 
     buildRoleDirectoryMetrics(tasks, roleCatalog) {
@@ -6015,6 +6072,9 @@
         tasks: this.data.learningWorkTasks || [],
         onOpenTask: taskId => this.openLearningTaskModal(taskId),
       })
+      if (this.taskSelectedRole) {
+        this.syncTaskPanoramaRole({ scroll: false })
+      }
     }
 
     renderLearningTasksMarkup() {
@@ -6027,10 +6087,6 @@
       this.ensureSelectedTaskRole(roleCatalog, { autoSelectMatched: false })
 
       const uniqueCourses = new Set(tasks.map(t => t.course?.code || t.course?.name).filter(Boolean)).size
-      const uniqueRoles = roleCatalog.length
-      const uniqueSourceTasks = new Set(tasks.map(t => t.sourceTask?.code || t.sourceTask?.title).filter(Boolean)).size
-      const uniqueKps = new Set(tasks.flatMap(t => (t.knowledgePoints || []).map(k => k.name))).size
-      const totalAbilities = tasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
       const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery) || this.taskRoleFilter !== '全部'
       const majorName = this.data.school?.major || ''
       const dirSubtitle = majorName
@@ -6048,29 +6104,6 @@
               <input type="search" data-flc-task-search value="${esc(this.taskQuery)}" placeholder="搜索岗位、学习任务、课程或知识点…" aria-label="搜索学习任务库">
             </div>
           </header>
-
-          <section class="flc-task-kpi-strip" aria-label="学习任务库课岗统计">
-            <article class="flc-task-kpi">
-              <span>专业适配岗位 / 典型任务</span>
-              <strong>${uniqueRoles}<small>岗</small> / ${uniqueSourceTasks}<small>任务</small></strong>
-              <em>覆盖菌种研发、工艺放大、分离质控与智能制造方向</em>
-            </article>
-            <article class="flc-task-kpi">
-              <span>学习型工作任务</span>
-              <strong>${tasks.length}<small>项</small></strong>
-              <em>衔接岗位典型工作任务与六阶段完整行动路径</em>
-            </article>
-            <article class="flc-task-kpi">
-              <span>覆盖专业课程</span>
-              <strong>${uniqueCourses}<small>门</small></strong>
-              <em>对应人才培养方案四大课程群与实践学分体系</em>
-            </article>
-            <article class="flc-task-kpi">
-              <span>锚定知识点 / 岗位能力</span>
-              <strong>${uniqueKps}<small>点</small> / ${totalAbilities}<small>项</small></strong>
-              <em>每项任务均映射知识、技能、素养三维岗位能力</em>
-            </article>
-          </section>
 
           <div class="flc-task-panorama-host" data-flc-task-panorama></div>
 
@@ -6153,17 +6186,20 @@
           : selectedRole.sourceTasks || []
 
       const wtTagsHtml = scopedSourceTasks
-        .map(st => {
+        .map((st, wtIdx) => {
           const code = st.code || st.title || ''
           const fullTitle = st.title || ''
           const ctx = st.workContext || ''
-          const nativeTip = `${st.code && fullTitle ? `${st.code} · ${fullTitle}` : fullTitle || code}${ctx ? `：${ctx}` : ''}`
+          const hasTooltip = Boolean(fullTitle || ctx)
+          const tipId = hasTooltip
+            ? `flc-wt-tip-${String(selectedRole.id || roleIndex).replace(/[^a-zA-Z0-9_-]/g, '')}-${wtIdx}`
+            : ''
           return `
-            <span class="flc-rd-wt-tag" tabindex="0" title="${esc(nativeTip)}">
+            <span class="flc-rd-wt-tag" tabindex="0"${tipId ? ` aria-describedby="${esc(tipId)}"` : ''}>
               <span class="flc-rd-wt-code">${esc(code)}</span>
               ${
-                fullTitle || ctx
-                  ? `<span class="flc-rd-wt-tooltip" role="tooltip">
+                hasTooltip
+                  ? `<span class="flc-rd-wt-tooltip" id="${esc(tipId)}" role="tooltip">
                       <strong>${esc(st.code ? `${st.code} · ` : '')}${esc(fullTitle || code)}</strong>
                       ${ctx ? `<em>${esc(ctx)}</em>` : ''}
                     </span>`
@@ -6248,10 +6284,15 @@
               const displayCourses = hasFilter ? role.matchedCourses.length : role.courses.length
               const displayBreakdown = hasFilter ? role.matchedAbilityBreakdown : role.abilityBreakdown
               const displayHours = hasFilter ? role.matchedHours : role.totalHours
-              const thirdMetricVal = role.hasHoursData
+              const showHoursMetric = hasFilter
+                ? role.matchedTasks.length > 0
+                  ? role.matchedHasHoursData
+                  : role.hasHoursData
+                : role.hasHoursData
+              const thirdMetricVal = showHoursMetric
                 ? this.formatLearningHours(displayHours)
                 : String(scopedTasks.length)
-              const thirdMetricLabel = role.hasHoursData ? '总学时' : '学习任务'
+              const thirdMetricLabel = showHoursMetric ? '总学时' : '学习任务'
               const sharePct =
                 metrics.scopeAbilities > 0
                   ? ((displayAbilities / metrics.scopeAbilities) * 100).toFixed(1)
@@ -6346,6 +6387,9 @@
       const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery) || this.taskRoleFilter !== '全部'
 
       this.ensureSelectedTaskRole(roleCatalog, { autoSelectMatched })
+      if (autoSelectMatched) {
+        this.syncTaskPanoramaRole({ scroll: false })
+      }
 
       const resetBtn = this.querySelector('[data-flc-task-reset]')
       if (resetBtn) resetBtn.hidden = !hasSearchOrCourse

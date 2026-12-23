@@ -194,6 +194,7 @@ test('资源中心与学习中心不渲染页内二级导航条，四个资源�
   const taskHtml = instance.renderResourcePanelMarkup('resource-tasks')
   assert.match(taskHtml, /学习任务库/)
   assert.match(taskHtml, /data-flc-task-panorama/)
+  assert.doesNotMatch(taskHtml, /flc-task-kpi-strip/)
   assert.match(taskHtml, /专业适配岗位目录/)
   assert.match(taskHtml, /点击岗位可联动高亮上方知识图谱/)
   assert.match(taskHtml, /flc-role-global-legend/)
@@ -201,6 +202,8 @@ test('资源中心与学习中心不渲染页内二级导航条，四个资源�
   assert.match(taskHtml, /flc-role-cards-grid/)
   assert.match(taskHtml, /flc-role-detail-strip/)
   assert.match(taskHtml, /定位至上方图谱节点/)
+  assert.match(taskHtml, /class="flc-rd-wt-tag"[^>]*aria-describedby=/)
+  assert.doesNotMatch(taskHtml, /class="flc-rd-wt-tag"[^>]*title=/)
   assert.doesNotMatch(taskHtml, /全部展开|data-flc-roles-toggle-all/)
   assert.doesNotMatch(taskHtml, /任务类型|基础型|综合型|创新型/)
   assert.match(taskHtml, /WT-UP-01/)
@@ -277,10 +280,14 @@ test('专业适配岗位目录方案A：KPI动态聚合、课程筛选同步、�
   assert.equal(clearCalls, 1)
   assert.doesNotMatch(gridHost.innerHTML, /flc-role-detail-strip/)
 
-  // 3. Filter by course 《基因工程》 -> auto-selects matched role and updates KPIs
+  // 3. Filter by course 《基因工程》 -> auto-selects matched role, updates KPIs, and syncs panorama
+  focusCalls.length = 0
   instance.taskCourseFilter = '基因工程'
   instance.updateTaskLibraryGrid(true)
   assert.equal(instance.taskSelectedRole, '合成生物与菌种研发工程师')
+  assert.equal(focusCalls.length, 1)
+  assert.equal(focusCalls[0].name, '合成生物与菌种研发工程师')
+  assert.equal(focusCalls[0].opts?.scroll, false)
   assert.equal(resetBtn.hidden, false)
   assert.match(gridHost.innerHTML, /1<small>类<\/small>/)
   assert.match(gridHost.innerHTML, /3<small>项<\/small>/)
@@ -289,7 +296,80 @@ test('专业适配岗位目录方案A：KPI动态聚合、课程筛选同步、�
   assert.match(gridHost.innerHTML, /匹配 <b>1<\/b> \/ 8 项学习任务/)
   assert.match(gridHost.innerHTML, /100\.0<small>%<\/small>/)
 
-  // 4. Graceful fallback when hours field is absent + >4 roles palette/layout + major switch reset
+  // 3b. Switch course to 《生物分离工程》 -> auto-switches role and syncs panorama
+  focusCalls.length = 0
+  instance.taskCourseFilter = '生物分离工程'
+  instance.updateTaskLibraryGrid(true)
+  assert.equal(instance.taskSelectedRole, '生物制药分离与质控工程师')
+  assert.equal(focusCalls.length, 1)
+  assert.equal(focusCalls[0].name, '生物制药分离与质控工程师')
+  assert.equal(focusCalls[0].opts?.scroll, false)
+
+  // 3c. Search with 0 matches -> clears taskSelectedRole and calls clearFocus()
+  clearCalls = 0
+  instance.taskQuery = '不存在的关键词XYZ'
+  instance.updateTaskLibraryGrid(true)
+  assert.equal(instance.taskSelectedRole, null)
+  assert.equal(clearCalls, 1)
+
+  // 3d. mountTaskPanorama immediately syncs initial selected role without scrolling
+  instance.taskQuery = ''
+  instance.taskCourseFilter = '全部'
+  instance.taskSelectedRole = '合成生物与菌种研发工程师'
+  const mountFocusCalls = []
+  const fakeHost = {}
+  const prevQuerySelector = instance.querySelector
+  instance.querySelector = sel => (sel === '[data-flc-task-panorama]' ? fakeHost : prevQuerySelector(sel))
+  sandbox.CourseJobPanorama = {
+    mount: () => ({
+      focusRole(name, opts) { mountFocusCalls.push({ name, opts }) },
+      clearFocus() {},
+      destroy() {},
+    }),
+  }
+  instance.mountTaskPanorama()
+  assert.equal(mountFocusCalls.length, 1)
+  assert.equal(mountFocusCalls[0].name, '合成生物与菌种研发工程师')
+  assert.equal(mountFocusCalls[0].opts?.scroll, false)
+  instance.querySelector = prevQuerySelector
+  instance.taskPanorama = {
+    focusRole(name, opts) { focusCalls.push({ name, opts }) },
+    clearFocus() { clearCalls += 1 },
+  }
+
+  // 4. Mixed hours single-course filter: role has one task with hours and one without
+  const mixedTasks = [
+    {
+      id: 'mix-1',
+      code: 'MX-01',
+      title: '含学时任务',
+      mappingMode: '对应式',
+      course: { code: 'M01', name: '含学时课程', hours: '10 学时', semester: '第 1 学期' },
+      role: { id: 'r-mix', name: '混合学时岗位', segment: '上游：测试' },
+      sourceTask: { code: 'WT-M1', title: '典型任务 1' },
+      abilities: [{ code: 'A1K', category: '知识', title: '知识项' }],
+    },
+    {
+      id: 'mix-2',
+      code: 'MX-02',
+      title: '无学时任务',
+      mappingMode: '分段式',
+      course: { code: 'M02', name: '无学时课程', semester: '第 2 学期' },
+      role: { id: 'r-mix', name: '混合学时岗位', segment: '上游：测试' },
+      sourceTask: { code: 'WT-M2', title: '典型任务 2' },
+      abilities: [{ code: 'A2S', category: '技能', title: '技能项' }],
+    },
+  ]
+  sandbox.FutureLearningCenterData = { ...data, learningTaskRoles: [], learningWorkTasks: mixedTasks }
+  instance.taskCourseFilter = '全部'
+  const mixedAllHtml = instance.renderLearningTaskCards(mixedTasks)
+  assert.match(mixedAllHtml, /10<\/strong>\s*<span>总学时<\/span>/)
+  instance.taskCourseFilter = '无学时课程'
+  const mixedNoHoursHtml = instance.renderLearningTaskCards(mixedTasks)
+  assert.match(mixedNoHoursHtml, /1<\/strong>\s*<span>学习任务<\/span>/)
+  assert.doesNotMatch(mixedNoHoursHtml, /总学时|0 学时|NaN/)
+
+  // 5. Graceful fallback when hours field is absent + >4 roles palette/layout + major switch reset
   const customTasks = Array.from({ length: 6 }, (_, i) => ({
     id: `custom-t-${i + 1}`,
     code: `CT-0${i + 1}`,
