@@ -223,3 +223,151 @@ test('增量模式支持解析上传参考资料中的课程知识点并溯源�
   const { graph: merged } = env.KnowledgeDomainModel.applyIncrementalDiff(base, diff)
   assert.ok(merged.sources.some(s => s.name === '2026智能建造教改大纲.docx'))
 })
+
+test('多文件上传时不同增量建议准确溯源到各自命中的文件名，不固定写死首个文件', async () => {
+  const env = loadEnv()
+  const base = makeSampleGraph()
+  const diff = await env.KnowledgeDomainModel.generateIncremental(base, {
+    scope: 'append',
+    requirements: '',
+    userFiles: [
+      {
+        name: 'BIM教改大纲.docx',
+        text: '课程：BIM技术与应用\n数字交付：建筑碳足迹自动核算',
+      },
+      {
+        name: '机器人实训标准.pdf',
+        text: '课程：建筑机器人应用\n智能控制：施工机器人多机协同编队',
+      },
+    ],
+  })
+
+  const bimAdd = diff.items.find(i => i.type === 'add-point' && i.pointName === '建筑碳足迹自动核算')
+  const robotAdd = diff.items.find(i => i.type === 'add-point' && i.pointName === '施工机器人多机协同编队')
+  assert.ok(bimAdd, '应解析出第一个文件中的知识点')
+  assert.ok(robotAdd, '应解析出第二个文件中的知识点')
+  assert.equal(bimAdd.fileName, 'BIM教改大纲.docx')
+  assert.equal(bimAdd.sourceLabel, 'BIM教改大纲.docx')
+  assert.equal(robotAdd.fileName, '机器人实训标准.pdf')
+  assert.equal(robotAdd.sourceLabel, '机器人实训标准.pdf')
+  assert.match(robotAdd.description, /机器人实训标准\.pdf/)
+
+  const { graph: merged } = env.KnowledgeDomainModel.applyIncrementalDiff(base, diff, [bimAdd.id, robotAdd.id])
+  assert.ok(merged.sources.some(s => s.name === 'BIM教改大纲.docx'))
+  assert.ok(merged.sources.some(s => s.name === '机器人实训标准.pdf'))
+})
+
+test('节点合并时将源节点的 manualPointDomains 迁移至目标节点且不遗留僵尸索引', () => {
+  const env = loadEnv()
+  const base = makeSampleGraph()
+  const sec = base.courses[0].topics[0].sections[0]
+  // points: ['参数化构件', '碰撞检查', '模型轻量化', '共享参数'] -> indices 0, 1, 2, 3
+  sec.manualPointDomains = {
+    1: ['数字建模与深化设计'],
+    2: ['智能装备与物联'],
+    3: ['工程经济与项目管理'],
+  }
+  const fakeDiff = {
+    major: base.major,
+    scope: 'adjust',
+    requirements: '',
+    fileNames: [],
+    items: [
+      {
+        id: 'opt-merge-1',
+        type: 'optimize-node',
+        kind: 'merge',
+        courseIndex: 0,
+        courseName: base.courses[0].name,
+        domainName: '数字建模与深化设计',
+        unitName: 'BIM建模基础',
+        sectionName: '构件与协同',
+        targetPath: [0, 0, 0, 1],
+        sourcePath: [0, 0, 0, 2],
+        beforeNames: ['碰撞检查', '模型轻量化'],
+        afterName: '碰撞检查与模型轻量化综合应用',
+        reason: '合并测试',
+      },
+    ],
+    counts: { addPoint: 0, optimizeNode: 1, addRelation: 0 },
+  }
+
+  const { graph: merged } = env.KnowledgeDomainModel.applyIncrementalDiff(base, fakeDiff, ['opt-merge-1'])
+  const updatedSec = merged.courses[0].topics[0].sections[0]
+  assert.equal(updatedSec.points.length, 3)
+  assert.equal(updatedSec.points[1], '碰撞检查与模型轻量化综合应用')
+  // Target index 1 retains its original manual domain AND gains source index 2's manual domain
+  assert.deepEqual(Array.from(updatedSec.manualPointDomains[1]), ['数字建模与深化设计', '智能装备与物联'])
+  // Previous index 3 shifts down to index 2, and zombie key 3 is gone
+  assert.deepEqual(Array.from(updatedSec.manualPointDomains[2]), ['工程经济与项目管理'])
+  assert.equal(Object.hasOwn(updatedSec.manualPointDomains, '3'), false)
+})
+
+test('修改要求中提到的已有课程名被过滤，不误生成为新增知识点建议', async () => {
+  const env = loadEnv()
+  const base = makeSampleGraph()
+  base.courses[0].name = '生物化学 B'
+  const diff = await env.KnowledgeDomainModel.generateIncremental(base, {
+    scope: 'append',
+    requirements: '请优化生物化学B课程与智能施工技术，补充绿色低碳碳足迹追踪知识点',
+  })
+
+  const addedNames = diff.items.filter(i => i.type === 'add-point').map(i => i.pointName)
+  assert.ok(addedNames.includes('绿色低碳碳足迹追踪'), `应提取有效知识点，实际：${addedNames.join(', ')}`)
+  assert.equal(addedNames.some(n => /^生物化学\s*B?$/i.test(n) || n === '智能施工技术'), false,
+    `不应把已有课程名误提取为新增知识点，实际：${addedNames.join(', ')}`)
+})
+
+test('长知识点合并命名按语义边界处理，不按固定 10 字硬截断产生半词', async () => {
+  const env = loadEnv()
+  const base = makeSampleGraph()
+  base.courses[0].topics[0].sections[0].points = [
+    '参数化构件',
+    '多专业BIM协同建模与碰撞审查规范',
+    '装配式建筑构件全生命周期质量追溯体系',
+  ]
+  const diff = await env.KnowledgeDomainModel.generateIncremental(base, {
+    scope: 'adjust',
+    requirements: '合并冗长重复节点',
+  })
+
+  const mergeItem = diff.items.find(i => i.type === 'optimize-node' && i.kind === 'merge')
+  assert.ok(mergeItem, '应生成合并优化项')
+  // Ensure it did NOT hard-slice at 10 chars into broken half-words like '多专业BIM协同建模' + '装配式建筑构件全生命'
+  assert.equal(mergeItem.afterName.includes('全生命与'), false, `不应出现半词硬截断：${mergeItem.afterName}`)
+  assert.equal(mergeItem.afterName.includes('全生命综合'), false, `不应出现半词硬截断：${mergeItem.afterName}`)
+  assert.ok(mergeItem.afterName.length >= 6 && mergeItem.afterName.length <= 36)
+})
+
+test('生成下拉菜单有数据时同步显示「AI智能生成」，空图谱降级态保留「AI智能创建」', () => {
+  const elementSource = readFileSync(new URL('../src/knowledge-domain/element.js', import.meta.url), 'utf8')
+  let Element
+  const env = vm.createContext({
+    HTMLElement: class {
+      dataset = {}
+      innerHTML = ''
+      querySelector() { return null }
+      querySelectorAll() { return [] }
+    },
+    AbortController,
+    customElements: { get() {}, define(tag, ctor) { Element = ctor } },
+    localStorage: { getItem() { return null }, setItem() {} },
+  })
+  vm.runInContext(atlasSource, env)
+  vm.runInContext(elementSource, env)
+
+  const panel = new Element()
+  panel.input = { major: '智能建造工程', scope: 'test', courses: [], materials: [], relationSeeds: [], suggestedGoals: [] }
+  panel.mountScene = async () => {}
+
+  // Empty state: keeps AI智能创建
+  panel.graph = null
+  panel.renderWorkspace()
+  assert.match(panel.innerHTML, /<strong>AI智能创建<\/strong>/)
+  assert.doesNotMatch(panel.innerHTML, /AI智能生成/)
+
+  // Populated state: dropdown item syncs to AI智能生成
+  panel.graph = makeSampleGraph()
+  panel.renderWorkspace()
+  assert.match(panel.innerHTML, /data-act="create"[^>]*>.*AI智能生成<\/button>/)
+})

@@ -587,7 +587,7 @@
         </div>
           <details class="kdg-create-menu"><summary class="kdg-secondary">${icon('spark')}生成 ${icon('down')}</summary>
             <div class="kdg-method-options" role="group" aria-label="创建方式">
-              <button type="button" data-act="create">${icon('spark')}AI智能创建</button>
+              <button type="button" data-act="create">${icon('spark')}${this.graph?.courses?.length ? 'AI智能生成' : 'AI智能创建'}</button>
               <button type="button" data-act="import">${icon('template')}模板导入</button>
               <button type="button" data-act="use-course-group">${icon('globe')}使用课程群图谱</button>
             </div>
@@ -1934,12 +1934,14 @@
         return `<label class="kdg-diff-item" data-selected="${checked}">
           <input type="checkbox" data-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>
           <div class="kdg-diff-item-body">
-            <div class="kdg-diff-item-top kdg-diff-rel-line">
+            <div class="kdg-diff-item-top">
               <span class="kdg-diff-tag is-rel">+ 关联</span>
-              <span class="kdg-diff-rel-node"><strong>${escape(item.fromPointName)}</strong><small>${escape(item.fromCourseName)}</small></span>
-              <span class="kdg-diff-rel-badge">${escape(item.label)}</span>
-              <span class="kdg-diff-rel-node"><strong>${escape(item.toPointName)}</strong><small>${escape(item.toCourseName)}</small></span>
               ${item.fromAddId ? '<span class="kdg-diff-link-hint">关联新增点</span>' : ''}
+            </div>
+            <div class="kdg-diff-rel-line" aria-label="${escape(`${item.fromPointName}（${item.fromCourseName}） → ${item.label} → ${item.toPointName}（${item.toCourseName}）`)}">
+              <span class="kdg-diff-rel-node"><strong>${escape(item.fromPointName)}</strong><small>${escape(item.fromCourseName)}</small></span>
+              <span class="kdg-diff-rel-connector"><span class="kdg-diff-rel-arrow" aria-hidden="true">→</span><span class="kdg-diff-rel-badge">${escape(item.label)}</span><span class="kdg-diff-rel-arrow" aria-hidden="true">→</span></span>
+              <span class="kdg-diff-rel-node"><strong>${escape(item.toPointName)}</strong><small>${escape(item.toCourseName)}</small></span>
             </div>
             ${item.reason ? `<p class="kdg-diff-item-desc">${escape(item.reason)}</p>` : ''}
           </div>

@@ -754,24 +754,122 @@
     }
     return true
   }
-  function extractRequirementConcepts(requirements) {
+  function buildCourseNameKeys(courses = []) {
+    const keys = new Set()
+    for (const course of courses || []) {
+      const raw = title(course?.name)
+      if (!raw) continue
+      const noParen = raw.replace(/[（(][^）)]*[）)]/g, '').trim()
+      const noLevel = noParen.replace(/(?:\s*[A-Za-zⅠⅡⅢIV0-9]+|课程)$/u, '').trim()
+      for (const variant of [raw, noParen, noLevel]) {
+        const key = textKey(variant)
+        if (key && key.length >= 2) keys.add(key)
+      }
+    }
+    return keys
+  }
+  function isCourseNameCandidate(candidate, courseKeys) {
+    if (!courseKeys || !courseKeys.size) return false
+    const raw = title(candidate)
+    if (!raw) return false
+    const stripped = raw.replace(/(?:核心课程|专业课程|课程节点|课程内容|课程|课|节点)$/u, '').trim()
+    const noLevel = stripped.replace(/[（(][^）)]*[）)]/g, '').replace(/\s*[A-Za-zⅠⅡⅢIV0-9]+$/u, '').trim()
+    for (const variant of [raw, stripped, noLevel]) {
+      const key = textKey(variant)
+      if (key && courseKeys.has(key)) return true
+    }
+    const candKey = textKey(stripped || raw)
+    for (const courseKey of courseKeys) {
+      if (courseKey.length >= 4 && candKey.includes(courseKey) && candKey.length - courseKey.length <= 2) return true
+    }
+    return false
+  }
+  function extractRequirementConcepts(requirements, courses = []) {
     const clean = title(requirements)
     if (!clean) return []
+    const courseKeys = buildCourseNameKeys(courses)
     const stripped = clean
       .replace(/(?:输入具体修改需求|例如|比如|请帮我|请|结合上传的新版大纲|结合上传的|新版大纲|新课件|行业标准|教改大纲|跨课程关联|现有核心课程|核心课程|现有节点|已有节点|当前图谱|前沿知识点|知识点|教学内容|相关内容|并进行|并建立|并补充|并优化|并合并|建立与|与现有|增补|补充|新增|增加|添加|优化|合并|调整|修改|强化|完善|扩充|拓展|融入)/g, '，')
     const rawParts = stripped.split(/[，,、；;。\n！!？?:：（）()《》“”"'\s]+|(?<=[\u4e00-\u9fa5A-Za-z0-9]{4})(?:与|和|以及)(?=[\u4e00-\u9fa5A-Za-z0-9]{4})/).map(s => s.trim()).filter(Boolean)
     const concepts = []
     const seen = new Set()
     for (const part of rawParts) {
-      const candidate = part.replace(/^(?:关于|针对|围绕|以及|和|与|及|对|把|将|在|中|的|等)+/, '').replace(/(?:的|等|方面|方向|部分|内容|模块|知识|概念|技术领域)+$/, '').trim()
+      const candidate = part.replace(/^(?:关于|针对|围绕|以及|和|与|及|对|把|将|在|中|的|等)+/, '').replace(/(?:的|等|方面|方向|部分|内容|模块|知识|概念|技术领域|课程节点|课程内容|课程|课|节点|表述|命名)+$/, '').trim()
       if (candidate.length < 3 || candidate.length > 26) continue
       if (genericConcept.test(candidate)) continue
+      if (isCourseNameCandidate(candidate, courseKeys)) continue
       const key = textKey(candidate)
       if (!key || seen.has(key)) continue
       seen.add(key)
       concepts.push(candidate)
     }
     return concepts.slice(0, 6)
+  }
+  function stripParenNote(name) {
+    const clean = title(name)
+    const core = clean.replace(/[（(][^）)]*[）)]\s*$/, '').trim()
+    return core.length >= 4 ? core : clean
+  }
+  function pickSemanticClause(name, maxLen = 14) {
+    const clean = stripParenNote(name)
+    if (clean.length <= maxLen) return clean
+    const clauses = clean
+      .split(/[、，,；;：:/—\-]+|(?<=[\u4e00-\u9fa5A-Za-z0-9]{2})(?:及其|以及|与|及|和)(?=[\u4e00-\u9fa5A-Za-z0-9]{2})/)
+      .map(s => s.trim())
+      .filter(Boolean)
+    if (clauses.length > 1) {
+      let chosen = clauses[0]
+      for (let i = 1; i < clauses.length; i++) {
+        const next = `${chosen}与${clauses[i]}`
+        if (next.length <= maxLen) chosen = next
+        else break
+      }
+      if (chosen.length >= 3) return chosen
+    }
+    return clean
+  }
+  function commonPrefixLength(left, right) {
+    const limit = Math.min(left.length, right.length)
+    let len = 0
+    while (len < limit && left[len] === right[len]) len++
+    return len
+  }
+  function buildMergedPointName(nameA, nameB) {
+    const coreA = stripParenNote(nameA)
+    const coreB = stripParenNote(nameB)
+    const prefixLen = commonPrefixLength(coreA, coreB)
+    if (prefixLen >= 4) {
+      const prefix = coreA.slice(0, prefixLen)
+      const tailA = coreA.slice(prefixLen).replace(/^[的与及和、\s]+/, '')
+      const tailB = coreB.slice(prefixLen).replace(/^[的与及和、\s]+/, '')
+      if (tailA.length >= 2 && tailB.length >= 2 && prefix.length + tailA.length + tailB.length <= 24) {
+        return `${prefix}${tailA}与${tailB}综合应用`
+      }
+    }
+    if (coreA.length + coreB.length <= 22) return `${coreA}与${coreB}综合应用`
+    const segA = pickSemanticClause(coreA, 12)
+    const segB = pickSemanticClause(coreB, 12)
+    if (segA && segB && textKey(segA) !== textKey(segB)) {
+      if (segA.length + segB.length <= 24) return `${segA}与${segB}综合应用`
+      if (segA.length + segB.length <= 32) return `${segA}与${segB}`
+    }
+    const base = (segA.length <= segB.length ? segA : segB) || coreA
+    return `${base}综合协同应用`
+  }
+  function pickRelevantFile(userFiles, course, domain, candidate, fallbackIndex = 0) {
+    if (!userFiles.length) return null
+    if (userFiles.length === 1) return userFiles[0]
+    const query = [course?.name || '', domain?.name || '', candidate || ''].filter(Boolean).join(' ')
+    let best = null
+    let bestScore = 0
+    for (const file of userFiles) {
+      const score = focusScore({ name: file.name.replace(/\.[^.]+$/, ''), points: [file.text.slice(0, 1500)] }, query)
+      if (score > bestScore) {
+        bestScore = score
+        best = file
+      }
+    }
+    return best || userFiles[fallbackIndex % userFiles.length]
   }
   const incrementalFrontierBank = [
     [/生物|基因|发酵|代谢|分离|酶|制药|蛋白|菌株|细胞/i, ['AI辅助酶分子定向进化设计', '合成生物学高通量自动化筛选', '发酵过程软测量与数字孪生调控', '连续流层析纯化智能工艺优化', '生物制造碳足迹与绿色工艺评价', '多组学数据驱动代谢通路重构']],
@@ -926,51 +1024,65 @@
       return true
     }
 
-    // 1) Extract directly from newly uploaded files when matched.
+    // 1) Extract directly from newly uploaded files when matched, preserving exact per-file provenance.
     if (userFiles.length) {
       const indexed = indexFiles(userFiles, courses)
-      const usage = new Map()
-      for (const { course, ci } of rankedCourses) {
+      const perFileQuota = userFiles.length > 1 ? Math.max(1, Math.ceil(4 / userFiles.length)) : 4
+      const countByFile = new Map()
+      for (const file of indexed) {
         if (addPoints.length >= 4) break
-        const topics = collectTopics(indexed, course, usage)
-        for (const topic of topics) {
-          for (const pt of topic.points || []) {
-            if (addPoints.length >= 4) break
-            const fileName = userFiles[0].name
-            const loc = courseTargetLocation(course, topic.name)
-            tryAddPoint({
-              ci,
-              pointName: pt,
-              unitIndex: loc.unitIndex,
-              unitName: loc.unitName,
-              sectionIndex: loc.sectionIndex,
-              sectionName: loc.sectionName,
-              description: `从增量参考资料《${fileName}》解析并补全至「${course.name}」`,
-              sourceLabel: fileName,
-              fileName,
-            })
+        for (const { course, ci } of rankedCourses) {
+          if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+          const lines = sectionFor(file, course)
+          if (lines === null) continue
+          const topics = extractTopics(lines, file.name)
+          for (const topic of topics) {
+            for (const pt of topic.points || []) {
+              if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+              const loc = courseTargetLocation(course, topic.name)
+              const added = tryAddPoint({
+                ci,
+                pointName: pt,
+                unitIndex: loc.unitIndex,
+                unitName: loc.unitName,
+                sectionIndex: loc.sectionIndex,
+                sectionName: loc.sectionName,
+                description: `从增量参考资料《${file.name}》解析并补全至「${course.name}」`,
+                sourceLabel: file.name,
+                fileName: file.name,
+              })
+              if (added) countByFile.set(file.name, (countByFile.get(file.name) || 0) + 1)
+            }
           }
         }
       }
-      // Also support unlabelled uploaded files by extracting key concepts from text/filename.
-      if (addPoints.length < 2) {
-        const fileConcepts = extractRequirementConcepts(userFiles.map(f => f.name.replace(/\.[^.]+$/, '') + '，' + f.text.slice(0, 600)).join('，'))
-        for (let i = 0; i < fileConcepts.length && addPoints.length < 3; i++) {
-          const target = rankedCourses[i % rankedCourses.length]
-          const fileName = userFiles[0].name
-          tryAddPoint({
-            ci: target.ci,
-            pointName: fileConcepts[i],
-            description: `结合上传资料《${fileName}》提炼增量知识点`,
-            sourceLabel: fileName,
-            fileName,
-          })
+      // Also support unlabelled uploaded files by extracting key concepts per file.
+      if (addPoints.length < 4) {
+        let rrIndex = 0
+        for (const file of userFiles) {
+          if (addPoints.length >= 4) break
+          if ((countByFile.get(file.name) || 0) >= perFileQuota) continue
+          const fileConcepts = extractRequirementConcepts(file.name.replace(/\.[^.]+$/, '') + '，' + file.text.slice(0, 600), courses)
+          for (const concept of fileConcepts) {
+            if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+            const target = rankedCourses.find(({ course, domain }) =>
+              focusScore({ name: course.name, points: [domain.name] }, concept) > 0
+            ) || rankedCourses[rrIndex++ % rankedCourses.length]
+            const added = tryAddPoint({
+              ci: target.ci,
+              pointName: concept,
+              description: `结合上传资料《${file.name}》提炼增量知识点`,
+              sourceLabel: file.name,
+              fileName: file.name,
+            })
+            if (added) countByFile.set(file.name, (countByFile.get(file.name) || 0) + 1)
+          }
         }
       }
     }
 
-    // 2) Extract concepts directly from user's modification requirements.
-    const reqConcepts = extractRequirementConcepts(requirements)
+    // 2) Extract concepts directly from user's modification requirements (filtering out existing course names).
+    const reqConcepts = extractRequirementConcepts(requirements, courses)
     for (let i = 0; i < reqConcepts.length && addPoints.length < 4; i++) {
       const concept = reqConcepts[i]
       const matched = rankedCourses.find(({ course, domain }) =>
@@ -991,22 +1103,23 @@
       const signature = [currentGraph.major, domain.name, course.name, ...(course.topics || []).map(t => t.name)].join(' ')
       const bankMatch = incrementalFrontierBank.find(([pattern]) => pattern.test(signature))
       const candidates = bankMatch ? bankMatch[1] : [
-        `${course.name.replace(/[（(].*[)）]/g, '').slice(0, 10)}智能分析与决策`,
-        `${domain.name.slice(0, 8)}行业新规范实践`,
-        `${course.name.replace(/[（(].*[)）]/g, '').slice(0, 10)}数字化综合实训`,
+        `${stripParenNote(course.name)}智能分析与决策`,
+        `${stripParenNote(domain.name)}行业新规范实践`,
+        `${stripParenNote(course.name)}数字化综合实训`,
       ]
       for (const candidate of candidates) {
         if (addPoints.length >= targetAddCount) break
+        const matchedFile = pickRelevantFile(userFiles, course, domain, candidate, i)
         const added = tryAddPoint({
           ci,
           pointName: candidate,
           description: requirements
             ? `结合修改要求与「${domain.name}」知识脉络补充前沿知识点`
-            : userFiles.length
-              ? `参考《${userFiles[0].name}》与「${domain.name}」体系补充前沿知识点`
+            : matchedFile
+              ? `参考《${matchedFile.name}》与「${domain.name}」体系补充前沿知识点`
               : `基于「${domain.name}」现有课程结构补充前沿拓展知识点`,
-          sourceLabel: userFiles[0]?.name || 'AI 增量增补',
-          ...(userFiles[0]?.name ? { fileName: userFiles[0].name } : {}),
+          sourceLabel: matchedFile?.name || 'AI 增量增补',
+          ...(matchedFile?.name ? { fileName: matchedFile.name } : {}),
         })
         if (added) break
       }
@@ -1073,9 +1186,7 @@
             if (usedOptPaths.has(pathA.join('/')) || usedOptPaths.has(pathB.join('/'))) continue
             const nameA = owner.points[piA]
             const nameB = owner.points[piB]
-            const shortA = nameA.slice(0, 10)
-            const shortB = nameB.slice(0, 10)
-            const mergedName = `${shortA}与${shortB}综合应用`
+            const mergedName = buildMergedPointName(nameA, nameB)
             if (plannedKeysByCourse[ci].has(textKey(mergedName))) continue
             plannedKeysByCourse[ci].add(textKey(mergedName))
             usedOptPaths.add(pathA.join('/'))
@@ -1256,6 +1367,20 @@
         if (source.owner.pointDomains?.[spi]) {
           addPointDomains(target.owner, tpi, source.owner.pointDomains[spi])
         }
+        if (source.owner.manualPointDomains && Object.hasOwn(source.owner.manualPointDomains, spi)) {
+          const srcManual = Array.isArray(source.owner.manualPointDomains[spi])
+            ? source.owner.manualPointDomains[spi].map(title).filter(Boolean)
+            : []
+          if (srcManual.length) {
+            if (!target.owner.manualPointDomains || typeof target.owner.manualPointDomains !== 'object' || Array.isArray(target.owner.manualPointDomains)) {
+              target.owner.manualPointDomains = {}
+            }
+            const baseDomains = Array.isArray(target.owner.manualPointDomains[tpi])
+              ? target.owner.manualPointDomains[tpi].map(title).filter(Boolean)
+              : (Array.isArray(target.owner.pointDomains?.[tpi]) ? target.owner.pointDomains[tpi].map(title).filter(Boolean) : [])
+            target.owner.manualPointDomains[tpi] = unique([...baseDomains, ...srcManual])
+          }
+        }
         if (!target.owner.pointNotes || typeof target.owner.pointNotes !== 'object') target.owner.pointNotes = {}
         target.owner.pointNotes[tpi] = {
           ...(target.owner.pointNotes[tpi] || {}),
@@ -1377,7 +1502,9 @@
     const existingSources = Array.isArray(graph.sources) ? graph.sources : []
     const sourceNames = new Set(existingSources.map(s => s?.name).filter(Boolean))
     const extraSources = []
-    for (const fileName of diff.fileNames || []) {
+    const appliedFiles = unique(selectedItems.map(item => title(item.fileName)).filter(Boolean))
+    const filesToRecord = appliedFiles.length ? appliedFiles : (diff.fileNames || [])
+    for (const fileName of filesToRecord) {
       if (title(fileName) && !sourceNames.has(fileName)) {
         sourceNames.add(fileName)
         extraSources.push({ kind: 'material', name: fileName })
