@@ -195,9 +195,13 @@ test('资源中心与学习中心不渲染页内二级导航条，四个资源�
   assert.match(taskHtml, /学习任务库/)
   assert.match(taskHtml, /data-flc-task-panorama/)
   assert.match(taskHtml, /专业适配岗位目录/)
-  assert.match(taskHtml, /flc-role-drawer-stack/)
-  assert.match(taskHtml, /flc-task-grid-compact/)
-  assert.match(taskHtml, /图谱定位/)
+  assert.match(taskHtml, /点击岗位可联动高亮上方知识图谱/)
+  assert.match(taskHtml, /flc-role-global-legend/)
+  assert.match(taskHtml, /flc-role-kpi-strip/)
+  assert.match(taskHtml, /flc-role-cards-grid/)
+  assert.match(taskHtml, /flc-role-detail-strip/)
+  assert.match(taskHtml, /定位至上方图谱节点/)
+  assert.doesNotMatch(taskHtml, /全部展开|data-flc-roles-toggle-all/)
   assert.doesNotMatch(taskHtml, /任务类型|基础型|综合型|创新型/)
   assert.match(taskHtml, /WT-UP-01/)
   assert.match(taskHtml, /重组表达载体构建与工程菌株转化验证/)
@@ -228,6 +232,84 @@ test('学习任务库支持按岗位、所属课程与知识点检索筛选且�
   const byKp = instance.getFilteredLearningTasks(data.learningWorkTasks)
   assert.equal(byKp.length, 1)
   assert.equal(byKp[0].id, 'lt-synbio-metabolic')
+})
+
+test('专业适配岗位目录方案A：KPI动态聚合、课程筛选同步、卡片切换与无学时降级', () => {
+  const { sandbox, instance, data } = createHarness()
+  const gridHost = { innerHTML: '' }
+  const resetBtn = { hidden: true }
+  instance.querySelector = sel => {
+    if (sel === '[data-flc-task-grid]') return gridHost
+    if (sel === '[data-flc-task-reset]') return resetBtn
+    return null
+  }
+  const focusCalls = []
+  let clearCalls = 0
+  instance.taskPanorama = {
+    focusRole(name, opts) { focusCalls.push({ name, opts }) },
+    clearFocus() { clearCalls += 1 },
+  }
+
+  // 1. Default unfiltered state: 4 roles, 24 abilities, 8 courses, top 37.5%, Role 01 selected
+  const initialHtml = instance.renderLearningTaskCards(data.learningWorkTasks)
+  assert.match(initialHtml, /4<small>类<\/small>/)
+  assert.match(initialHtml, /24<small>项<\/small>/)
+  assert.match(initialHtml, /知识 8 · 技能 8 · 素养 8/)
+  assert.match(initialHtml, /8<small>门<\/small>/)
+  assert.match(initialHtml, /匹配 <b>8<\/b> \/ 8 项学习任务/)
+  assert.match(initialHtml, /37\.5<small>%<\/small>/)
+  assert.match(initialHtml, /● 已联动图谱/)
+  assert.match(initialHtml, /总学时/)
+  assert.match(initialHtml, /flc-rd-wt-tooltip/)
+  assert.doesNotMatch(initialHtml, /NaN/)
+
+  // 2. Click Role 02 -> selects Role 02, syncs panorama without forcing scroll; click again -> collapses
+  instance.toggleTaskRoleSelection('发酵工艺与中试放大工程师')
+  assert.equal(instance.taskSelectedRole, '发酵工艺与中试放大工程师')
+  assert.equal(focusCalls.length, 1)
+  assert.equal(focusCalls[0].name, '发酵工艺与中试放大工程师')
+  assert.equal(focusCalls[0].opts?.scroll, false)
+  assert.match(gridHost.innerHTML, /发酵工艺与中试放大工程师 · 课程与学习任务明细/)
+  assert.match(gridHost.innerHTML, /WT-MID-01/)
+
+  instance.toggleTaskRoleSelection('发酵工艺与中试放大工程师')
+  assert.equal(instance.taskSelectedRole, null)
+  assert.equal(clearCalls, 1)
+  assert.doesNotMatch(gridHost.innerHTML, /flc-role-detail-strip/)
+
+  // 3. Filter by course 《基因工程》 -> auto-selects matched role and updates KPIs
+  instance.taskCourseFilter = '基因工程'
+  instance.updateTaskLibraryGrid(true)
+  assert.equal(instance.taskSelectedRole, '合成生物与菌种研发工程师')
+  assert.equal(resetBtn.hidden, false)
+  assert.match(gridHost.innerHTML, /1<small>类<\/small>/)
+  assert.match(gridHost.innerHTML, /3<small>项<\/small>/)
+  assert.match(gridHost.innerHTML, /知识 1 · 技能 1 · 素养 1/)
+  assert.match(gridHost.innerHTML, /1<small>门<\/small>/)
+  assert.match(gridHost.innerHTML, /匹配 <b>1<\/b> \/ 8 项学习任务/)
+  assert.match(gridHost.innerHTML, /100\.0<small>%<\/small>/)
+
+  // 4. Graceful fallback when hours field is absent + >4 roles palette/layout + major switch reset
+  const customTasks = Array.from({ length: 6 }, (_, i) => ({
+    id: `custom-t-${i + 1}`,
+    code: `CT-0${i + 1}`,
+    title: `机电装调实训任务 ${i + 1}`,
+    mappingMode: '对应式',
+    course: { code: `C0${i + 1}`, name: `机电核心课 ${i + 1}`, semester: '第 2 学期' },
+    role: { id: `r-${i + 1}`, name: `智能装备岗位 ${i + 1}`, segment: `环节${i + 1}：实训段` },
+    sourceTask: { code: `WT-0${i + 1}`, title: `典型任务描述 ${i + 1}` },
+    abilities: [
+      { code: `A${i}K`, category: '知识', title: '知识项' },
+      { code: `A${i}S`, category: '技能', title: '技能项' },
+    ],
+  }))
+  instance.taskCourseFilter = '全部'
+  sandbox.FutureLearningCenterData = { ...data, learningTaskRoles: [], learningWorkTasks: customTasks }
+  const customHtml = instance.renderLearningTaskCards(customTasks)
+  assert.equal(instance.taskSelectedRole, '智能装备岗位 1')
+  assert.match(customHtml, /--role-grid-cols:4/)
+  assert.match(customHtml, /学习任务<\/span>/)
+  assert.doesNotMatch(customHtml, /总学时|NaN|0 学时/)
 })
 
 test('资源中心详情弹窗与视口内滚动锁定样式就绪', () => {

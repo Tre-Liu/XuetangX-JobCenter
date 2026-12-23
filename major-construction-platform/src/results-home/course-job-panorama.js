@@ -864,13 +864,21 @@
     })
 
     return {
-      focusRole(roleName) {
+      focusRole(roleName, { scroll = true } = {}) {
         const target = graph.nodes.find(n => n.kind === 'role' && n.title === roleName)
         if (!target) return false
         state.selected = target.id
         state.expandedRoles.add(target.id)
-        render(false)
-        container.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+        render(!scroll)
+        if (scroll) {
+          container.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+        }
+        return true
+      },
+      clearFocus() {
+        if (state.selected === null) return false
+        state.selected = null
+        render(true)
         return true
       },
       destroy() {

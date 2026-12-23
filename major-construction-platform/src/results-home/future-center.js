@@ -192,13 +192,8 @@
       this.courseResCategory = 'all'
       this.courseResQuery = ''
       this.courseResAiOnly = false
-      this.taskExpandedRoles = new Set(
-        this.data.learningTaskRoles?.[0]?.name
-          ? [this.data.learningTaskRoles[0].name]
-          : this.data.learningWorkTasks?.[0]?.role?.name
-            ? [this.data.learningWorkTasks[0].role.name]
-            : []
-      )
+      this.taskSelectedRole = undefined
+      this._taskCatalogSignature = ''
       this.taskPanorama = null
       this.literacyActivePillar = 'R1'
       this.literacyFilter = 'all'
@@ -1652,33 +1647,25 @@
         const taskFocusRoleBtn = event.target.closest('[data-flc-task-focus-role]')
         if (taskFocusRoleBtn) {
           event.stopPropagation()
-          this.taskPanorama?.focusRole?.(taskFocusRoleBtn.dataset.flcTaskFocusRole || '')
+          const roleName = taskFocusRoleBtn.dataset.flcTaskFocusRole || ''
+          if (roleName) {
+            this.taskSelectedRole = roleName
+            this.taskPanorama?.focusRole?.(roleName, { scroll: true })
+            this.updateTaskLibraryGrid(false)
+          }
           return
         }
 
-        const taskDrawerToggle = event.target.closest('[data-flc-role-toggle]')
-        if (taskDrawerToggle) {
-          const roleName = taskDrawerToggle.dataset.flcRoleToggle || ''
-          if (!this.taskExpandedRoles) this.taskExpandedRoles = new Set()
-          if (this.taskExpandedRoles.has(roleName)) this.taskExpandedRoles.delete(roleName)
-          else this.taskExpandedRoles.add(roleName)
-          this.updateTaskLibraryGrid(false)
-          return
-        }
-
-        const taskToggleAllBtn = event.target.closest('[data-flc-roles-toggle-all]')
-        if (taskToggleAllBtn) {
-          const allNames = this.getLearningTaskRoleCatalog(this.data.learningWorkTasks || []).map(r => r.name)
-          const allExpanded = allNames.length > 0 && allNames.every(n => this.taskExpandedRoles?.has(n))
-          this.taskExpandedRoles = allExpanded ? new Set() : new Set(allNames)
-          this.updateTaskLibraryGrid(false)
+        const taskRoleCard = event.target.closest('[data-flc-role-select]')
+        if (taskRoleCard) {
+          this.toggleTaskRoleSelection(taskRoleCard.dataset.flcRoleSelect || '')
           return
         }
 
         const taskRoleBtn = event.target.closest('[data-flc-task-role]')
         if (taskRoleBtn) {
           this.taskRoleFilter = taskRoleBtn.dataset.flcTaskRole || '全部'
-          this.updateTaskLibraryGrid()
+          this.updateTaskLibraryGrid(true)
           return
         }
 
@@ -1709,8 +1696,9 @@
           this.taskRoleFilter = '全部'
           this.taskCourseFilter = '全部'
           this.taskQuery = ''
-          const firstRole = this.data.learningTaskRoles?.[0]?.name || this.data.learningWorkTasks?.[0]?.role?.name
-          this.taskExpandedRoles = new Set(firstRole ? [firstRole] : [])
+          const firstRole = this.data.learningTaskRoles?.[0]?.name || this.data.learningWorkTasks?.[0]?.role?.name || null
+          this.taskSelectedRole = firstRole
+          this.taskPanorama?.clearFocus?.()
           const searchInput = this.querySelector('[data-flc-task-search]')
           if (searchInput) searchInput.value = ''
           const courseSelect = this.querySelector('[data-flc-task-course]')
@@ -1978,14 +1966,10 @@
           this.openCoursewareModal(cwCard.dataset.flcCwOpen)
           return
         }
-        const roleBar = event.target.closest?.('[data-flc-role-toggle]')
-        if (roleBar && roleBar === event.target) {
+        const roleCard = event.target.closest?.('[data-flc-role-select]')
+        if (roleCard && roleCard === event.target) {
           event.preventDefault()
-          const roleName = roleBar.dataset.flcRoleToggle || ''
-          if (!this.taskExpandedRoles) this.taskExpandedRoles = new Set()
-          if (this.taskExpandedRoles.has(roleName)) this.taskExpandedRoles.delete(roleName)
-          else this.taskExpandedRoles.add(roleName)
-          this.updateTaskLibraryGrid(false)
+          this.toggleTaskRoleSelection(roleCard.dataset.flcRoleSelect || '')
           return
         }
         const card = event.target.closest?.('[data-flc-task-open]')
@@ -5803,7 +5787,38 @@
       })
     }
 
+    parseLearningTaskHours(task) {
+      const raw = task?.hours ?? task?.course?.hours
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim()
+        const match =
+          trimmed.match(/(\d+(?:\.\d+)?)\s*(?:学时|课时|小时|(?:h|hr|hrs|hours?)\b)/i) ||
+          trimmed.match(/^(\d+(?:\.\d+)?)$/)
+        if (match) {
+          const num = Number(match[1])
+          if (Number.isFinite(num) && num > 0) return num
+        }
+      }
+      return null
+    }
+
+    formatLearningHours(val) {
+      if (!Number.isFinite(val)) return ''
+      return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(1)))
+    }
+
     getLearningTaskRoleCatalog(tasks = this.data.learningWorkTasks || []) {
+      const ROLE_ACCENT_PALETTE = [
+        '#818cf8',
+        '#14b8a6',
+        '#f59e0b',
+        '#0ea5e9',
+        '#ec4899',
+        '#a855f7',
+        '#10b981',
+        '#f97316',
+      ]
       const profileByName = new Map((this.data.learningTaskRoles || []).map(r => [r.name, r]))
       const roleOrder = [
         ...(this.data.learningTaskRoles || []).map(r => r.name),
@@ -5813,7 +5828,7 @@
       const matchedWithoutRole = this.getFilteredLearningTasks(tasks, { ignoreRole: true })
 
       return uniqueNames
-        .map(name => {
+        .map((name, idx) => {
           const allTasks = tasks.filter(t => t.role?.name === name)
           if (!allTasks.length) return null
           const matchedTasks = matchedWithoutRole.filter(t => t.role?.name === name)
@@ -5823,7 +5838,7 @@
           const sourceTasks = [
             ...new Map(
               allTasks
-                .filter(t => t.sourceTask?.title)
+                .filter(t => t.sourceTask?.title || t.sourceTask?.code)
                 .map(t => [t.sourceTask.code || t.sourceTask.title, t.sourceTask])
             ).values(),
           ]
@@ -5840,11 +5855,24 @@
               abilities: courseTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0),
             }
           })
+          const parsedHoursAll = allTasks.map(t => this.parseLearningTaskHours(t)).filter(v => v !== null)
+          const hasHoursData = parsedHoursAll.length > 0
+          const totalHours = parsedHoursAll.reduce((sum, v) => sum + v, 0)
+          const matchedHours = matchedTasks
+            .map(t => this.parseLearningTaskHours(t))
+            .filter(v => v !== null)
+            .reduce((sum, v) => sum + v, 0)
+          const matchedCourses = [...new Set(matchedTasks.map(t => t.course?.name).filter(Boolean))]
+          const matchedAbilitiesCount = matchedTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
+          const matchedAbilityBreakdown = ['知识', '技能', '素养'].map(cat => ({
+            cat,
+            count: matchedTasks.reduce((sum, t) => sum + (t.abilities || []).filter(a => a.category === cat).length, 0),
+          }))
           return {
             id: profile.id || allTasks[0].role?.id || name,
             name,
             stage: profile.stage || allTasks[0].role?.segment || '',
-            accent: profile.accent || allTasks[0].accent || '#38bdf8',
+            accent: profile.accent || allTasks[0].accent || ROLE_ACCENT_PALETTE[idx % ROLE_ACCENT_PALETTE.length],
             gradReq: profile.gradReq || '',
             industryFit: profile.industryFit || '',
             summary: profile.summary || '',
@@ -5856,9 +5884,127 @@
             courseLinks,
             allTasks,
             matchedTasks,
+            hasHoursData,
+            totalHours,
+            matchedHours,
+            matchedCourses,
+            matchedAbilitiesCount,
+            matchedAbilityBreakdown,
           }
         })
         .filter(Boolean)
+    }
+
+    ensureSelectedTaskRole(roleCatalog, { autoSelectMatched = false } = {}) {
+      const signature = roleCatalog.map(r => r.name).join('|')
+      const catalogChanged = this._taskCatalogSignature !== signature
+      if (catalogChanged) {
+        this._taskCatalogSignature = signature
+        this.taskSelectedRole = roleCatalog[0]?.name || null
+      }
+
+      const visibleRoles =
+        this.taskRoleFilter === '全部'
+          ? roleCatalog
+          : roleCatalog.filter(r => r.name === this.taskRoleFilter)
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+
+      if (this.taskSelectedRole === undefined) {
+        this.taskSelectedRole = visibleRoles[0]?.name || null
+      }
+
+      if (autoSelectMatched && hasSearchOrCourse) {
+        const currentRole = visibleRoles.find(r => r.name === this.taskSelectedRole)
+        if (!currentRole || currentRole.matchedTasks.length === 0) {
+          const firstMatched = visibleRoles.find(r => r.matchedTasks.length > 0)
+          this.taskSelectedRole = firstMatched ? firstMatched.name : null
+        }
+      } else if (this.taskSelectedRole !== null && !visibleRoles.some(r => r.name === this.taskSelectedRole)) {
+        this.taskSelectedRole = visibleRoles[0]?.name || null
+      }
+    }
+
+    toggleTaskRoleSelection(roleName) {
+      if (!roleName) return
+      if (this.taskSelectedRole === roleName) {
+        this.taskSelectedRole = null
+        this.taskPanorama?.clearFocus?.()
+      } else {
+        this.taskSelectedRole = roleName
+        this.taskPanorama?.focusRole?.(roleName, { scroll: false })
+      }
+      this.updateTaskLibraryGrid(false)
+    }
+
+    buildRoleDirectoryMetrics(tasks, roleCatalog) {
+      const hasFilter = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery) || this.taskRoleFilter !== '全部'
+      const visibleRoles =
+        this.taskRoleFilter === '全部'
+          ? roleCatalog
+          : roleCatalog.filter(r => r.name === this.taskRoleFilter)
+      const filteredTasks = this.getFilteredLearningTasks(tasks)
+      const scopeTasks = hasFilter ? filteredTasks : tasks
+      const activeRoles = hasFilter ? visibleRoles.filter(r => r.matchedTasks.length > 0) : visibleRoles
+
+      const extractStageTag = role => {
+        const raw = String(role.stage || role.allTasks?.[0]?.role?.segment || '').trim()
+        if (!raw) return ''
+        return raw.split(/[·：:]/)[0].trim() || raw
+      }
+      const uniqueStages = [...new Set(activeRoles.map(extractStageTag).filter(Boolean))]
+      const uniqueChains = [...new Set(activeRoles.flatMap(r => r.chains || []).filter(Boolean))]
+
+      let roleCoverageMeta = '专业核心职业方向'
+      if (hasFilter) {
+        if (activeRoles.length === 0) {
+          roleCoverageMeta = `共 ${roleCatalog.length} 类 · 无匹配岗位`
+        } else if (uniqueStages.length > 0 && uniqueStages.length <= 4) {
+          roleCoverageMeta = `共 ${roleCatalog.length} 类 · 覆盖 ${uniqueStages.join('/')}`
+        } else if (uniqueStages.length > 4) {
+          roleCoverageMeta = `共 ${roleCatalog.length} 类 · 覆盖 ${uniqueStages.length} 环节`
+        } else {
+          roleCoverageMeta = `共 ${roleCatalog.length} 类 · 覆盖 ${uniqueChains.length || activeRoles.length} 方向`
+        }
+      } else if (uniqueStages.length > 0 && uniqueStages.length <= 4) {
+        roleCoverageMeta = `覆盖产业链 ${uniqueStages.join('/')}`
+      } else if (uniqueStages.length > 4) {
+        roleCoverageMeta = `覆盖产业链 ${uniqueStages.length} 个环节`
+      } else if (uniqueChains.length > 0) {
+        roleCoverageMeta = `覆盖 ${uniqueChains.length} 条产业链`
+      }
+
+      const scopeAbilities = scopeTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
+      const knowCount = scopeTasks.reduce((sum, t) => sum + (t.abilities || []).filter(a => a.category === '知识').length, 0)
+      const skillCount = scopeTasks.reduce((sum, t) => sum + (t.abilities || []).filter(a => a.category === '技能').length, 0)
+      const litCount = scopeTasks.reduce((sum, t) => sum + (t.abilities || []).filter(a => a.category === '素养').length, 0)
+      const scopeCourses = new Set(scopeTasks.map(t => t.course?.code || t.course?.name).filter(Boolean)).size
+
+      const rankedRoles = [...activeRoles]
+        .map(r => ({
+          name: r.name,
+          abilities: hasFilter ? r.matchedAbilitiesCount : r.abilitiesCount,
+        }))
+        .sort((a, b) => b.abilities - a.abilities)
+      const topRole = rankedRoles[0] || null
+      const topShare =
+        topRole && scopeAbilities > 0 ? ((topRole.abilities / scopeAbilities) * 100).toFixed(1) : '0.0'
+
+      return {
+        hasFilter,
+        visibleRoles,
+        activeRolesCount: activeRoles.length,
+        totalRolesCount: roleCatalog.length,
+        roleCoverageMeta,
+        scopeAbilities,
+        knowCount,
+        skillCount,
+        litCount,
+        scopeCourses,
+        matchedTaskCount: filteredTasks.length,
+        totalTaskCount: tasks.length,
+        topShare,
+        topRoleName: topRole && scopeAbilities > 0 ? topRole.name : '暂无匹配岗位',
+      }
     }
 
     mountTaskPanorama() {
@@ -5874,19 +6020,22 @@
     renderLearningTasksMarkup() {
       const tasks = this.data.learningWorkTasks || []
       const courses = ['全部', ...new Set(tasks.map(t => t.course?.name).filter(Boolean))]
-      const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
-      if (!this.taskExpandedRoles) {
-        this.taskExpandedRoles = new Set(roleCatalog[0]?.name ? [roleCatalog[0].name] : [])
+      if (this.taskCourseFilter !== '全部' && !courses.includes(this.taskCourseFilter)) {
+        this.taskCourseFilter = '全部'
       }
+      const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
+      this.ensureSelectedTaskRole(roleCatalog, { autoSelectMatched: false })
 
       const uniqueCourses = new Set(tasks.map(t => t.course?.code || t.course?.name).filter(Boolean)).size
       const uniqueRoles = roleCatalog.length
       const uniqueSourceTasks = new Set(tasks.map(t => t.sourceTask?.code || t.sourceTask?.title).filter(Boolean)).size
       const uniqueKps = new Set(tasks.flatMap(t => (t.knowledgePoints || []).map(k => k.name))).size
       const totalAbilities = tasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
-      const filtered = this.getFilteredLearningTasks(tasks)
-      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
-      const allExpanded = roleCatalog.length > 0 && roleCatalog.every(r => this.taskExpandedRoles.has(r.name))
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery) || this.taskRoleFilter !== '全部'
+      const majorName = this.data.school?.major || ''
+      const dirSubtitle = majorName
+        ? `${majorName} · 点击岗位可联动高亮上方知识图谱`
+        : '点击岗位可联动高亮上方知识图谱'
 
       return `
         <div class="flc-page-wrap flc-task-page">
@@ -5929,189 +6078,275 @@
             <header class="flc-role-dir-head">
               <div class="flc-role-dir-title">
                 <h2>专业适配岗位目录</h2>
-                <span>共 ${uniqueRoles} 类核心岗位 · 聚焦岗位能力与对应课程</span>
+                <span>${esc(dirSubtitle)}</span>
               </div>
               <div class="flc-role-dir-controls">
+                <div class="flc-role-global-legend" aria-label="能力维度图例">
+                  <span class="is-k"><i aria-hidden="true"></i>知识</span>
+                  <span class="is-s"><i aria-hidden="true"></i>技能</span>
+                  <span class="is-q"><i aria-hidden="true"></i>素养</span>
+                </div>
                 <label class="flc-task-select-wrap">
                   <span>所属课程</span>
                   <select data-flc-task-course aria-label="按所属课程筛选">
-                    ${courses.map(c => `<option value="${esc(c)}" ${this.taskCourseFilter === c ? 'selected' : ''}>${esc(c === '全部' ? '全部课程' : `《${c}》`)}</option>`).join('')}
+                    ${courses.map(c => `<option value="${esc(c)}" ${this.taskCourseFilter === c ? 'selected' : ''}>${esc(c === '全部' ? `全部课程 (${uniqueCourses})` : `《${c}》`)}</option>`).join('')}
                   </select>
                 </label>
-                <span class="flc-task-count" data-flc-task-count>匹配 <b>${filtered.length}</b> / ${tasks.length} 项</span>
-                <button type="button" class="flc-role-toggle-all-btn" data-flc-roles-toggle-all>
-                  ${allExpanded ? '全部收起' : '全部展开'}
-                </button>
                 <button type="button" class="flc-task-reset-btn" data-flc-task-reset ${hasSearchOrCourse ? '' : 'hidden'}>重置</button>
               </div>
             </header>
 
-            <div class="flc-role-drawer-stack" data-flc-task-grid>
+            <div class="flc-role-overview-body" data-flc-task-grid>
               ${this.renderLearningTaskCards(tasks)}
             </div>
           </section>
         </div>`
     }
 
-    renderAbilityBarMarkup(breakdown, total) {
-      const safeTotal = Math.max(1, total)
-      const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
+    renderRoleDirectoryKpiMarkup(metrics) {
       return `
-        <span class="flc-ksq-bar" aria-hidden="true">
-          ${breakdown.filter(a => a.count > 0).map(a => `<i class="is-${cls(a.cat)}" style="flex:${a.count / safeTotal}"></i>`).join('')}
-        </span>`
+        <div class="flc-role-kpi-strip" aria-label="专业适配岗位汇总统计">
+          <div class="flc-role-kpi-item">
+            <div class="flc-role-kpi-main">
+              <span class="flc-role-kpi-label">核心适配岗位</span>
+              <strong class="flc-role-kpi-val">${metrics.activeRolesCount}<small>类</small></strong>
+            </div>
+            <span class="flc-role-kpi-meta" title="${esc(metrics.roleCoverageMeta)}">${esc(metrics.roleCoverageMeta)}</span>
+          </div>
+          <div class="flc-role-kpi-item">
+            <div class="flc-role-kpi-main">
+              <span class="flc-role-kpi-label">岗位能力总计</span>
+              <strong class="flc-role-kpi-val">${metrics.scopeAbilities}<small>项</small></strong>
+            </div>
+            <span class="flc-role-kpi-meta">知识 ${metrics.knowCount} · 技能 ${metrics.skillCount} · 素养 ${metrics.litCount}</span>
+          </div>
+          <div class="flc-role-kpi-item">
+            <div class="flc-role-kpi-main">
+              <span class="flc-role-kpi-label">支撑核心课程</span>
+              <strong class="flc-role-kpi-val">${metrics.scopeCourses}<small>门</small></strong>
+            </div>
+            <span class="flc-role-kpi-meta" data-flc-task-count>匹配 <b>${metrics.matchedTaskCount}</b> / ${metrics.totalTaskCount} 项学习任务</span>
+          </div>
+          <div class="flc-role-kpi-item">
+            <div class="flc-role-kpi-main">
+              <span class="flc-role-kpi-label">最高权重岗位</span>
+              <strong class="flc-role-kpi-val">${esc(metrics.topShare)}<small>%</small></strong>
+            </div>
+            <span class="flc-role-kpi-meta flc-role-kpi-top-name" title="${esc(metrics.topRoleName)}">${esc(metrics.topRoleName)}</span>
+          </div>
+        </div>`
     }
 
-    renderSingleTaskCard(item) {
-      const abilityCounts = ['知识', '技能', '素养'].map(cat => ({
-        cat,
-        count: (item.abilities || []).filter(a => a.category === cat).length,
-      }))
-      const total = item.abilities?.length || 0
-      const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
+    renderRoleDetailStripMarkup(selectedRole, roleIndex, hasFilter) {
+      if (!selectedRole) return ''
+      const indexNo = String(roleIndex + 1).padStart(2, '0')
+      const detailTasks = hasFilter ? selectedRole.matchedTasks : selectedRole.allTasks
+      const scopedSourceTasks =
+        hasFilter && detailTasks.length
+          ? [
+              ...new Map(
+                detailTasks
+                  .filter(t => t.sourceTask?.title || t.sourceTask?.code)
+                  .map(t => [t.sourceTask.code || t.sourceTask.title, t.sourceTask])
+              ).values(),
+            ]
+          : selectedRole.sourceTasks || []
+
+      const wtTagsHtml = scopedSourceTasks
+        .map(st => {
+          const code = st.code || st.title || ''
+          const fullTitle = st.title || ''
+          const ctx = st.workContext || ''
+          const nativeTip = `${st.code && fullTitle ? `${st.code} · ${fullTitle}` : fullTitle || code}${ctx ? `：${ctx}` : ''}`
+          return `
+            <span class="flc-rd-wt-tag" tabindex="0" title="${esc(nativeTip)}">
+              <span class="flc-rd-wt-code">${esc(code)}</span>
+              ${
+                fullTitle || ctx
+                  ? `<span class="flc-rd-wt-tooltip" role="tooltip">
+                      <strong>${esc(st.code ? `${st.code} · ` : '')}${esc(fullTitle || code)}</strong>
+                      ${ctx ? `<em>${esc(ctx)}</em>` : ''}
+                    </span>`
+                  : ''
+              }
+            </span>`
+        })
+        .join('')
+
+      const rowsHtml = detailTasks.length
+        ? `<div class="flc-rd-rows">
+            ${detailTasks
+              .map(item => {
+                const courseTitle = item.course?.name ? `《${item.course.name}》` : '未关联课程'
+                const parsedH = this.parseLearningTaskHours(item)
+                const rawHoursText = String(item.course?.hours || item.hours || '').trim()
+                const validRawHours = rawHoursText && !/^\s*0+(?:\.0+)?\s*(?:学时|课时|h|hr)?\s*$/i.test(rawHoursText) ? rawHoursText : ''
+                const hoursLabel =
+                  parsedH !== null
+                    ? `${this.formatLearningHours(parsedH)} 学时`
+                    : validRawHours || item.course?.semester || item.mappingMode || ''
+                const capCount = item.abilities?.length || 0
+                const capBreakdown = ['知识', '技能', '素养']
+                  .map(cat => `${cat} ${(item.abilities || []).filter(a => a.category === cat).length}`)
+                  .join(' · ')
+                return `
+                  <div class="flc-rd-row" role="button" tabindex="0" data-flc-task-open="${esc(item.id)}" aria-label="查看学习型工作任务：${esc(item.title)}">
+                    <span class="flc-rd-course" title="所属课程：${esc(courseTitle)}${item.course?.code ? `（${esc(item.course.code)}）` : ''}">${esc(courseTitle)}</span>
+                    <span class="flc-rd-task" title="${esc(item.title)}">${esc(item.title)}</span>
+                    <span class="flc-rd-hours${hoursLabel ? '' : ' is-empty'}">${esc(hoursLabel)}</span>
+                    <span class="flc-rd-cap" title="${esc(capBreakdown)}">${capCount} 项能力</span>
+                  </div>`
+              })
+              .join('')}
+          </div>`
+        : `<div class="flc-rd-empty">
+            <span>当前筛选条件下「${esc(selectedRole.name)}」暂无匹配学习任务。</span>
+            <button type="button" class="flc-task-reset-btn" data-flc-task-reset>重置筛选</button>
+          </div>`
 
       return `
-        <article class="flc-task-card" style="--task-accent:${esc(item.accent || '#38bdf8')}" role="button" tabindex="0" data-flc-task-open="${esc(item.id)}" aria-label="查看学习型工作任务：${esc(item.title)}">
-          <div class="flc-task-card-course" title="所属课程：${esc(item.course?.name || '')}（${esc(item.course?.code || '')}）">
-            <span class="flc-task-course-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5"/><path d="M20 18v3H6.5"/></svg>
-            </span>
-            <b>《${esc(item.course?.name || '')}》</b>
-            <em>${esc(item.course?.hours || '')}</em>
-          </div>
-
-          <h4 class="flc-task-title">${esc(item.title)}</h4>
-
-          <div class="flc-task-source-line" title="来源岗位典型工作任务：${esc(item.sourceTask?.title || '')}">
-            <b>${esc(item.sourceTask?.code || '')}</b>
-            <span>${esc(item.sourceTask?.title || '')}</span>
-          </div>
-
-          <footer class="flc-task-foot">
-            <div class="flc-task-ability-sum" aria-label="三维岗位能力支撑 ${total} 项">
-              <strong>${total}</strong><small>项能力</small>
+        <div class="flc-role-detail-strip" style="--role-accent:${esc(selectedRole.accent)}" data-flc-role-detail="${esc(selectedRole.id)}" aria-label="${esc(selectedRole.name)}课程与学习任务明细">
+          <div class="flc-rd-head">
+            <div class="flc-rd-title">
+              <span class="flc-rc-badge is-sm" aria-hidden="true">${indexNo}</span>
+              <h3>${esc(selectedRole.name)} · 课程与学习任务明细</h3>
+              ${wtTagsHtml ? `<div class="flc-rd-wt-list">${wtTagsHtml}</div>` : ''}
             </div>
-            <div class="flc-task-ability-mix">
-              ${this.renderAbilityBarMarkup(abilityCounts, total)}
-              <span class="flc-task-ability-inline">
-                ${abilityCounts.map(a => `<span class="is-${cls(a.cat)}"><i></i>${esc(a.cat)} ${a.count}</span>`).join('')}
-              </span>
-            </div>
-          </footer>
-        </article>`
+            <button type="button" class="flc-rd-graph-btn" data-flc-task-focus-role="${esc(selectedRole.name)}" title="在上方全课程课岗关联图谱中定位并高亮此岗位">
+              定位至上方图谱节点 ↗
+            </button>
+          </div>
+          ${rowsHtml}
+        </div>`
     }
 
     renderLearningTaskCards(tasks) {
       const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
-      if (!this.taskExpandedRoles) {
-        this.taskExpandedRoles = new Set(roleCatalog[0]?.name ? [roleCatalog[0].name] : [])
-      }
-      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
-      const visibleRoles =
-        this.taskRoleFilter === '全部'
-          ? roleCatalog
-          : roleCatalog.filter(r => r.name === this.taskRoleFilter)
+      this.ensureSelectedTaskRole(roleCatalog, { autoSelectMatched: false })
+      const metrics = this.buildRoleDirectoryMetrics(tasks, roleCatalog)
+      const { hasFilter, visibleRoles } = metrics
+      const kpiHtml = this.renderRoleDirectoryKpiMarkup(metrics)
 
-      const totalMatched = visibleRoles.reduce((sum, r) => sum + r.matchedTasks.length, 0)
-      if (!visibleRoles.length || (hasSearchOrCourse && totalMatched === 0)) {
+      if (!visibleRoles.length) {
         return `
+          ${kpiHtml}
           <div class="flc-empty-box flc-task-empty">
-            <p>暂无匹配的学习型工作任务，请调整所属课程或关键词条件。</p>
-            <button type="button" class="flc-task-reset-btn" data-flc-task-reset>重置筛选</button>
+            <p>暂无专业适配岗位数据。</p>
           </div>`
       }
 
-      const chevronSvg =
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+      const desktopCols = Math.min(4, Math.max(1, visibleRoles.length))
+      const cardsHtml = `
+        <div class="flc-role-cards-grid" style="--role-grid-cols:${desktopCols}" data-flc-role-cards>
+          ${visibleRoles
+            .map((role, idx) => {
+              const isSelected = this.taskSelectedRole === role.name
+              const isMuted = hasFilter && role.matchedTasks.length === 0
+              const indexNo = String(idx + 1).padStart(2, '0')
+              const scopedTasks = hasFilter ? role.matchedTasks : role.allTasks
+              const displayAbilities = hasFilter ? role.matchedAbilitiesCount : role.abilitiesCount
+              const displayCourses = hasFilter ? role.matchedCourses.length : role.courses.length
+              const displayBreakdown = hasFilter ? role.matchedAbilityBreakdown : role.abilityBreakdown
+              const displayHours = hasFilter ? role.matchedHours : role.totalHours
+              const thirdMetricVal = role.hasHoursData
+                ? this.formatLearningHours(displayHours)
+                : String(scopedTasks.length)
+              const thirdMetricLabel = role.hasHoursData ? '总学时' : '学习任务'
+              const sharePct =
+                metrics.scopeAbilities > 0
+                  ? ((displayAbilities / metrics.scopeAbilities) * 100).toFixed(1)
+                  : '0.0'
+              const know = displayBreakdown.find(a => a.cat === '知识')?.count || 0
+              const skill = displayBreakdown.find(a => a.cat === '技能')?.count || 0
+              const lit = displayBreakdown.find(a => a.cat === '素养')?.count || 0
+              const safeDenom = Math.max(1, displayAbilities)
+              const pctK = displayAbilities > 0 ? ((know / safeDenom) * 100).toFixed(1) : '0'
+              const pctS = displayAbilities > 0 ? ((skill / safeDenom) * 100).toFixed(1) : '0'
+              const pctL = displayAbilities > 0 ? ((lit / safeDenom) * 100).toFixed(1) : '0'
+              const taskFooterText = hasFilter
+                ? `匹配 ${role.matchedTasks.length} / ${role.allTasks.length} 项任务`
+                : `${role.allTasks.length} 项核心任务`
+              const statusHtml = isSelected
+                ? '<span class="flc-rc-status is-linked">● 已联动图谱</span>'
+                : isMuted
+                  ? '<span class="flc-rc-status is-muted">无匹配</span>'
+                  : '<span class="flc-rc-status">查看明细 →</span>'
 
-      return visibleRoles
-        .map((role, idx) => {
-          const isOpen = this.taskExpandedRoles.has(role.name)
-          const muted = hasSearchOrCourse && role.matchedTasks.length === 0
-          const indexNo = String(idx + 1).padStart(2, '0')
-          const taskCountLabel = hasSearchOrCourse
-            ? `${role.matchedTasks.length}/${role.allTasks.length} 项任务`
-            : `${role.allTasks.length} 项任务`
-          const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
-
-          return `
-            <article class="flc-role-drawer${isOpen ? ' is-open' : ''}${muted ? ' is-muted' : ''}" style="--role-accent:${esc(role.accent)}" data-role-id="${esc(role.id)}">
-              <div class="flc-role-drawer-bar" role="button" tabindex="0" data-flc-role-toggle="${esc(role.name)}" aria-expanded="${isOpen}">
-                <span class="flc-role-no" aria-hidden="true">${indexNo}</span>
-
-                <div class="flc-role-drawer-identity">
-                  <h3>${esc(role.name)}</h3>
-                  <p class="flc-role-drawer-desc" title="${esc(role.summary)}">${esc(role.summary)}</p>
-                </div>
-
-                <div class="flc-role-metric" aria-label="岗位能力 ${role.abilitiesCount} 项">
-                  <div class="flc-role-metric-num"><strong>${role.abilitiesCount}</strong><span>项岗位能力</span></div>
-                  ${this.renderAbilityBarMarkup(role.abilityBreakdown, role.abilitiesCount)}
-                  <div class="flc-role-metric-legend">
-                    ${role.abilityBreakdown.map(a => `<span class="is-${cls(a.cat)}"><i></i>${esc(a.cat)}<b>${a.count}</b></span>`).join('')}
+              return `
+                <article
+                  class="flc-role-card${isSelected ? ' is-selected' : ''}${isMuted ? ' is-muted' : ''}"
+                  style="--role-accent:${esc(role.accent)}"
+                  role="button"
+                  tabindex="0"
+                  data-flc-role-select="${esc(role.name)}"
+                  data-role-id="${esc(role.id)}"
+                  aria-pressed="${isSelected}"
+                  aria-expanded="${isSelected}"
+                >
+                  <div class="flc-rc-top">
+                    <span class="flc-rc-badge" aria-hidden="true">${indexNo}</span>
+                    <span class="flc-rc-share">能力占比 ${sharePct}%</span>
                   </div>
-                </div>
 
-                <div class="flc-role-course-link" aria-label="对应课程 ${role.courses.length} 门">
-                  <div class="flc-role-course-head">
-                    <span><b>${role.courses.length}</b> 门对应课程</span>
-                    <em>${esc(taskCountLabel)} · 圆标为课程支撑能力数</em>
-                  </div>
-                  <div class="flc-role-course-pills">
-                    ${role.courseLinks.map(c => `<span class="flc-role-course-pill${this.taskCourseFilter === c.name ? ' is-active' : ''}" title="《${esc(c.name)}》支撑 ${c.abilities} 项岗位能力 · ${c.tasks} 项任务">《${esc(c.name)}》<b>${c.abilities}</b></span>`).join('')}
-                  </div>
-                </div>
+                  <h3 class="flc-rc-name" title="${esc(role.name)}">${esc(role.name)}</h3>
 
-                <div class="flc-role-drawer-right">
-                  <button type="button" class="flc-role-graph-link" data-flc-task-focus-role="${esc(role.name)}" title="在上方全课程课岗关联图谱中定位并高亮此岗位">
-                    图谱定位
-                  </button>
-                  <span class="flc-role-drawer-chevron" aria-hidden="true">${chevronSvg}</span>
-                </div>
-              </div>
-
-              <div class="flc-role-drawer-body" ${isOpen ? '' : 'inert'}>
-                <div class="flc-role-drawer-inner">
-                  <div class="flc-role-context-bar">
-                    <span class="flc-role-ctx-label">典型工作任务</span>
-                    <div class="flc-role-ctx-items">
-                      ${role.sourceTasks.map(st => `<span class="flc-role-ctx-wt"><b>${esc(st.code || '')}</b>${esc(st.title || '')}</span>`).join('')}
+                  <div class="flc-rc-metrics">
+                    <div class="flc-rc-metric">
+                      <strong class="is-accent">${displayAbilities}</strong>
+                      <span>岗位能力</span>
+                    </div>
+                    <div class="flc-rc-metric">
+                      <strong>${displayCourses}</strong>
+                      <span>对应课程</span>
+                    </div>
+                    <div class="flc-rc-metric">
+                      <strong>${esc(thirdMetricVal)}</strong>
+                      <span>${thirdMetricLabel}</span>
                     </div>
                   </div>
 
-                  ${
-                    role.matchedTasks.length
-                      ? `<div class="flc-task-grid flc-task-grid-compact">
-                          ${role.matchedTasks.map(item => this.renderSingleTaskCard(item)).join('')}
-                        </div>`
-                      : `<p class="flc-role-drawer-empty">当前筛选条件下该岗位无匹配任务。</p>`
-                  }
-                </div>
-              </div>
-            </article>`
-        })
-        .join('')
+                  <div class="flc-rc-stack" title="知识 ${know} 项 · 技能 ${skill} 项 · 素养 ${lit} 项">
+                    <div class="flc-rc-stack-bar" aria-hidden="true">
+                      ${know > 0 ? `<i class="is-k" style="width:${pctK}%"></i>` : ''}
+                      ${skill > 0 ? `<i class="is-s" style="width:${pctS}%"></i>` : ''}
+                      ${lit > 0 ? `<i class="is-q" style="width:${pctL}%"></i>` : ''}
+                    </div>
+                    <div class="flc-rc-stack-nums">
+                      <span>知 <b>${know}</b></span>
+                      <span>技 <b>${skill}</b></span>
+                      <span>素 <b>${lit}</b></span>
+                    </div>
+                  </div>
+
+                  <div class="flc-rc-foot">
+                    <span class="flc-rc-tasks">${esc(taskFooterText)}</span>
+                    ${statusHtml}
+                  </div>
+                </article>`
+            })
+            .join('')}
+        </div>`
+
+      const selectedIdx = visibleRoles.findIndex(r => r.name === this.taskSelectedRole)
+      const selectedRole = selectedIdx >= 0 ? visibleRoles[selectedIdx] : null
+      const detailHtml =
+        hasFilter && metrics.matchedTaskCount === 0
+          ? `<div class="flc-empty-box flc-task-empty flc-rd-no-match">
+              <p>暂无匹配的学习型工作任务，请调整所属课程或关键词条件。</p>
+              <button type="button" class="flc-task-reset-btn" data-flc-task-reset>重置筛选</button>
+            </div>`
+          : this.renderRoleDetailStripMarkup(selectedRole, selectedIdx, hasFilter)
+
+      return `${kpiHtml}${cardsHtml}${detailHtml}`
     }
 
-    updateTaskLibraryGrid(autoExpandMatched = false) {
+    updateTaskLibraryGrid(autoSelectMatched = false) {
       const tasks = this.data.learningWorkTasks || []
       const roleCatalog = this.getLearningTaskRoleCatalog(tasks)
-      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery)
+      const hasSearchOrCourse = this.taskCourseFilter !== '全部' || Boolean(this.taskQuery) || this.taskRoleFilter !== '全部'
 
-      if (autoExpandMatched && hasSearchOrCourse) {
-        const matchedNames = roleCatalog.filter(r => r.matchedTasks.length > 0).map(r => r.name)
-        if (matchedNames.length) {
-          this.taskExpandedRoles = new Set(matchedNames)
-        }
-      }
+      this.ensureSelectedTaskRole(roleCatalog, { autoSelectMatched })
 
-      const filtered = this.getFilteredLearningTasks(tasks)
-      const allExpanded = roleCatalog.length > 0 && roleCatalog.every(r => this.taskExpandedRoles?.has(r.name))
-
-      const countEl = this.querySelector('[data-flc-task-count]')
-      if (countEl) countEl.innerHTML = `匹配 <b>${filtered.length}</b> / ${tasks.length} 项`
-      const toggleAllBtn = this.querySelector('[data-flc-roles-toggle-all]')
-      if (toggleAllBtn) toggleAllBtn.textContent = allExpanded ? '全部收起' : '全部展开'
       const resetBtn = this.querySelector('[data-flc-task-reset]')
       if (resetBtn) resetBtn.hidden = !hasSearchOrCourse
 
