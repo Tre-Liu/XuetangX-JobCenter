@@ -71,3 +71,35 @@
 .job-effectiveness-control input[role="switch"]:checked::after { transform: translateX(16px); }
 .job-effectiveness-control input:focus-visible { outline: 2px solid #1677ff; outline-offset: 3px; }
 .job-match-table th:first-child { width: 35%; }
+
+/* 人培智能修制定跨模块联动与建设成果同步反馈 */
+.renpei-handoff-toast {
+  position: sticky; top: 0; z-index: 20; padding: 10px 20px;
+  background: #ecfdf5; color: #065f46; border-bottom: 1px solid #a7f3d0;
+  font-size: 13px; font-weight: 600;
+}
+.talent-sync-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; border-radius: 9px; margin-bottom: 16px;
+  background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 12px; font-weight: 600;
+}
+.talent-sync-banner small { font-weight: 400; color: #047857; }
+.research-result-card-wrap { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.research-add-renpei-btn {
+  align-self: flex-end; border: 1px solid #ddd6fe; background: #f5f3ff; color: #7c3aed;
+  border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.research-add-renpei-btn:hover { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+.research-preview-head .research-add-renpei-btn.preview-action { margin-left: auto; align-self: center; }
+.ai-bring-renpei-btn, .ai-bring-renpei-inline {
+  border: 1px solid #a7f3d0 !important; background: #ecfdf5 !important; color: #059669 !important;
+  border-radius: 7px; padding: 6px 13px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.ai-bring-renpei-btn:hover, .ai-bring-renpei-inline:hover { background: #059669 !important; color: #fff !important; }
+.ai-analysis-hot-jobs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.ai-analysis-hot-jobs-head h3 { margin: 0; }
+.matrix-level-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.matrix-level-badge.lvl-h { background: #059669; color: #fff; }
+.matrix-level-badge.lvl-m { background: #d1fae5; color: #065f46; }
+.matrix-level-badge.lvl-l { background: #eff6ff; color: #2563eb; }
+.matrix-level-empty { color: #cbd5e1; }

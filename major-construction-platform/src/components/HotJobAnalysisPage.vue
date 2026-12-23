@@ -9,6 +9,10 @@ import { aiHotJobAnalysisAdvice } from '../mock/decision-center'
 
 type AiAnalysisTabKey = 'goals' | 'requirements' | 'courses'
 
+const emit = defineEmits<{
+  bringToTalentPlan: [payload: { jobNames: string[]; title: string }]
+}>()
+
 const activeAiAnalysis = aiHotJobAnalysisAdvice
 const activeAiAnalysisTab = ref<AiAnalysisTabKey>('goals')
 const activeAiHotJobPage = ref(1)
@@ -35,6 +39,16 @@ const reanalyzeAiHotJobs = () => {
   aiJobAbilitiesExpanded.value = false
   aiTalentPlanAvailable.value = true
 }
+const bringHotJobsToTalentPlan = () => {
+  const jobNames = activeAiAnalysis.hotJobs.map(job => job.name)
+  try {
+    window.localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify({
+      type: 'industry-jobs',
+      jobNames
+    }))
+  } catch { /* ignore */ }
+  emit('bringToTalentPlan', { jobNames, title: activeAiAnalysis.title })
+}
 const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => values
   .map((value, index) => {
     const angle = (Math.PI * 2 * index / values.length) - Math.PI / 2
@@ -59,12 +73,16 @@ const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => val
         <h2>{{ activeAiAnalysis.title }}</h2>
         <div>
           <span>基于 {{ activeAiAnalysis.generatedAt }} 数据的分析结果</span>
+          <button type="button" class="ai-bring-renpei-btn" @click="bringHotJobsToTalentPlan">✦ 带入人培修制定</button>
           <button type="button" @click="reanalyzeAiHotJobs">重新分析</button>
         </div>
       </header>
 
       <section class="ai-analysis-card ai-analysis-hot-jobs">
-        <h3>热门岗位分析</h3>
+        <div class="ai-analysis-hot-jobs-head">
+          <h3>热门岗位分析</h3>
+          <button type="button" class="ai-bring-renpei-inline" @click="bringHotJobsToTalentPlan">📊 带入人培修制定 →</button>
+        </div>
         <p>{{ activeAiAnalysis.industrySummary }}</p>
         <div class="ai-analysis-job-grid" aria-live="polite">
           <article

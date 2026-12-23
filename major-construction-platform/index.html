@@ -62,6 +62,7 @@
     <script src="./src/results-home/industry-model.js"></script>
     <script src="./src/data/industry-chain-descriptions.js"></script>
     <script src="./src/results-home/industry-data.js"></script>
+    <script src="./src/talent-compare/research-data.js"></script>
     <script src="./src/talent-plan/data.js"></script>
     <script src="./src/talent-plan/standards.js"></script>
     <script src="./src/talent-plan/model.js"></script>
@@ -96,7 +97,6 @@
     <script src="./src/talent-plan/views.js"></script>
     <script src="./src/talent-plan/element.js"></script>
     <script src="./src/pdf-preview/element.js"></script>
-    <script src="./src/talent-compare/research-data.js"></script>
     <script src="./src/talent-compare/assets/echarts.min.js"></script>
     <script src="./src/talent-compare/model.js"></script>
     <script src="./src/talent-compare/icons.js"></script>
@@ -6602,6 +6602,13 @@ ${advice}`
           syncStaticViewUrl(key === 'compare' ? 'talent-compare' : key === 'ai' || key === 'results' ? 'ai-talent-plan' : '', { tab: key === 'results' ? 'results' : '' })
           app.innerHTML = talentSubsystemHtml(key)
         }
+        app.addEventListener('talent-compare-add-reference', (event) => {
+          const plan = event.detail?.plan
+          if (!plan) return
+          try { localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify({ type: 'benchmark', plan })) } catch {}
+          renderTalentSubsystem('ai')
+          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: { type: 'benchmark', plan } })))
+        })
         app.addEventListener('talent-plan-navigate', (event) => {
           const { view, section } = event.detail || {}
           if (view === 'existing') renderTalent(section || '培养目标')
