@@ -53,6 +53,7 @@
   })()
   const aiAsset = name => assetBase + name
   const aiSteps = ['读取专业课程与附件', '识别专业领域', '抽取课程知识点', '建立跨课程关联']
+  const aiIncrementalSteps = ['解析当前图谱结构与参考资料', '识别知识缺口与增补方向', '校验修改范围约束与节点映射', '生成增量变更预览方案']
   const fileSize = bytes => !Number.isFinite(bytes) ? '' : bytes < 1024 ? bytes + 'B' :
     bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1).replace(/\.0$/, '') + 'k' : (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + 'M'
   const pageSize = 24
@@ -1685,19 +1686,57 @@
         }
       }
     }
+    graphPointCount(graph = this.graph) {
+      if (!graph?.courses?.length) return 0
+      return knowledgeCounts(graph.courses.flatMap(course => course.topics || [])).points
+    }
     createDialog() {
-      const footer = `<div class="kdg-status" role="status" hidden></div>${this.graph ? '<span>新结果将替换当前图谱</span>' : ''}<button type="button" class="kdg-secondary" data-act="cancel">取消</button><button type="button" class="kdg-primary" data-act="generate">开始生成</button>`
-      const dialog = this.addDialog('AI智能创建', `<div class="kdg-field"><div class="kdg-field-head"><strong>参考资料</strong><small>（选填）</small></div>
+      const hasGraph = Boolean(this.graph?.courses?.length)
+      const pointCount = this.graphPointCount()
+      const mode = hasGraph ? 'incremental' : 'overwrite'
+      const modeSection = hasGraph ? `<div class="kdg-field kdg-ai-mode-section">
+          <div class="kdg-field-head"><strong>生成方式</strong></div>
+          <div class="kdg-ai-modes" role="radiogroup" aria-label="生成方式">
+            <button type="button" role="radio" class="kdg-ai-mode-card" data-act="ai-mode" data-mode="incremental" aria-checked="true">
+              <span class="kdg-ai-mode-top"><span class="kdg-ai-radio-dot" aria-hidden="true"></span><strong>基于当前图谱修改</strong><span class="kdg-ai-badge is-recommend">推荐</span></span>
+              <small>保留现有领域与知识点，结合新资料或要求做局部增补、合并与关联优化</small>
+            </button>
+            <button type="button" role="radio" class="kdg-ai-mode-card is-overwrite" data-act="ai-mode" data-mode="overwrite" aria-checked="false">
+              <span class="kdg-ai-mode-top"><span class="kdg-ai-radio-dot" aria-hidden="true"></span><strong>全新覆盖生成</strong><span class="kdg-ai-badge is-overwrite">覆盖</span></span>
+              <small>忽略当前图谱数据，按知识库与上传资料从零重新构建完整图谱</small>
+            </button>
+          </div>
+        </div>
+        <div class="kdg-field kdg-ai-scope-section">
+          <div class="kdg-field-head"><strong>修改范围约束</strong></div>
+          <div class="kdg-ai-scopes" role="radiogroup" aria-label="修改范围约束">
+            <label class="kdg-ai-scope-option" data-checked="true">
+              <input type="radio" name="${this.uid}-ai-scope" data-ai-scope value="append" checked>
+              <span>仅增补与补全关联（不删改现有节点）</span>
+            </label>
+            <label class="kdg-ai-scope-option" data-checked="false">
+              <input type="radio" name="${this.uid}-ai-scope" data-ai-scope value="adjust">
+              <span>允许调整 / 合并已有节点</span>
+            </label>
+          </div>
+        </div>` : ''
+      const footer = `<div class="kdg-status" role="status" hidden></div><span class="kdg-ai-foot-hint" hidden></span><div class="kdg-ai-foot-actions"><button type="button" class="kdg-secondary" data-act="cancel">取消</button><button type="button" class="kdg-primary" data-act="generate">开始生成</button></div>`
+      const initialTitle = hasGraph ? 'AI智能生成' : 'AI智能创建'
+      const initialSubtitle = hasGraph
+        ? '在现有图谱基础上按需增补或优化，保留已沉淀结构'
+        : '根据知识库生成图谱，可补充要求提升生成效果'
+      const dialog = this.addDialog(initialTitle, `${modeSection}
+        <div class="kdg-field"><div class="kdg-field-head"><strong>参考资料</strong><small>（选填）</small></div>
           <button type="button" class="kdg-ai-drop" data-act="upload" aria-describedby="${this.uid}-drop-hint"><img src="${aiAsset('plus.svg')}" width="16" height="16" alt="">
-            <span><strong>课件/教学大纲等</strong><small id="${this.uid}-drop-hint">点击或拖拽上传 DOCX、PDF，单个文件小于 30 MB</small></span></button>
+            <span><strong class="kdg-ai-drop-title">课件/教学大纲等</strong><small id="${this.uid}-drop-hint">点击或拖拽上传 DOCX、PDF，单个文件小于 30 MB</small></span></button>
           <input type="file" class="kdg-file-input" multiple accept=".docx,.pdf" hidden><div class="kdg-files" aria-live="polite"></div></div>
-        <label class="kdg-field"><span class="kdg-field-head"><strong>补充要求</strong><small>（选填）</small></span>
+        <label class="kdg-field"><span class="kdg-field-head"><strong class="kdg-ai-req-label">补充要求</strong><small>（选填）</small></span>
           <textarea class="kdg-requirements" rows="3" placeholder="输入课程范围、知识重点或单元划分要求..."></textarea></label>`, footer,
-        '根据知识库生成图谱，可补充要求提升生成效果')
+        initialSubtitle)
       dialog.classList.add('kdg-ai-dialog')
       const close = dialog.querySelector('.kdg-dialog-head [data-act="cancel"]')
       close.innerHTML = `<img src="${aiAsset('close.svg')}" width="18" height="18" alt="">`
-      dialog.insertAdjacentHTML('beforeend', `<section class="kdg-ai-progress" aria-label="图谱生成进度" hidden>
+      dialog.querySelector('.kdg-dialog-foot').insertAdjacentHTML('beforebegin', `<section class="kdg-ai-progress" aria-label="图谱生成进度" hidden>
         <div class="kdg-ai-glow" aria-hidden="true">
           <div class="kdg-ai-glow-right"><div><span><img src="${aiAsset('glow-right.svg')}" alt=""></span></div></div>
           <div class="kdg-ai-glow-left"><div><span><img src="${aiAsset('glow-left.svg')}" alt=""></span></div></div>
@@ -1706,9 +1745,24 @@
         </div>
         <div class="kdg-ai-progress-main"><img class="kdg-ai-orb" alt="" width="100" height="100">
           <ol class="kdg-ai-steps">${aiSteps.map(step => `<li>${step}</li>`).join('')}</ol>
-          <p class="kdg-ai-progress-detail" role="status"></p></div></section>`)
-      this.draft = { files: [], error: '', progress: '', stage: 0 }
-      this.$('.kdg-requirements').value = this.graph?.requirements || ''
+          <p class="kdg-ai-progress-detail" role="status"></p></div></section>
+        <section class="kdg-ai-overwrite-confirm" aria-label="确认覆盖当前图谱" hidden></section>
+        <section class="kdg-ai-diff" aria-label="增量修改预览确认" hidden></section>`)
+      this.draft = {
+        hasGraph,
+        pointCount,
+        mode,
+        scope: 'append',
+        view: 'form',
+        requirements: '',
+        files: [],
+        error: '',
+        progress: '',
+        stage: 0,
+        diff: null,
+        selectedDiffIds: new Set(),
+      }
+      this.$('.kdg-requirements').value = ''
       const drop = dialog.querySelector('.kdg-ai-drop')
       const dragging = on => { if (!this.job) drop.toggleAttribute('data-dragging', on) }
       drop.addEventListener('dragenter', event => { event.preventDefault(); dragging(true) })
@@ -1721,10 +1775,289 @@
       })
       this.updateDraft()
     }
+    setAiMode(mode) {
+      if (!this.draft || !this.draft.hasGraph || this.job) return
+      if (mode !== 'incremental' && mode !== 'overwrite') return
+      if (this.draft.mode === mode) return
+      this.draft.mode = mode
+      this.draft.error = ''
+      this.updateDraft()
+    }
+    setAiScope(scope) {
+      if (!this.draft || !this.draft.hasGraph || this.job) return
+      if (scope !== 'append' && scope !== 'adjust') return
+      this.draft.scope = scope
+      this.draft.error = ''
+      this.updateDraft()
+    }
+    showOverwriteConfirm() {
+      if (!this.draft || !this.draft.hasGraph || this.job) return
+      this.draft.error = ''
+      this.draft.view = 'confirm-overwrite'
+      this.updateDraft()
+      this.$('[data-act="overwrite-back"]')?.focus({ preventScroll: true })
+    }
+    toggleDiffItem(id, checked) {
+      const diff = this.draft?.diff
+      if (!diff || this.job) return
+      const selected = this.draft.selectedDiffIds
+      if (checked) {
+        selected.add(id)
+        const item = diff.items.find(entry => entry.id === id)
+        if (item?.type === 'add-relation') {
+          if (item.fromAddId) selected.add(item.fromAddId)
+          if (item.toAddId) selected.add(item.toAddId)
+        }
+      } else {
+        selected.delete(id)
+        for (const entry of diff.items) {
+          if (entry.type === 'add-relation' && (entry.fromAddId === id || entry.toAddId === id)) {
+            selected.delete(entry.id)
+          }
+        }
+      }
+      this.draft.error = ''
+      this.updateDraft()
+    }
+    toggleDiffGroup(type, checked) {
+      const diff = this.draft?.diff
+      if (!diff || this.job) return
+      const groupItems = diff.items.filter(item => item.type === type)
+      for (const item of groupItems) {
+        if (checked) {
+          this.draft.selectedDiffIds.add(item.id)
+          if (item.type === 'add-relation') {
+            if (item.fromAddId) this.draft.selectedDiffIds.add(item.fromAddId)
+            if (item.toAddId) this.draft.selectedDiffIds.add(item.toAddId)
+          }
+        } else {
+          this.draft.selectedDiffIds.delete(item.id)
+          if (type === 'add-point') {
+            for (const rel of diff.items) {
+              if (rel.type === 'add-relation' && (rel.fromAddId === item.id || rel.toAddId === item.id)) {
+                this.draft.selectedDiffIds.delete(rel.id)
+              }
+            }
+          }
+        }
+      }
+      this.draft.error = ''
+      this.updateDraft()
+    }
+    toggleDiffAll(checked) {
+      const diff = this.draft?.diff
+      if (!diff || this.job) return
+      if (checked) this.draft.selectedDiffIds = new Set(diff.items.map(item => item.id))
+      else this.draft.selectedDiffIds.clear()
+      this.draft.error = ''
+      this.updateDraft()
+    }
+    renderOverwriteConfirm() {
+      const container = this.$('.kdg-ai-overwrite-confirm')
+      if (!container || !this.draft) return
+      const coursesCount = this.graph?.courses?.length || 0
+      const pointsCount = this.graphPointCount()
+      const domainCount = this.atlas ? this.atlas.domains.filter(d => !d.deleted).length : 0
+      const relCount = this.relations?.length || 0
+      container.innerHTML = `<div class="kdg-ai-confirm-card">
+        <div class="kdg-ai-confirm-banner">
+          <span class="kdg-ai-confirm-badge">高风险覆盖提示</span>
+          <strong>即将全量替换「${escape(this.graph?.major || this.input.major)}」当前图谱</strong>
+        </div>
+        <div class="kdg-ai-confirm-stats">
+          ${domainCount ? `<span><b>${domainCount}</b> 个知识领域</span>` : ''}
+          <span><b>${coursesCount}</b> 门课程</span>
+          <span><b>${pointsCount}</b> 个知识点</span>
+          <span><b>${relCount}</b> 条跨课程关联</span>
+        </div>
+        <p>选择「全新覆盖生成」将忽略当前图谱结构与已有手工修改，根据知识库与本次参考资料从零重新构建完整图谱，覆盖后无法撤销。</p>
+        <p class="kdg-ai-confirm-tip">如果仅需补充新知识点、补全跨课程关联或局部优化节点，建议点击「返回修改」并选用「基于当前图谱修改」。</p>
+      </div>`
+    }
+    renderDiffPreview() {
+      const container = this.$('.kdg-ai-diff')
+      const diff = this.draft?.diff
+      if (!container || !diff) return
+      const selected = this.draft.selectedDiffIds
+      const items = diff.items || []
+      const addPoints = items.filter(item => item.type === 'add-point')
+      const optNodes = items.filter(item => item.type === 'optimize-node')
+      const addRels = items.filter(item => item.type === 'add-relation')
+      const totalSelected = items.filter(item => selected.has(item.id)).length
+      const allChecked = items.length > 0 && totalSelected === items.length
+
+      const groups = [
+        { type: 'add-point', title: '新增知识点', badge: '+', tone: 'add', items: addPoints },
+        { type: 'optimize-node', title: '节点优化与合并', badge: '~', tone: 'opt', items: optNodes },
+        { type: 'add-relation', title: '跨课程关联补全', badge: '+', tone: 'rel', items: addRels },
+      ].filter(group => group.items.length > 0)
+
+      const renderItem = item => {
+        const checked = selected.has(item.id)
+        if (item.type === 'add-point') {
+          const location = [item.unitName, item.sectionName].filter(Boolean).join(' › ')
+          return `<label class="kdg-diff-item" data-selected="${checked}">
+            <input type="checkbox" data-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>
+            <div class="kdg-diff-item-body">
+              <div class="kdg-diff-item-top">
+                <span class="kdg-diff-tag is-add">+ 新增</span>
+                <strong>${escape(item.pointName)}</strong>
+                ${item.domainName ? `<span class="kdg-diff-domain">${escape(item.domainName)}</span>` : ''}
+              </div>
+              <div class="kdg-diff-item-meta">所属课程：${escape(item.courseName)}${location ? ` · 位置：${escape(location)}` : ''}</div>
+              ${item.description ? `<p class="kdg-diff-item-desc">${escape(item.description)}</p>` : ''}
+            </div>
+          </label>`
+        }
+        if (item.type === 'optimize-node') {
+          const location = [item.unitName, item.sectionName].filter(Boolean).join(' › ')
+          const beforeText = item.kind === 'merge'
+            ? (item.beforeNames || []).join(' + ')
+            : item.beforeName
+          return `<label class="kdg-diff-item" data-selected="${checked}">
+            <input type="checkbox" data-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>
+            <div class="kdg-diff-item-body">
+              <div class="kdg-diff-item-top">
+                <span class="kdg-diff-tag is-opt">${item.kind === 'merge' ? '~ 合并' : '~ 优化'}</span>
+                ${item.domainName ? `<span class="kdg-diff-domain">${escape(item.domainName)}</span>` : ''}
+              </div>
+              <div class="kdg-diff-compare">
+                <span class="kdg-diff-before">${escape(beforeText)}</span>
+                <span class="kdg-diff-arrow" aria-hidden="true">→</span>
+                <span class="kdg-diff-after">${escape(item.afterName)}</span>
+              </div>
+              <div class="kdg-diff-item-meta">所属课程：${escape(item.courseName)}${location ? ` · 位置：${escape(location)}` : ''}</div>
+              ${item.reason ? `<p class="kdg-diff-item-desc">${escape(item.reason)}</p>` : ''}
+            </div>
+          </label>`
+        }
+        return `<label class="kdg-diff-item" data-selected="${checked}">
+          <input type="checkbox" data-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>
+          <div class="kdg-diff-item-body">
+            <div class="kdg-diff-item-top kdg-diff-rel-line">
+              <span class="kdg-diff-tag is-rel">+ 关联</span>
+              <span class="kdg-diff-rel-node"><strong>${escape(item.fromPointName)}</strong><small>${escape(item.fromCourseName)}</small></span>
+              <span class="kdg-diff-rel-badge">${escape(item.label)}</span>
+              <span class="kdg-diff-rel-node"><strong>${escape(item.toPointName)}</strong><small>${escape(item.toCourseName)}</small></span>
+              ${item.fromAddId ? '<span class="kdg-diff-link-hint">关联新增点</span>' : ''}
+            </div>
+            ${item.reason ? `<p class="kdg-diff-item-desc">${escape(item.reason)}</p>` : ''}
+          </div>
+        </label>`
+      }
+
+      container.innerHTML = `<div class="kdg-diff-summary">
+          <div class="kdg-diff-stats">
+            <span class="kdg-diff-pill is-add">+${addPoints.length} 新增知识点</span>
+            ${diff.scope === 'adjust'
+              ? `<span class="kdg-diff-pill is-opt">~${optNodes.length} 节点优化</span>`
+              : '<span class="kdg-diff-pill is-guard">现有节点零删改</span>'}
+            <span class="kdg-diff-pill is-rel">+${addRels.length} 跨课程关联</span>
+          </div>
+          <label class="kdg-diff-select-all">
+            <input type="checkbox" data-diff-all ${allChecked ? 'checked' : ''}>
+            <span>全选（已选 ${totalSelected} / ${items.length} 项）</span>
+          </label>
+        </div>
+        <div class="kdg-diff-groups">
+          ${groups.length ? groups.map(group => {
+            const gSelected = group.items.filter(item => selected.has(item.id)).length
+            const gAll = gSelected === group.items.length
+            return `<section class="kdg-diff-group" data-group="${group.type}">
+              <header class="kdg-diff-group-head">
+                <label class="kdg-diff-group-check">
+                  <input type="checkbox" data-diff-group="${group.type}" ${gAll ? 'checked' : ''}>
+                  <span class="kdg-diff-group-mark is-${group.tone}">${group.badge}</span>
+                  <strong>${group.title}</strong>
+                </label>
+                <small>已选 ${gSelected} / ${group.items.length}</small>
+              </header>
+              <div class="kdg-diff-list">${group.items.map(renderItem).join('')}</div>
+            </section>`
+          }).join('') : '<p class="kdg-diff-empty">未检测到可增量应用的新增或优化项，请返回调整修改要求或补充参考资料。</p>'}
+        </div>`
+
+      const allBox = container.querySelector('[data-diff-all]')
+      if (allBox) allBox.indeterminate = totalSelected > 0 && totalSelected < items.length
+      for (const group of groups) {
+        const gSelected = group.items.filter(item => selected.has(item.id)).length
+        const gBox = container.querySelector(`[data-diff-group="${group.type}"]`)
+        if (gBox) gBox.indeterminate = gSelected > 0 && gSelected < group.items.length
+      }
+    }
     updateDraft() {
       if (!this.draft || !this.dialog) return
-      const { files, error, progress, stage } = this.draft
+      const { hasGraph, mode, scope, view, files, error, progress, stage, diff, selectedDiffIds } = this.draft
       const busy = Boolean(this.job)
+      const isIncremental = hasGraph && mode === 'incremental'
+      const isOverwrite = hasGraph && mode === 'overwrite'
+      const currentView = busy ? 'generating' : (view || 'form')
+      const pointCount = this.graphPointCount()
+      this.draft.pointCount = pointCount
+
+      // Dialog sizing & view attributes
+      this.dialog.toggleAttribute('data-generating', busy)
+      this.dialog.dataset.aiView = currentView
+      this.dialog.toggleAttribute('data-has-graph', hasGraph)
+
+      // Dynamic header title & subtitle
+      const titleEl = this.dialog.querySelector('.kdg-dialog-head h2')
+      const subEl = this.dialog.querySelector('.kdg-dialog-head p')
+      if (titleEl) {
+        if (currentView === 'preview') titleEl.textContent = '增量修改预览确认'
+        else if (currentView === 'confirm-overwrite') titleEl.textContent = '确认覆盖当前图谱？'
+        else titleEl.textContent = hasGraph ? 'AI智能生成' : 'AI智能创建'
+      }
+      if (subEl) {
+        if (currentView === 'preview') {
+          const total = diff?.items?.length || 0
+          subEl.textContent = `已生成 ${total} 项增量建议，请勾选要采纳的修改，未涉及的现有结构将完整保留`
+        } else if (currentView === 'confirm-overwrite') {
+          subEl.textContent = '全新覆盖生成将替换当前图谱中的全部节点与关联'
+        } else if (isIncremental) {
+          subEl.textContent = '在现有图谱基础上按需增补或优化，保留已沉淀结构'
+        } else if (isOverwrite) {
+          subEl.textContent = '根据知识库重新生成完整图谱，可补充要求提升生成效果'
+        } else {
+          subEl.textContent = '根据知识库生成图谱，可补充要求提升生成效果'
+        }
+      }
+
+      // Sync mode cards & scope constraint
+      this.dialog.querySelectorAll('[data-act="ai-mode"]').forEach(card => {
+        const active = card.dataset.mode === mode
+        card.setAttribute('aria-checked', String(active))
+        card.disabled = busy
+      })
+      const scopeSection = this.$('.kdg-ai-scope-section')
+      if (scopeSection) {
+        scopeSection.hidden = !isIncremental
+        scopeSection.querySelectorAll('[data-ai-scope]').forEach(input => {
+          const checked = input.value === scope
+          input.checked = checked
+          input.disabled = busy
+          input.closest('.kdg-ai-scope-option')?.setAttribute('data-checked', String(checked))
+        })
+      }
+
+      // Dynamic reference upload copy & requirement label/placeholder
+      const dropTitle = this.$('.kdg-ai-drop-title')
+      if (dropTitle) {
+        dropTitle.textContent = isIncremental
+          ? '增量参考资料（新课件 / 行业标准 / 教改大纲等）'
+          : '课件/教学大纲等'
+      }
+      const reqLabel = this.$('.kdg-ai-req-label')
+      if (reqLabel) reqLabel.textContent = isIncremental ? '修改要求' : '补充要求'
+      const reqInput = this.$('.kdg-requirements')
+      if (reqInput) {
+        reqInput.placeholder = isIncremental
+          ? '输入具体修改需求，例如：结合上传的新版大纲，补充前沿知识点，并建立与现有核心课程的跨课程关联...'
+          : '输入课程范围、知识重点或单元划分要求...'
+        reqInput.disabled = busy
+      }
+
+      // Uploaded files list
       this.$('.kdg-files').innerHTML = files.map((f, index) => {
         const [, base, ext] = String(f.name).match(/^(.*?)(\.[^.]+)?$/)
         const percent = f.state === 'reading' && Number.isFinite(f.percent) ? Math.round(f.percent) : null
@@ -1737,31 +2070,98 @@
           <div><strong title="${escape(f.name)}"><span>${escape(base)}</span>${escape(ext || '')}</strong><p>${meta}</p></div>
           <button type="button" class="kdg-ai-text-button" data-act="remove-file" data-index="${index}" aria-label="删除${escape(f.name)}" ${busy ? 'disabled' : ''}>删除</button></div>`
       }).join('')
+      this.$('[data-act="upload"]').disabled = busy
+
+      // Panels visibility
+      const scroll = this.dialog.querySelector('.kdg-dialog-scroll')
+      const foot = this.dialog.querySelector('.kdg-dialog-foot')
+      const progressView = this.$('.kdg-ai-progress')
+      const confirmView = this.$('.kdg-ai-overwrite-confirm')
+      const diffView = this.$('.kdg-ai-diff')
+
+      scroll.hidden = currentView !== 'form'
+      if (progressView) progressView.hidden = currentView !== 'generating'
+      if (confirmView) {
+        confirmView.hidden = currentView !== 'confirm-overwrite'
+        if (currentView === 'confirm-overwrite') this.renderOverwriteConfirm()
+      }
+      if (diffView) {
+        diffView.hidden = currentView !== 'preview'
+        if (currentView === 'preview') this.renderDiffPreview()
+      }
+      foot.hidden = currentView === 'generating'
+
+      // Footer error, hint & action buttons
       const status = this.$('.kdg-dialog-foot .kdg-status')
       status.textContent = error
       status.hidden = !error
       status.classList.toggle('kdg-error', Boolean(error))
-      this.$('[data-act="upload"]').disabled = busy
-      this.$('.kdg-requirements').disabled = busy
-      const generate = this.$('[data-act="generate"]')
-      generate.disabled = busy || !this.input.major || files.some(f => f.state !== 'ready')
-      // Generation replaces the form with the step view; closing the dialog aborts the request.
-      this.dialog.toggleAttribute('data-generating', busy)
-      const view = this.$('.kdg-ai-progress')
-      if (!view) return
-      view.hidden = !busy
-      this.dialog.querySelector('.kdg-dialog-scroll').hidden = busy
-      this.dialog.querySelector('.kdg-dialog-foot').hidden = busy
-      if (!busy) return
-      const orb = view.querySelector('.kdg-ai-orb')
+
+      const hint = this.$('.kdg-ai-foot-hint')
+      const actions = this.$('.kdg-ai-foot-actions')
+      const filesBusyOrBroken = files.some(f => f.state !== 'ready')
+      const canSubmit = !busy && Boolean(this.input.major) && !filesBusyOrBroken
+
+      if (currentView === 'form') {
+        if (hint) {
+          hint.classList.remove('is-info', 'is-warn')
+          if (isIncremental) {
+            hint.textContent = '基于当前图谱增量生成，生成后可预览变更再应用'
+            hint.classList.add('is-info')
+            hint.hidden = false
+          } else if (isOverwrite) {
+            hint.textContent = `将完全覆盖当前图谱数据（现有 ${pointCount} 个知识点将被替换）`
+            hint.classList.add('is-warn')
+            hint.hidden = false
+          } else {
+            hint.textContent = ''
+            hint.hidden = true
+          }
+        }
+        if (actions) {
+          const primaryLabel = isIncremental ? '开始优化' : isOverwrite ? '覆盖生成' : '开始生成'
+          const primaryClass = isOverwrite ? 'kdg-primary kdg-ai-danger' : 'kdg-primary'
+          actions.innerHTML = `<button type="button" class="kdg-secondary" data-act="cancel">取消</button><button type="button" class="${primaryClass}" data-act="generate" ${canSubmit ? '' : 'disabled'}>${primaryLabel}</button>`
+        }
+      } else if (currentView === 'confirm-overwrite') {
+        if (hint) {
+          hint.classList.remove('is-info', 'is-warn')
+          hint.textContent = '覆盖操作不可撤销，请确认'
+          hint.classList.add('is-warn')
+          hint.hidden = false
+        }
+        if (actions) {
+          actions.innerHTML = `<button type="button" class="kdg-secondary" data-act="overwrite-back">返回修改</button><button type="button" class="kdg-primary kdg-ai-danger" data-act="confirm-overwrite" ${canSubmit ? '' : 'disabled'}>确认覆盖生成</button>`
+        }
+      } else if (currentView === 'preview') {
+        const selectedCount = (diff?.items || []).filter(item => selectedDiffIds.has(item.id)).length
+        if (hint) {
+          hint.classList.remove('is-info', 'is-warn')
+          hint.textContent = selectedCount > 0 ? '未涉及的现有节点与结构将完整保留' : '请至少勾选 1 项变更后再应用'
+          hint.classList.add(selectedCount > 0 ? 'is-info' : 'is-warn')
+          hint.hidden = false
+        }
+        if (actions) {
+          actions.innerHTML = `<button type="button" class="kdg-secondary" data-act="diff-back">返回调整</button><button type="button" class="kdg-primary" data-act="diff-apply" ${selectedCount > 0 ? '' : 'disabled'}>应用所选修改${selectedCount > 0 ? ` (${selectedCount})` : ''}</button>`
+        }
+      }
+
+      if (!busy || !progressView) return
+      const orb = progressView.querySelector('.kdg-ai-orb')
       if (!orb.getAttribute('src')) orb.src = aiAsset('orb.gif')
-      view.querySelector('.kdg-ai-steps').style.setProperty('--kdg-ai-stage', stage)
-      view.querySelectorAll('.kdg-ai-steps li').forEach((item, index) => {
+      const steps = isIncremental ? aiIncrementalSteps : aiSteps
+      const list = progressView.querySelector('.kdg-ai-steps')
+      if (list.dataset.stepMode !== (isIncremental ? 'inc' : 'full')) {
+        list.dataset.stepMode = isIncremental ? 'inc' : 'full'
+        list.innerHTML = steps.map(step => `<li>${step}</li>`).join('')
+      }
+      list.style.setProperty('--kdg-ai-stage', stage)
+      list.querySelectorAll('li').forEach((item, index) => {
         item.dataset.offset = String(Math.max(-1, Math.min(4, index - stage)))
         if (index === stage) item.setAttribute('aria-current', 'step')
         else item.removeAttribute('aria-current')
       })
-      view.querySelector('.kdg-ai-progress-detail').textContent = progress
+      progressView.querySelector('.kdg-ai-progress-detail').textContent = progress
     }
     async readFiles(files) {
       const draft = this.draft
@@ -1792,19 +2192,49 @@
         if (active()) this.updateDraft()
       }
     }
-    async generate() {
-      if (!this.draft || this.job || this.$('[data-act="generate"]').disabled) return
+    async generate({ overwriteConfirmed = false } = {}) {
+      const trigger = overwriteConfirmed ? this.$('[data-act="confirm-overwrite"]') : this.$('[data-act="generate"]')
+      if (!this.draft || this.job || trigger?.disabled) return
       const draft = this.draft
+      const isIncremental = Boolean(draft.hasGraph && draft.mode === 'incremental' && this.graph)
       const job = this.job = new AbortController()
-      const requirements = this.$('.kdg-requirements').value.trim()
+      const requirements = (this.$('.kdg-requirements')?.value ?? draft.requirements ?? '').trim()
+      draft.requirements = requirements
       const files = draft.files.map(({ name, text }) => ({ name, text }))
-      const attachments = [...this.input.materials, ...files]
       draft.error = ''
       draft.stage = 0
-      draft.progress = '正在整理生成依据…'
+      draft.progress = isIncremental ? '正在解析当前图谱结构与参考资料…' : '正在整理生成依据…'
       this.updateDraft()
       this.$('.kdg-dialog-head [data-act="cancel"]')?.focus({ preventScroll: true })
       try {
+        if (isIncremental) {
+          const diff = await root.KnowledgeDomainModel.generateIncremental(this.graph, {
+            scope: draft.scope,
+            requirements,
+            userFiles: files,
+            atlas: this.atlas,
+          }, {
+            signal: job.signal,
+            delayMs: this.dialog ? 110 : 0,
+            onProgress: ({ message, completed }) => {
+              if (this.job !== job) return
+              draft.progress = message || '正在分析增量修改…'
+              draft.stage = Math.max(draft.stage, Math.min(3, completed))
+              this.updateDraft()
+            },
+          })
+          if (this.job !== job || !this.isConnected) return
+          this.job = null
+          draft.diff = diff
+          draft.selectedDiffIds = new Set((diff.items || []).map(item => item.id))
+          draft.view = 'preview'
+          draft.progress = ''
+          draft.stage = 0
+          this.updateDraft()
+          this.$('[data-act="diff-apply"]')?.focus({ preventScroll: true })
+          return
+        }
+        const attachments = [...this.input.materials, ...files]
         const { major, courses, relationSeeds, curriculumRevision } = this.input
         const graph = await root.KnowledgeDomainModel.generate({
           major, courses, relationSeeds, curriculumRevision, attachments, requirements
@@ -1831,8 +2261,33 @@
         draft.error = error.message || '生成未完成，请重试。'
         draft.progress = ''
         draft.stage = 0
+        draft.view = 'form'
         this.updateDraft()
         this.$('[data-act="generate"]')?.focus({ preventScroll: true })
+      }
+    }
+    applyIncrementalChanges() {
+      const draft = this.draft
+      if (!draft?.diff || this.job || !this.graph) return
+      const selectedIds = [...draft.selectedDiffIds]
+      if (!selectedIds.length) {
+        draft.error = '请至少勾选 1 项变更后再应用。'
+        this.updateDraft()
+        return
+      }
+      try {
+        const { graph } = root.KnowledgeDomainModel.applyIncrementalDiff(this.graph, draft.diff, selectedIds)
+        if (!validGraph(graph)) throw new Error('增量合并结果缺少有效课程结构，请重试。')
+        const nextFiles = [...new Set([...this.fileNames, ...(draft.diff.fileNames || [])])]
+        this.graph = graph
+        this.fileNames = nextFiles
+        this.save()
+        this.closeDialog()
+        this.renderWorkspace()
+        this.$('.kdg-graph-search-input')?.focus({ preventScroll: true })
+      } catch (error) {
+        draft.error = error.message || '应用增量修改失败，请重试。'
+        this.updateDraft()
       }
     }
     showSources() {
@@ -1972,10 +2427,21 @@
         const files = [...event.target.files]
         event.target.value = ''
         void this.readFiles(files)
+      } else if (event.target.matches('[data-ai-scope]')) {
+        this.setAiScope(event.target.value)
+      } else if (event.target.matches('[data-diff-item]')) {
+        this.toggleDiffItem(event.target.dataset.diffItem, event.target.checked)
+      } else if (event.target.matches('[data-diff-group]')) {
+        this.toggleDiffGroup(event.target.dataset.diffGroup, event.target.checked)
+      } else if (event.target.matches('[data-diff-all]')) {
+        this.toggleDiffAll(event.target.checked)
       }
     }
     onInput(event) {
       if (event.target.matches('.kdg-graph-search-input')) this.renderSearch()
+      else if (event.target.matches('.kdg-requirements') && this.draft) {
+        this.draft.requirements = event.target.value
+      }
     }
     setPointFilter(filter) {
       if (filter === 'cross-domain') this.setDomainsVisible(true)
@@ -2023,9 +2489,31 @@
         case 'create': this.createDialog(); break
         case 'import': this.importDialog(); break
         case 'cancel': this.closeDialog(); break
+        case 'ai-mode': this.setAiMode(target.dataset.mode); break
         case 'upload': this.$('.kdg-file-input').click(); break
         case 'remove-file': this.draft.files.splice(index, 1); this.updateDraft(); break
-        case 'generate': void this.generate(); break
+        case 'generate':
+          if (this.draft?.hasGraph && this.draft.mode === 'overwrite' && this.draft.view === 'form') this.showOverwriteConfirm()
+          else void this.generate()
+          break
+        case 'overwrite-back':
+          if (this.draft) {
+            this.draft.view = 'form'
+            this.draft.error = ''
+            this.updateDraft()
+            this.$('[data-act="generate"]')?.focus({ preventScroll: true })
+          }
+          break
+        case 'confirm-overwrite': void this.generate({ overwriteConfirmed: true }); break
+        case 'diff-back':
+          if (this.draft) {
+            this.draft.view = 'form'
+            this.draft.error = ''
+            this.updateDraft()
+            this.$('.kdg-requirements')?.focus({ preventScroll: true })
+          }
+          break
+        case 'diff-apply': this.applyIncrementalChanges(); break
         case 'sources': this.showSources(); break
         case 'history': this.toggleHistory(); break
         case 'retry-scene': void this.mountScene(); break
