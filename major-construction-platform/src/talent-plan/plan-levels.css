@@ -1,4 +1,4 @@
-/* 培养方案：版本 → 培养层次 → 课程分类（两级） */
+/* 培养方案：版本 → 培养班型 → 课程分类（两级） */
 .tpl-scope {
   --tpl-primary: #155ce8;
   --tpl-primary-soft: #eef4ff;
@@ -983,7 +983,8 @@
   text-decoration: underline;
 }
 
-/* 版本与层次管理 */
+/* 版本与班型管理 */
+.tpl-synced-dot{width:6px;height:6px;border-radius:50%;background:#059669;flex-shrink:0;margin-left:auto;box-shadow:0 0 0 2px #d1fae5}
 .tpl-vm-list {
   display: flex;
   flex-direction: column;
