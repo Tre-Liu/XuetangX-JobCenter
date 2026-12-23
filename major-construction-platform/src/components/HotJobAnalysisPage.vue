@@ -9,6 +9,20 @@ import { aiHotJobAnalysisAdvice } from '../mock/decision-center'
 
 type AiAnalysisTabKey = 'goals' | 'requirements' | 'courses'
 
+const emit = defineEmits<{
+  bringToTalentPlan: [payload: {
+    jobNames: string[]
+    jobs: Array<{
+      name: string
+      stage?: string
+      industryChain?: string
+      industrySegment?: string
+      abilities?: Array<{ id?: string; name: string; type?: string; description?: string }>
+    }>
+    title: string
+  }]
+}>()
+
 const activeAiAnalysis = aiHotJobAnalysisAdvice
 const activeAiAnalysisTab = ref<AiAnalysisTabKey>('goals')
 const activeAiHotJobPage = ref(1)
@@ -34,6 +48,17 @@ const reanalyzeAiHotJobs = () => {
   activeAiHotJobPage.value = 1
   aiJobAbilitiesExpanded.value = false
   aiTalentPlanAvailable.value = true
+}
+const bringHotJobsToTalentPlan = () => {
+  const jobs = activeAiAnalysis.hotJobs.map(job => ({
+    name: job.name,
+    stage: job.stage,
+    industryChain: job.industryChain,
+    industrySegment: job.industrySegment,
+    abilities: (job.abilities || []).map(a => ({ id: a.id, name: a.name, type: a.type, description: a.description }))
+  }))
+  const jobNames = jobs.map(job => job.name)
+  emit('bringToTalentPlan', { jobNames, jobs, title: activeAiAnalysis.title })
 }
 const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => values
   .map((value, index) => {
@@ -64,7 +89,10 @@ const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => val
       </header>
 
       <section class="ai-analysis-card ai-analysis-hot-jobs">
-        <h3>热门岗位分析</h3>
+        <div class="ai-analysis-hot-jobs-head">
+          <h3>热门岗位分析</h3>
+          <button type="button" class="ai-bring-renpei-inline" @click="bringHotJobsToTalentPlan">📊 带入人培修制定 →</button>
+        </div>
         <p>{{ activeAiAnalysis.industrySummary }}</p>
         <div class="ai-analysis-job-grid" aria-live="polite">
           <article

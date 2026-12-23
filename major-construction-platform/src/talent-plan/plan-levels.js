@@ -1,5 +1,5 @@
 /*
- * 培养方案：版本 → 培养层次 → 课程分类（两级）
+ * 培养方案：版本 → 培养班型 → 课程分类（两级）
  * 框架无关模块：静态 index.html（file://）与 Vue 入口共用。
  * 通过 data-tpl-region 标记的区域原地刷新，弹窗/菜单挂载在 body 下的独立浮层。
  */
@@ -25,8 +25,9 @@
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
   }
   const makeLevel = (id, name, type, quota, extra = {}) => ({
-    id, name, type, quota, tuition: DEFAULT_TUITION, partner: '', added: [], removed: [], overrides: {}, ...extra
+    id, name, type, quota, tuition: DEFAULT_TUITION, partner: '', added: [], removed: [], overrides: {}, syncedContent: null, ...extra
   })
+  const SYNC_STORAGE_KEY = 'major-construction.plan-levels-sync.v1'
 
   const state = {
     courses: [],
@@ -159,19 +160,19 @@
   const sidebarHtml = () => {
     const version = currentVersion()
     const level = currentLevel()
-    const versionItems = state.versions.map((v) => `<button type="button" role="menuitemradio" aria-checked="${v.id === version.id}" class="tpl-pop-item ${v.id === version.id ? 'on' : ''}" data-tpl-action="pick-version" data-id="${esc(v.id)}"><span>${esc(v.name)}</span><small>${v.levels.length}个层次</small></button>`).join('')
-    const levelNodes = version.levels.map((l) => `<button type="button" class="tpl-level-node ${l.id === level.id ? 'selected' : ''}" data-tpl-action="pick-level" data-id="${esc(l.id)}" ${l.id === level.id ? 'aria-current="true"' : ''} title="${esc(`${l.name} · ${l.type} · ${l.quota}人`)}"><span class="tpl-level-name">${esc(l.name)}</span></button>`).join('')
+    const versionItems = state.versions.map((v) => `<button type="button" role="menuitemradio" aria-checked="${v.id === version.id}" class="tpl-pop-item ${v.id === version.id ? 'on' : ''}" data-tpl-action="pick-version" data-id="${esc(v.id)}"><span>${esc(v.name)}</span><small>${v.levels.length}个班型</small></button>`).join('')
+    const levelNodes = version.levels.map((l) => `<button type="button" class="tpl-level-node ${l.id === level.id ? 'selected' : ''}" data-tpl-action="pick-level" data-id="${esc(l.id)}" ${l.id === level.id ? 'aria-current="true"' : ''} title="${esc(`${l.name} · ${l.type} · ${l.quota}人`)}"><span class="tpl-level-name">${esc(l.name)}</span>${l.syncedContent ? '<span class="tpl-synced-dot" title="已从人培智能修制定同步"></span>' : ''}</button>`).join('')
     return `<div class="tpl-scope tpl-sidebar" data-tpl-region="sidebar">
       <div class="tpl-version">
         <button class="talent-version-select tpl-version-btn ${state.versionMenu ? 'open' : ''}" type="button" data-tpl-action="toggle-version-menu" aria-haspopup="menu" aria-expanded="${state.versionMenu}" aria-label="当前培养方案版本：${esc(version.name)}">
           <span>${esc(version.name)}</span><span class="talent-version-chevron" aria-hidden="true"></span>
         </button>
-        ${state.versionMenu ? `<div class="tpl-version-pop" role="menu" aria-label="切换培养方案版本">${versionItems}<div class="tpl-pop-divider" role="separator"></div><button type="button" role="menuitem" class="tpl-pop-item tpl-pop-action" data-tpl-action="open-version-new">＋ 新建版本</button><button type="button" role="menuitem" class="tpl-pop-item tpl-pop-action" data-tpl-action="open-version-manager">版本与层次管理</button></div>` : ''}
+        ${state.versionMenu ? `<div class="tpl-version-pop" role="menu" aria-label="切换培养方案版本">${versionItems}<div class="tpl-pop-divider" role="separator"></div><button type="button" role="menuitem" class="tpl-pop-item tpl-pop-action" data-tpl-action="open-version-new">＋ 新建版本</button><button type="button" role="menuitem" class="tpl-pop-item tpl-pop-action" data-tpl-action="open-version-manager">版本与班型管理</button></div>` : ''}
       </div>
-      <div class="tpl-level-tree" role="group" aria-label="${esc(version.name)}的培养层次">
-        <div class="tpl-level-caption"><span>培养层次</span><button type="button" class="tpl-level-manage" data-tpl-action="open-version-manager" aria-label="管理版本与培养层次" title="版本与层次管理">管理</button></div>
+      <div class="tpl-level-tree" role="group" aria-label="${esc(version.name)}的培养班型">
+        <div class="tpl-level-caption"><span>培养班型</span><button type="button" class="tpl-level-manage" data-tpl-action="open-version-manager" aria-label="管理版本与培养班型" title="版本与班型管理">管理</button></div>
         ${levelNodes}
-        <button type="button" class="tpl-level-add" data-tpl-action="open-level-add" data-vid="${esc(version.id)}">＋ 添加层次</button>
+        <button type="button" class="tpl-level-add" data-tpl-action="open-level-add" data-vid="${esc(version.id)}">＋ 添加班型</button>
       </div>
     </div>`
   }
@@ -183,8 +184,8 @@
   }
 
   const srcMark = (course) => course.src === 'adjusted'
-    ? '<span class="tpl-src adjusted">本层次调整</span>'
-    : course.src === 'added' ? '<span class="tpl-src added">本层次新增</span>' : ''
+    ? '<span class="tpl-src adjusted">本班型调整</span>'
+    : course.src === 'added' ? '<span class="tpl-src added">本班型新增</span>' : ''
 
   const courseRow = (course, depth = 0) => `<tr class="tpl-course-row tpl-depth-${depth}">
       <td><input type="checkbox" aria-label="选择课程${esc(course.name)}"></td>
@@ -277,6 +278,7 @@
     return `<div class="talent-plan-page tpl-scope tpl-course-page" data-tpl-region="courses">
       <header class="talent-panel-head">${contextHtml()}<h2>课程管理</h2></header>
       <section class="tpl-course-body">
+        ${level.syncedContent ? `<div class="talent-sync-banner" role="status"><span>✓ 已由「人培智能修制定」同步更新 · ${esc(version.name)} › ${esc(level.name)}</span><small>新增 ${added} 门 · 调整 ${adjusted} 门 · 移除 ${removed} 门</small></div>` : ''}
         <div class="tpl-course-bar">
           <div class="tpl-tabs" role="tablist" aria-label="课程视图">${tab('all', `全部教务课程(${all.length})`)}${tab('type', '按课程类型')}${tab('term', '按开课学期')}</div>
           <div class="tpl-bar-actions">
@@ -372,17 +374,17 @@
         const gradeOptions = [['', '请选择适用年级'], ...[2028, 2027, 2026, 2025, 2024, 2023].map((y) => [`${y}级`, `${y}级${usedGrades.has(`${y}级`) ? '（已有版本）' : ''}`])]
         const rows = d.levels.map((l, i) => `<div class="tpl-level-row">
             <span class="tpl-level-row-index">${i + 1}</span>
-            ${input(`levels.${i}.name`, l.name, 'placeholder="层次名称，如：普通班" aria-label="层次名称"')}
-            ${select(`levels.${i}.type`, LEVEL_TYPES, l.type, 'aria-label="层次类型"')}
+            ${input(`levels.${i}.name`, l.name, 'placeholder="班型名称，如：普通班" aria-label="班型名称"')}
+            ${select(`levels.${i}.type`, LEVEL_TYPES, l.type, 'aria-label="班型类型"')}
             ${input(`levels.${i}.quota`, l.quota, 'type="number" min="0" placeholder="招生人数" aria-label="招生人数"')}
             <button type="button" class="tpl-link danger" data-tpl-action="vn-del-row" data-index="${i}" ${d.levels.length <= 1 ? 'disabled' : ''}>删除</button>
           </div>`).join('')
         return `${field('版本适用年级 <em>（按入学年份匹配学生）</em>', select('grade', gradeOptions, d.grade, 'data-tpl-rerender'))}
           ${field('版本名称', input('name', d.name, 'placeholder="如：2027版本"'))}
-          ${field('复制已有版本的培养目标、毕业要求与课程', select('copyFrom', state.versions.map((v) => [v.id, `${v.name}（${v.levels.length}个培养层次）`]), d.copyFrom, 'data-tpl-rerender'), '选择后自动带入该版本的培养层次设置，可在下方调整。')}
-          <div class="tpl-field"><label>培养层次 <em>（同一版本下并列，至少 1 个）</em></label>
+          ${field('复制已有版本的培养目标、毕业要求与课程', select('copyFrom', state.versions.map((v) => [v.id, `${v.name}（${v.levels.length}个培养班型）`]), d.copyFrom, 'data-tpl-rerender'), '选择后自动带入该版本的培养班型设置，可在下方调整。')}
+          <div class="tpl-field"><label>培养班型 <em>（同一版本下并列，至少 1 个）</em></label>
             <div class="tpl-level-rows">${rows}</div>
-            <button type="button" class="tpl-add-line" data-tpl-action="vn-add-row">＋ 添加培养层次</button>
+            <button type="button" class="tpl-add-line" data-tpl-action="vn-add-row">＋ 添加培养班型</button>
           </div>`
       }
       case 'version-edit':
@@ -391,14 +393,14 @@
         const { version } = findLevel(d.levelId || '') || { version: state.versions.find((v) => v.id === d.vid) }
         const sourceOptions = [['', '继承版本基线课程'], ...version.levels.filter((l) => l.id !== d.levelId).map((l) => [l.id, `复制「${l.name}」的课程调整`])]
         return `<div class="tpl-info"><span>所属版本</span><b>${esc(version.name)}</b><span class="tpl-muted">${esc(version.grade)}</span></div>
-          ${field('层次名称', input('name', d.name, 'placeholder="如：现代学徒制班" data-tpl-autofocus'))}
+          ${field('班型名称', input('name', d.name, 'placeholder="如：现代学徒制班" data-tpl-autofocus'))}
           <div class="tpl-grid2">
-            ${field('层次类型', select('type', LEVEL_TYPES, d.type))}
+            ${field('班型类型', select('type', LEVEL_TYPES, d.type))}
             ${field('招生人数', input('quota', d.quota, 'type="number" min="0" placeholder="如：40"'))}
             ${field('收费标准', input('tuition', d.tuition, 'placeholder="如：按学校统一收费标准"'))}
-            ${field('合作单位 <em>（选填）</em>', input('partner', d.partner, 'placeholder="校企合作类层次填写"'))}
+            ${field('合作单位 <em>（选填）</em>', input('partner', d.partner, 'placeholder="校企合作类班型填写"'))}
           </div>
-          ${d.levelId ? '' : field('课程设置来源', select('source', sourceOptions, d.source), '层次内的课程可单独调整，系统标记“本层次调整/新增”。')}`
+          ${d.levelId ? '' : field('课程设置来源', select('source', sourceOptions, d.source), '班型内的课程可单独调整，系统标记“本班型调整/新增”。')}`
       }
       case 'confirm':
         return `<div class="tpl-confirm">${modal.message}</div>`
@@ -415,17 +417,17 @@
             ${field('课程目标数', input('goals', d.goals, 'type="number" min="0"'))}
           </div>
           ${field('关联的AI课 <em>（选填）</em>', input('ai', d.ai, 'placeholder="如：智能建造施工技术-智能体"'))}
-          ${isAdded ? `<div class="tpl-hint">该课程为「${esc(level.name)}」新增课程，修改仅作用于本层次。</div>` : field('适用范围', radioCards('scope', [
-            ['level', '仅当前层次', `只作用于「${esc(level.name)}」，标记为本层次${modal.mode === 'edit' ? '调整' : '新增'}`],
-            ['version', '版本内全部层次', `写入${esc(currentVersion().name)}课程基线，各层次共享`]
+          ${isAdded ? `<div class="tpl-hint">该课程为「${esc(level.name)}」新增课程，修改仅作用于本班型。</div>` : field('适用范围', radioCards('scope', [
+            ['level', '仅当前班型', `只作用于「${esc(level.name)}」，标记为本班型${modal.mode === 'edit' ? '调整' : '新增'}`],
+            ['version', '版本内全部班型', `写入${esc(currentVersion().name)}课程基线，各班型共享`]
           ], d.scope))}`
       }
       case 'removed-list': {
         const level = currentLevel()
         const items = (level.removed || []).map((code) => state.courses.find((c) => c.code === code)).filter(Boolean)
         return items.length
-          ? `<p class="tpl-hint" style="margin:0 0 12px">以下课程已从「${esc(level.name)}」移除，其他层次不受影响。</p><ul class="tpl-removed-list">${items.map((c) => `<li><span class="tpl-code">${esc(c.code)}</span><b>${esc(c.name)}</b><span class="tpl-muted">${esc(catLabel(c.catId))} · ${esc(c.credit)}学分</span><button type="button" class="tpl-link" data-tpl-action="restore-course" data-code="${esc(c.code)}">恢复</button></li>`).join('')}</ul>`
-          : '<p class="tpl-muted">当前层次没有移除的课程。</p>'
+          ? `<p class="tpl-hint" style="margin:0 0 12px">以下课程已从「${esc(level.name)}」移除，其他班型不受影响。</p><ul class="tpl-removed-list">${items.map((c) => `<li><span class="tpl-code">${esc(c.code)}</span><b>${esc(c.name)}</b><span class="tpl-muted">${esc(catLabel(c.catId))} · ${esc(c.credit)}学分</span><button type="button" class="tpl-link" data-tpl-action="restore-course" data-code="${esc(c.code)}">恢复</button></li>`).join('')}</ul>`
+          : '<p class="tpl-muted">当前班型没有移除的课程。</p>'
       }
       case 'cat-form': {
         const parents = state.categories.filter((c) => c.id !== UNCAT)
@@ -444,15 +446,15 @@
   const versionManagerBody = () => `<div class="tpl-vm-list">${state.versions.map((v) => `
       <section class="tpl-vm-version ${v.id === state.versionId ? 'current' : ''}">
         <header>
-          <div class="tpl-vm-title"><strong>${esc(v.name)}</strong><span class="tpl-tag">${esc(v.grade)}</span><span class="tpl-muted">${v.levels.length} 个培养层次</span>${v.id === state.versionId ? '<span class="tpl-tag current">当前</span>' : ''}</div>
+          <div class="tpl-vm-title"><strong>${esc(v.name)}</strong><span class="tpl-tag">${esc(v.grade)}</span><span class="tpl-muted">${v.levels.length} 个培养班型</span>${v.id === state.versionId ? '<span class="tpl-tag current">当前</span>' : ''}</div>
           <div class="tpl-row-ops"><button type="button" class="tpl-link" data-tpl-action="open-version-edit" data-id="${esc(v.id)}">编辑</button><button type="button" class="tpl-link danger" data-tpl-action="open-version-delete" data-id="${esc(v.id)}" ${state.versions.length <= 1 ? 'disabled' : ''}>删除</button></div>
         </header>
         <ul class="tpl-vm-levels">${v.levels.map((l) => `<li>
             <div class="tpl-vm-level-main"><b>${esc(l.name)}</b><span class="tpl-tag type">${esc(l.type)}</span><span class="tpl-muted">${esc(l.quota)}人 · ${esc(l.tuition)}${l.partner ? ` · ${esc(l.partner)}` : ''}</span>
               ${(l.added.length || l.removed.length || Object.keys(l.overrides).length) ? `<span class="tpl-src adjusted">课程调整 ${l.added.length + l.removed.length + Object.keys(l.overrides).length}</span>` : ''}</div>
-            <div class="tpl-row-ops"><button type="button" class="tpl-link" data-tpl-action="open-level-edit" data-id="${esc(l.id)}">编辑</button><button type="button" class="tpl-link danger" data-tpl-action="open-level-delete" data-id="${esc(l.id)}" ${v.levels.length <= 1 ? 'disabled title="每个版本至少保留一个培养层次"' : ''}>删除</button></div>
+            <div class="tpl-row-ops"><button type="button" class="tpl-link" data-tpl-action="open-level-edit" data-id="${esc(l.id)}">编辑</button><button type="button" class="tpl-link danger" data-tpl-action="open-level-delete" data-id="${esc(l.id)}" ${v.levels.length <= 1 ? 'disabled title="每个版本至少保留一个培养班型"' : ''}>删除</button></div>
           </li>`).join('')}</ul>
-        <button type="button" class="tpl-add-line" data-tpl-action="open-level-add" data-vid="${esc(v.id)}">＋ 添加培养层次</button>
+        <button type="button" class="tpl-add-line" data-tpl-action="open-level-add" data-vid="${esc(v.id)}">＋ 添加培养班型</button>
       </section>`).join('')}</div>`
 
   const modalFooter = (modal) => {
@@ -564,7 +566,159 @@
     ? { levelId: level.id, vid, name: level.name, type: level.type, quota: String(level.quota), tuition: level.tuition, partner: level.partner || '' }
     : { levelId: '', vid, name: '', type: '普通班', quota: '', tuition: DEFAULT_TUITION, partner: '', source: '' }
 
-  const managerModal = () => ({ kind: 'version-manager', title: '版本与层次管理', size: 'lg' })
+  const managerModal = () => ({ kind: 'version-manager', title: '版本与班型管理', size: 'lg' })
+
+  const emitChange = (detail = {}) => {
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('talent-plan-levels-changed', {
+        detail: { version: currentVersion(), level: currentLevel(), ...detail }
+      }))
+    }
+  }
+
+  const persistSyncState = () => {
+    try {
+      if (typeof localStorage === 'undefined') return
+      const payload = {
+        versionId: state.versionId,
+        levelId: state.levelId,
+        expanded: state.expanded,
+        versions: state.versions
+      }
+      localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(payload))
+    } catch { /* ignore storage errors */ }
+  }
+
+  const restoreSyncState = () => {
+    try {
+      if (typeof localStorage === 'undefined') return
+      const raw = localStorage.getItem(SYNC_STORAGE_KEY)
+      if (!raw) return
+      const parsed = JSON.parse(raw)
+      if (parsed?.expanded && typeof parsed.expanded === 'object') {
+        state.expanded = { ...state.expanded, ...parsed.expanded }
+      }
+      if (Array.isArray(parsed?.versions) && parsed.versions.length) {
+        state.versions = parsed.versions
+        if (parsed.versionId && state.versions.some((v) => v.id === parsed.versionId)) state.versionId = parsed.versionId
+        const ver = currentVersion()
+        if (parsed.levelId && ver.levels.some((l) => l.id === parsed.levelId)) state.levelId = parsed.levelId
+        else state.levelId = ver.levels[0]?.id || ''
+        // Auto-expand categories containing synced/added courses so hard reload shows them immediately
+        for (const v of state.versions) {
+          for (const l of (v.levels || [])) {
+            for (const c of (l.added || [])) {
+              if (c.catId) {
+                state.expanded[c.catId] = true
+                const parentCat = findCat(c.catId)?.parent
+                if (parentCat) state.expanded[parentCat.id] = true
+              }
+            }
+          }
+        }
+      }
+    } catch { /* ignore invalid sync state */ }
+  }
+
+  const syncPublishedPlan = (payload = {}) => {
+    const versionName = String(payload.versionName || '').trim() || currentVersion().name
+    const grade = String(payload.grade || '').trim() || (versionName.match(/\d{4}/) ? `${versionName.match(/\d{4}/)[0]}级` : currentVersion().grade)
+    let version = state.versions.find((v) => v.id === payload.versionId || v.name === versionName)
+    if (!version) {
+      const baseVer = currentVersion()
+      version = {
+        id: nextId('v'),
+        name: versionName,
+        grade,
+        levels: baseVer.levels.map((l) => makeLevel(nextId('l'), l.name, l.type, l.quota, {
+          tuition: l.tuition, partner: l.partner,
+          added: clone(l.added || []), removed: clone(l.removed || []), overrides: clone(l.overrides || [])
+        }))
+      }
+      state.versions.unshift(version)
+    }
+    let level = version.levels.find((l) => l.id === payload.levelId || l.name === payload.levelName)
+    if (!level) {
+      const levelName = String(payload.levelName || '普通班').trim() || '普通班'
+      level = makeLevel(nextId('l'), levelName, LEVEL_TYPES.includes(levelName) ? levelName : '普通班', 60)
+      version.levels.push(level)
+    }
+    const existingCodes = allCodes(level)
+    for (const c of (payload.coursesToAdd || [])) {
+      const code = String(c.code || '').trim() || autoCode(level)
+      const catId = catForRow(c.type || '专业核心必修', c.college || '建筑工程学院')
+      const row = {
+        code,
+        name: String(c.name || '').trim(),
+        ai: c.ai || `${c.name}-智能体`,
+        team: String(c.college || '建筑工程学院'),
+        credit: String(c.credits ?? 2),
+        term: String(c.semester || '第4学期'),
+        goals: String(c.goals || 3),
+        catId: catId === UNCAT ? 'pro-core' : catId
+      }
+      if (!row.name) continue
+      const idx = level.added.findIndex((x) => x.code === code || x.name === row.name)
+      if (idx >= 0) level.added[idx] = row
+      else if (!existingCodes.has(code)) { level.added.push(row); existingCodes.add(code) }
+      else level.overrides[code] = { name: row.name, credit: row.credit, term: row.term, catId: row.catId, team: row.team }
+      state.expanded[row.catId] = true
+      const parentCat = findCat(row.catId)?.parent
+      if (parentCat) state.expanded[parentCat.id] = true
+    }
+    for (const c of (payload.coursesToUpgrade || [])) {
+      const base = state.courses.find((x) => x.code === c.code || x.name === c.oldName || x.name === c.name)
+      if (base) {
+        level.overrides[base.code] = {
+          ...(level.overrides[base.code] || {}),
+          name: c.newName || c.name || base.name,
+          credit: String(c.credits ?? base.credit),
+          term: String(c.semester || base.term)
+        }
+      } else if (c.newName || c.name) {
+        const code = String(c.code || '').trim() || autoCode(level)
+        if (!level.added.some((x) => x.code === code)) {
+          level.added.push({
+            code,
+            name: c.newName || c.name,
+            ai: `${c.newName || c.name}-智能体`,
+            team: String(c.college || '建筑工程学院'),
+            credit: String(c.credits ?? 3),
+            term: String(c.semester || '第5学期'),
+            goals: '3',
+            catId: 'pro-core'
+          })
+        }
+      }
+    }
+    for (const c of (payload.coursesToRemove || [])) {
+      const base = state.courses.find((x) => x.code === c.code || x.name === c.name)
+      if (base && !level.removed.includes(base.code)) {
+        level.removed.push(base.code)
+        delete level.overrides[base.code]
+      }
+    }
+    level.syncedContent = {
+      planId: payload.planId || '',
+      planName: payload.planName || '',
+      versionName: version.name,
+      levelName: level.name,
+      syncedAt: payload.syncedAt || new Date().toISOString(),
+      goalsOverview: payload.goalsOverview || '',
+      goals: Array.isArray(payload.goals) ? clone(payload.goals) : [],
+      requirementsOverview: payload.requirementsOverview || '',
+      requirements: Array.isArray(payload.requirements) ? clone(payload.requirements) : [],
+      goalMatrixRows: Array.isArray(payload.goalMatrixRows) ? clone(payload.goalMatrixRows) : [],
+      courseSupportMatrix: Array.isArray(payload.courseSupportMatrix) ? clone(payload.courseSupportMatrix) : [],
+      coverageSummary: payload.coverageSummary ? clone(payload.coverageSummary) : null
+    }
+    state.versionId = version.id
+    state.levelId = level.id
+    persistSyncState()
+    refreshRegions()
+    emitChange({ reason: 'sync-published', syncedContent: level.syncedContent })
+    return { version, level }
+  }
 
   const submitModal = () => {
     syncDraft()
@@ -579,8 +733,8 @@
         if (!d.grade) return fail('请选择版本适用年级')
         if (!name) return fail('请填写版本名称')
         if (state.versions.some((v) => v.name === name)) return fail(`已存在「${name}」，请更换版本名称`)
-        if (!levels.length) return fail('请至少填写一个培养层次名称')
-        if (new Set(levels.map((l) => l.name.trim())).size !== levels.length) return fail('同一版本下的培养层次名称不能重复')
+        if (!levels.length) return fail('请至少填写一个培养班型名称')
+        if (new Set(levels.map((l) => l.name.trim())).size !== levels.length) return fail('同一版本下的培养班型名称不能重复')
         const source = state.versions.find((v) => v.id === d.copyFrom)
         const version = { id: nextId('v'), name, grade: d.grade, levels: levels.map((l) => {
           const from = source && l.sourceId ? source.levels.find((x) => x.id === l.sourceId) : null
@@ -589,8 +743,10 @@
         state.versions.unshift(version)
         switchVersion(version.id)
         modal.returnTo ? openModal(managerModal(), true) : closeModal()
+        persistSyncState()
         refreshRegions()
-        toast(`已创建${name}，含 ${version.levels.length} 个培养层次`)
+        emitChange({ reason: 'version-created' })
+        toast(`已创建${name}，含 ${version.levels.length} 个培养班型`)
         return
       }
       case 'version-edit': {
@@ -601,29 +757,33 @@
         version.name = name
         version.grade = d.grade.trim() || version.grade
         backOrClose()
+        persistSyncState()
         refreshRegions()
+        emitChange({ reason: 'version-edited' })
         toast('已保存版本信息')
         return
       }
       case 'level-form': {
         const version = state.versions.find((v) => v.id === d.vid)
         const name = d.name.trim()
-        if (!name) return fail('请填写层次名称')
+        if (!name) return fail('请填写班型名称')
         if (version.levels.some((l) => l.id !== d.levelId && l.name === name)) return fail(`${version.name}下已有「${name}」`)
         const values = { name, type: d.type, quota: Number(d.quota) || 0, tuition: d.tuition.trim() || DEFAULT_TUITION, partner: d.partner.trim() }
         if (d.levelId) {
           Object.assign(version.levels.find((l) => l.id === d.levelId), values)
-          toast('已保存培养层次')
+          toast('已保存培养班型')
         } else {
           const from = version.levels.find((l) => l.id === d.source)
           const level = makeLevel(nextId('l'), name, values.type, values.quota, { tuition: values.tuition, partner: values.partner, ...(from ? { added: clone(from.added), removed: clone(from.removed), overrides: clone(from.overrides) } : {}) })
           version.levels.push(level)
           state.versionId = version.id
           state.levelId = level.id
-          toast(`已在${version.name}下添加培养层次：${name}`)
+          toast(`已在${version.name}下添加培养班型：${name}`)
         }
         backOrClose()
+        persistSyncState()
         refreshRegions()
+        emitChange({ reason: 'level-saved' })
         return
       }
       case 'confirm': {
@@ -704,14 +864,18 @@
     'pick-version': (el) => {
       state.versionMenu = false
       switchVersion(el.dataset.id)
+      persistSyncState()
       refreshRegions()
+      emitChange({ reason: 'pick-version' })
       toast(`已切换到${currentVersion().name} › ${currentLevel().name}`)
     },
     'pick-level': (el) => {
       if (state.levelId === el.dataset.id) return
       state.levelId = el.dataset.id
+      persistSyncState()
       refreshRegions()
-      toast(`当前培养层次：${currentLevel().name}`)
+      emitChange({ reason: 'pick-level' })
+      toast(`当前培养班型：${currentLevel().name}`)
     },
     'open-version-manager': () => { state.versionMenu = false; refreshRegions(['sidebar']); openModal(managerModal(), !!state.modal) },
     'open-version-new': () => {
@@ -729,32 +893,36 @@
     'open-version-delete': (el) => {
       const v = state.versions.find((x) => x.id === el.dataset.id)
       if (state.versions.length <= 1) return toast('至少保留一个版本')
-      confirmModal('删除版本', `确认删除<b>${esc(v.name)}</b>？该版本下的 ${v.levels.length} 个培养层次及其课程调整将一并移除，删除后不可恢复。`, '确认删除', () => {
+      confirmModal('删除版本', `确认删除<b>${esc(v.name)}</b>？该版本下的 ${v.levels.length} 个培养班型及其课程调整将一并移除，删除后不可恢复。`, '确认删除', () => {
         state.versions = state.versions.filter((x) => x.id !== v.id)
         if (state.versionId === v.id) switchVersion(state.versions[0].id)
         openModal(managerModal(), true)
+        persistSyncState()
         refreshRegions()
+        emitChange({ reason: 'version-deleted' })
         toast(`已删除${v.name}`)
       }, managerModal)
     },
     'open-level-add': (el) => {
       const vid = el.dataset.vid || state.versionId
       const fromManager = state.modal && state.modal.kind === 'version-manager'
-      openModal({ kind: 'level-form', title: '添加培养层次', submitLabel: '添加', returnTo: fromManager ? managerModal : null, draft: levelDraft(vid) }, fromManager)
+      openModal({ kind: 'level-form', title: '添加培养班型', submitLabel: '添加', returnTo: fromManager ? managerModal : null, draft: levelDraft(vid) }, fromManager)
     },
     'open-level-edit': (el) => {
       const found = findLevel(el.dataset.id)
-      openModal({ kind: 'level-form', title: '编辑培养层次', returnTo: managerModal, draft: levelDraft(found.version.id, found.level) }, true)
+      openModal({ kind: 'level-form', title: '编辑培养班型', returnTo: managerModal, draft: levelDraft(found.version.id, found.level) }, true)
     },
     'open-level-delete': (el) => {
       const { version, level } = findLevel(el.dataset.id)
-      if (version.levels.length <= 1) return toast('每个版本至少保留一个培养层次')
-      confirmModal('删除培养层次', `确认删除${esc(version.name)}下的<b>${esc(level.name)}</b>？该层次的课程调整与班级归属将一并移除，删除后不可恢复。`, '确认删除', () => {
+      if (version.levels.length <= 1) return toast('每个版本至少保留一个培养班型')
+      confirmModal('删除培养班型', `确认删除${esc(version.name)}下的<b>${esc(level.name)}</b>？该班型的课程调整与班级归属将一并移除，删除后不可恢复。`, '确认删除', () => {
         version.levels = version.levels.filter((l) => l.id !== level.id)
         if (state.levelId === level.id) state.levelId = version.levels[0].id
         openModal(managerModal(), true)
+        persistSyncState()
         refreshRegions()
-        toast(`已删除培养层次：${level.name}`)
+        emitChange({ reason: 'level-deleted' })
+        toast(`已删除培养班型：${level.name}`)
       }, managerModal)
     },
     'vn-add-row': () => { syncDraft(); state.modal.draft.levels.push({ name: '', type: '普通班', quota: '' }); renderModal() },
@@ -765,6 +933,7 @@
       const isTerm = id.startsWith('term-')
       const open = isTerm ? state.expanded[id] !== false : !!state.expanded[id]
       state.expanded[id] = !open
+      persistSyncState()
       refreshRegions(['courses'])
     },
     'apply-search': () => {
@@ -789,7 +958,7 @@
       const level = currentLevel()
       const course = levelCourses(level).find((c) => c.code === el.dataset.code)
       if (!course) return
-      confirmModal('移除课程', `确认从<b>${esc(level.name)}</b>移除「${esc(course.name)}」？${course.src === 'added' ? '该课程为本层次新增，移除后需重新添加。' : '其他培养层次不受影响，可在“已移除”中恢复。'}`, '确认移除', () => {
+      confirmModal('移除课程', `确认从<b>${esc(level.name)}</b>移除「${esc(course.name)}」？${course.src === 'added' ? '该课程为本班型新增，移除后需重新添加。' : '其他培养班型不受影响，可在“已移除”中恢复。'}`, '确认移除', () => {
         if (course.src === 'added') level.added = level.added.filter((c) => c.code !== course.code)
         else { level.removed.push(course.code); delete level.overrides[course.code] }
         closeModal()
@@ -931,6 +1100,7 @@
     }, { passive: false })
   }
 
+  restoreSyncState()
   install()
 
   global.TalentPlanLevels = {
@@ -943,6 +1113,11 @@
     termNumbers,
     getState: () => state,
     currentVersion,
-    currentLevel
+    currentLevel,
+    syncPublishedPlan,
+    getSyncedContent: (levelId) => {
+      const found = levelId ? findLevel(levelId)?.level : currentLevel()
+      return found?.syncedContent || null
+    }
   }
 })(typeof window !== 'undefined' ? window : globalThis)

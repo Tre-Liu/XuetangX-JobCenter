@@ -67,6 +67,15 @@
        s.mode=record.standard?'standard':'plan';s.selected=record.standard?[record.source.id]:[record.source.id,record.target.id];s.standardId=record.standard?record.target.id:'';s.query='';s.level=''
        s.report=M.copy(record);s.message='';this.render();this.scrollTopView()
      }
+     if(action==='add-to-renpei'||action==='add-report-to-renpei'){
+       event.stopPropagation()
+       const plan=action==='add-to-renpei'?this.records().find(p=>p.id===button.dataset.id):(s.report?.target?.kind==='standard'?s.report?.source:s.report?.target)||s.report?.source
+       if(!plan)return
+       try{localStorage.setItem('major-construction.renpei-handoff.v1',JSON.stringify({type:'benchmark',plan}))}catch{/* ignore */}
+       this.dispatchEvent(new CustomEvent('talent-compare-add-reference',{bubbles:true,composed:true,detail:{plan}}))
+       this.notify(`已将「${plan.school} · ${plan.major}」加入人培修制定参考`)
+       return
+     }
      if(action==='export'){
        const blob=new Blob([M.exportHtml(s.report)],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`培养方案对比分析报告_${s.report.source.year}_${s.report.target.year}.html`;this.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);this.notify('分析报告已导出，可用浏览器打开并打印为PDF')
      }

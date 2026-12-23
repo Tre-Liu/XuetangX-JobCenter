@@ -230,6 +230,10 @@
   object-fit: cover;
 }
 
+.app-shell:has(talent-plan-workbench) .support-avatar.global-ai-assistant {
+  display: none;
+}
+
 .support-avatar.active,
 .support-avatar:hover,
 .support-avatar:focus-visible {

@@ -56,7 +56,7 @@ test('sidebar nests levels under the selected version', () => {
   const versionAt = html.indexOf('tpl-version-btn')
   const treeAt = html.indexOf('tpl-level-tree')
   assert.ok(versionAt >= 0 && treeAt > versionAt)
-  assert.match(html, /aria-label="2026版本的培养层次"/)
+  assert.match(html, /aria-label="2026版本的培养班型"/)
   assert.equal((html.match(/data-tpl-action="pick-level"/g) || []).length, 2)
   assert.match(html, /data-tpl-action="open-level-add"/)
 })

@@ -4827,14 +4827,135 @@ const removeCourseTaskItem = (jobId: string, taskName: string) => {
 const courseModelUrl = computed(() => {
   return buildStandaloneViewUrl('course-model')
 })
+type TalentPlanSyncedContent = {
+  planId?: string
+  planName?: string
+  versionName?: string
+  levelName?: string
+  syncedAt?: string
+  goalsOverview?: string
+  goals?: string[]
+  requirementsOverview?: string
+  requirements?: Array<{ code: string; text: string; children: string[] }>
+  goalMatrixRows?: Array<{ code: string; label: string; title: string; goals: number[] }>
+  courseSupportMatrix?: Array<{
+    code: string
+    name: string
+    credits: number
+    semester: string
+    tag: string
+    cells: Array<{ jobId: string; jobName: string; level: string; count: number; abilityNames: string[] }>
+  }>
+  coverageSummary?: {
+    baselinePct: number
+    projectedPct: number
+    covered: number
+    total: number
+    confirmedRelations: number
+    jobs: Array<{ id: string; name: string }>
+  } | null
+}
 type TalentPlanLevelsApi = {
   setCourses: (rows: readonly (readonly string[])[]) => void
   sidebarHtml: () => string
   contextHtml: () => string
   courseHtml: () => string
+  getSyncedContent?: (levelId?: string) => TalentPlanSyncedContent | null
+  refresh?: () => void
 }
 const talentLevels = (globalThis as unknown as { TalentPlanLevels: TalentPlanLevelsApi }).TalentPlanLevels
 talentLevels.setCourses(talentCourses as unknown as string[][])
+const syncedTalentContent = ref<TalentPlanSyncedContent | null>(talentLevels.getSyncedContent?.() || null)
+const refreshSyncedTalentContent = () => {
+  syncedTalentContent.value = talentLevels.getSyncedContent?.() || null
+  if (syncedTalentContent.value?.requirements?.length) {
+    savedGraduationRequirementState.value = createGraduationRequirementDraft(
+      syncedTalentContent.value.requirementsOverview || graduationOverview,
+      syncedTalentContent.value.requirements
+    )
+  } else {
+    savedGraduationRequirementState.value = createGraduationRequirementDraft(
+      graduationOverview,
+      graduationRequirements
+    )
+  }
+}
+refreshSyncedTalentContent()
+const displayTalentGoalOverview = computed(() =>
+  syncedTalentContent.value?.goalsOverview || talentGoalOverview
+)
+const displayTalentGoals = computed(() =>
+  syncedTalentContent.value?.goals?.length ? syncedTalentContent.value.goals : talentGoals
+)
+const displayMatrixGoals = computed(() => {
+  const count = displayTalentGoals.value.length
+  return count ? Array.from({ length: count }, (_, i) => i + 1) : matrixGoals
+})
+const displayMatrixRows = computed(() =>
+  syncedTalentContent.value?.goalMatrixRows?.length ? syncedTalentContent.value.goalMatrixRows : matrixRows
+)
+const displayCourseSupportMatrix = computed(() =>
+  syncedTalentContent.value?.courseSupportMatrix || []
+)
+const displayCoverageSummary = computed(() =>
+  syncedTalentContent.value?.coverageSummary || null
+)
+const renpeiHandoffToast = ref('')
+let renpeiHandoffTimer: number | undefined
+const showRenpeiHandoffToast = (message: string) => {
+  renpeiHandoffToast.value = message
+  if (renpeiHandoffTimer !== undefined) window.clearTimeout(renpeiHandoffTimer)
+  renpeiHandoffTimer = window.setTimeout(() => { renpeiHandoffToast.value = '' }, 4200)
+}
+const dispatchRenpeiHandoff = (payload: Record<string, unknown>, _toastMessage: string) => {
+  const enriched = {
+    ...payload,
+    handoffId: `hf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  }
+  try {
+    window.localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify(enriched))
+  } catch { /* ignore */ }
+  aiSuggestionPanelOpen.value = false
+  openTalentSubsystem('ai')
+  nextTick(() => {
+    window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: enriched }))
+  })
+}
+const handoffBenchmarkToRenpei = (plan: Record<string, unknown>) => {
+  const school = String(plan.school || '标杆院校')
+  const major = String(plan.major || plan.name || '')
+  dispatchRenpeiHandoff(
+    { type: 'benchmark', plan },
+    `已将「${school} · ${major}」加入人培智能修制定「其他人培」依据`
+  )
+}
+const handoffJobsToRenpei = (payload: {
+  jobNames: string[]
+  jobs?: Array<Record<string, unknown>>
+  title: string
+}) => {
+  dispatchRenpeiHandoff(
+    { type: 'industry-jobs', jobNames: payload.jobNames, jobs: payload.jobs || [] },
+    `已将「${payload.title}」推荐岗位带入人培智能修制定「产业数据」依据`
+  )
+}
+const handleTalentPlanSync = (payload: Record<string, unknown>) => {
+  talentPlanCreated.value = true
+  talentPlanModules.value = {
+    goals: true,
+    requirements: true,
+    courses: true,
+    goalRequirementMatrix: true,
+    courseRequirementMatrix: true
+  }
+  refreshSyncedTalentContent()
+  const ver = String(payload.versionName || '2026版本')
+  const lvl = String(payload.levelName || '普通班')
+  showRenpeiHandoffToast(`已同步至左侧「建设成果 › ${ver} › ${lvl}」`)
+}
+const handleTalentLevelsChanged = () => {
+  refreshSyncedTalentContent()
+}
 const handleTalentLevelHostClick = (event: MouseEvent) => {
   const target = event.target instanceof Element ? event.target : null
   if (target?.closest('[data-course-name-model], [data-open-course-model]')) openCourseModelPage()
@@ -6759,13 +6880,17 @@ onMounted(() => {
   window.addEventListener('resize', updateAbilityLines)
   window.addEventListener('resize', updateGraphLines)
   window.addEventListener('resize', updateGraphAbilityLines)
+  refreshSyncedTalentContent()
   window.addEventListener('storage', handleIndustryResearchStorage)
+  window.addEventListener('talent-plan-levels-changed', handleTalentLevelsChanged)
   updateAbilityLines()
   updateGraphLines()
   updateGraphAbilityLines()
 })
 
 onBeforeUnmount(() => {
+  if (renpeiHandoffTimer !== undefined) window.clearTimeout(renpeiHandoffTimer)
+  window.removeEventListener('talent-plan-levels-changed', handleTalentLevelsChanged)
   cancelJobMatching()
   cleanupPortraitCompetencyExplorer()
   document.body.classList.remove('portrait-competency-modal-open')
@@ -7680,6 +7805,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <button
+      v-show="!(currentModule === '人才方案管理' && (activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'))"
       class="support-avatar global-ai-assistant"
       :class="{ active: aiSuggestionPanelOpen }"
       type="button"
@@ -8709,7 +8835,8 @@ onBeforeUnmount(() => {
         </aside>
 
         <section v-if="currentModule === '人才方案管理'" class="canvas-card">
-          <TalentPlanWorkspace v-if="activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'" :mode="activeTalentSubsystem === 'results' ? 'results' : 'workbench'" :actor="{ id: 'local-professional-lead', name: '专业负责人', role: 'professional-lead' }" :identity-preview="true" @navigate="handleTalentPlanNavigate" />
+          <div v-if="renpeiHandoffToast" class="renpei-handoff-toast" role="status">{{ renpeiHandoffToast }}</div>
+          <TalentPlanWorkspace v-if="activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'" :mode="activeTalentSubsystem === 'results' ? 'results' : 'workbench'" :actor="{ id: 'local-professional-lead', name: '专业负责人', role: 'professional-lead' }" :identity-preview="true" @navigate="handleTalentPlanNavigate" @sync="handleTalentPlanSync" />
           <div v-else-if="activeTalentSubsystem === 'research'" class="talent-subsystem-page talent-research-page">
             <header class="talent-subsystem-head">
               <h2>人才培养方案调研</h2>
@@ -8750,24 +8877,33 @@ onBeforeUnmount(() => {
                   <div v-if="filteredResearchPlanResults.length === 0" class="research-empty-result">
                     暂无匹配的人才培养方案，请调整学校、专业或年份后重试。
                   </div>
-                  <button
+                  <div
                     v-for="plan in paginatedResearchPlanResults"
                     :key="plan.id"
-                    type="button"
-                    class="research-result-card"
-                    @click="openResearchPlanPreview(plan.id)"
+                    class="research-result-card-wrap"
                   >
-                    <div>
-                      <strong>{{ plan.name }}</strong>
-                      <p>{{ plan.summary }}</p>
-                      <span>{{ plan.school }} · {{ plan.major }} · {{ plan.type }}</span>
-                    </div>
-                    <dl>
-                      <div><dt>年份</dt><dd>{{ plan.year }}</dd></div>
-                      <div><dt>页数</dt><dd>{{ plan.pages }}页</dd></div>
-                      <div><dt>更新</dt><dd>{{ plan.updatedAt }}</dd></div>
-                    </dl>
-                  </button>
+                    <button
+                      type="button"
+                      class="research-result-card"
+                      @click="openResearchPlanPreview(plan.id)"
+                    >
+                      <div>
+                        <strong>{{ plan.name }}</strong>
+                        <p>{{ plan.summary }}</p>
+                        <span>{{ plan.school }} · {{ plan.major }} · {{ plan.type }}</span>
+                      </div>
+                      <dl>
+                        <div><dt>年份</dt><dd>{{ plan.year }}</dd></div>
+                        <div><dt>页数</dt><dd>{{ plan.pages }}页</dd></div>
+                        <div><dt>更新</dt><dd>{{ plan.updatedAt }}</dd></div>
+                      </dl>
+                    </button>
+                    <button
+                      type="button"
+                      class="research-add-renpei-btn"
+                      @click.stop="handoffBenchmarkToRenpei(plan)"
+                    >＋ 加入修制定参考</button>
+                  </div>
                 </div>
                 <nav v-if="filteredResearchPlanResults.length" class="pagination research-results-pagination" aria-label="人才培养方案搜索结果分页">
                   <span>共 {{ filteredResearchPlanResults.length }} 条 · 每页 {{ researchResultPageSize }} 条</span>
@@ -8786,12 +8922,17 @@ onBeforeUnmount(() => {
                   <span>{{ selectedResearchPlan.school }} · {{ selectedResearchPlan.year }}</span>
                   <h3>{{ selectedResearchPlan.name }}</h3>
                 </div>
+                <button
+                  type="button"
+                  class="research-add-renpei-btn preview-action"
+                  @click="handoffBenchmarkToRenpei(selectedResearchPlan)"
+                >＋ 加入修制定参考</button>
               </div>
               <TalentPdfPreview :key="selectedResearchPlan.id" :plan="selectedResearchPlan" />
             </section>
           </div>
 
-          <TalentComparison v-else-if="activeTalentSubsystem === 'compare'" />
+          <TalentComparison v-else-if="activeTalentSubsystem === 'compare'" @add-reference="handoffBenchmarkToRenpei" />
 
           <div v-else-if="activeTalentSubsystem" class="talent-subsystem-page">
             <header class="talent-subsystem-head">
@@ -8839,11 +8980,15 @@ onBeforeUnmount(() => {
               <button type="button" class="edit-link">✎ 编辑</button>
             </header>
             <section class="talent-section-body narrow">
+              <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
+                <span>✓ 已由「人培智能修制定」同步更新 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
+                <small v-if="syncedTalentContent.planName">{{ syncedTalentContent.planName }}</small>
+              </div>
               <h3>培养目标概述</h3>
-              <p class="talent-overview">{{ talentGoalOverview }}</p>
+              <p class="talent-overview">{{ displayTalentGoalOverview }}</p>
               <h3>培养目标</h3>
               <div class="goal-list">
-                <div v-for="(goal, index) in talentGoals" :key="goal" class="goal-row">
+                <div v-for="(goal, index) in displayTalentGoals" :key="`${index}-${goal}`" class="goal-row">
                   <strong>目标{{ index + 1 }}</strong>
                   <span>{{ goal }}</span>
                 </div>
@@ -8948,6 +9093,10 @@ onBeforeUnmount(() => {
                 </div>
               </header>
               <section class="talent-section-body narrow">
+                <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
+                  <span>✓ 已由「人培智能修制定」同步更新 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
+                  <small v-if="syncedTalentContent.planName">{{ syncedTalentContent.planName }}</small>
+                </div>
                 <p v-if="graduationOptimizeSuccess" class="graduation-optimize-success" role="status">{{ graduationOptimizeSuccess }}</p>
                 <h3>毕业要求概述</h3>
                 <p class="talent-overview">{{ savedGraduationRequirementState.overview }}</p>
@@ -9029,7 +9178,7 @@ onBeforeUnmount(() => {
               </div>
               <p>请添加培养目标和毕业要求<br>然后设置支撑体系</p>
             </div>
-            <div v-else-if="activeTalentSectionMode === 'matrix-course-empty'" class="empty-state talent-matrix-empty-state">
+            <div v-else-if="activeTalentSectionMode === 'matrix-course-empty' && !displayCourseSupportMatrix.length" class="empty-state talent-matrix-empty-state">
               <div class="empty-illustration">
                 <div class="hill"></div>
                 <div class="box">
@@ -9044,11 +9193,38 @@ onBeforeUnmount(() => {
               </div>
               <p>请添加课程和毕业要求<br>然后设置支撑体系</p>
             </div>
+            <div v-else-if="activeTalentMatrixTab === 'courseRequirement' && displayCourseSupportMatrix.length" class="talent-section-body full">
+              <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
+                <span>✓ 已由「人培智能修制定」同步课程与岗位能力支撑矩阵 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
+                <small v-if="displayCoverageSummary">核心能力覆盖率 {{ displayCoverageSummary.projectedPct }}%（{{ displayCoverageSummary.covered }}/{{ displayCoverageSummary.total }} 项 · 已确认 {{ displayCoverageSummary.confirmedRelations }} 条支撑关系）</small>
+              </div>
+              <div class="matrix-title"><strong>课程与岗位核心能力支撑矩阵</strong><span>H 强支撑 · M 中支撑 · L 弱支撑（由人培智能修制定微调并同步）</span></div>
+              <table class="talent-table talent-matrix-table">
+                <thead>
+                  <tr>
+                    <th>课程名称 \ 核心岗位</th>
+                    <th v-for="job in (displayCoverageSummary?.jobs || [])" :key="job.id">{{ job.name }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in displayCourseSupportMatrix" :key="row.code">
+                    <th><strong>{{ row.name }}</strong><span>{{ row.code }} · {{ row.credits }}学分 · {{ row.tag }}</span></th>
+                    <td v-for="cell in row.cells" :key="`${row.code}-${cell.jobId}`">
+                      <span v-if="cell.level" class="matrix-level-badge" :class="`lvl-${cell.level.toLowerCase()}`" :title="cell.abilityNames.join('、')">{{ cell.level }}（{{ cell.count }}项）</span>
+                      <span v-else class="matrix-level-empty">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <div v-else class="talent-section-body full">
+              <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
+                <span>✓ 已由「人培智能修制定」同步更新 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
+              </div>
               <div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div>
               <table class="talent-table talent-matrix-table">
-                <thead><tr><th>毕业要求 \ 培养目标</th><th v-for="goal in matrixGoals" :key="goal">目标{{ goal }}</th></tr></thead>
-                <tbody><tr v-for="row in matrixRows" :key="row.code"><th><strong>{{ row.label }}</strong><span>{{ row.title }}</span></th><td v-for="goal in matrixGoals" :key="`${row.code}-${goal}`"><span v-if="row.goals.includes(goal)" class="matrix-check">✓</span></td></tr></tbody>
+                <thead><tr><th>毕业要求 \ 培养目标</th><th v-for="goal in displayMatrixGoals" :key="goal">目标{{ goal }}</th></tr></thead>
+                <tbody><tr v-for="row in displayMatrixRows" :key="row.code"><th><strong>{{ row.label }}</strong><span>{{ row.title }}</span></th><td v-for="goal in displayMatrixGoals" :key="`${row.code}-${goal}`"><span v-if="row.goals.includes(goal)" class="matrix-check">✓</span></td></tr></tbody>
               </table>
             </div>
           </section>
@@ -10569,7 +10745,7 @@ onBeforeUnmount(() => {
               </template>
 
               <template v-else-if="currentJobResearchTab === 'analysis'">
-                <HotJobAnalysisPage />
+                <HotJobAnalysisPage @bring-to-talent-plan="handoffJobsToRenpei" />
               </template>
 
               <template v-else-if="currentJobResearchTab === 'portrait'">
