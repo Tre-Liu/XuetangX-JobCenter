@@ -701,5 +701,840 @@
     checkAbort(signal)
     return localGraph(data,reason,signal,onProgress)
   }
-  root.KnowledgeDomainModel = {generate,fromCurriculum,previousRevision,upgradeCurriculum,validateInput,indexFiles,sectionFor,hasCurriculum,mergeArchivedCourse,batchSize,maxMaterialChars}
+  function pointAt(graph, path) {
+    if (!Array.isArray(path) || path.length !== 4) return null
+    const [ci, ui, si, pi] = path
+    const course = graph?.courses?.[ci]
+    const unit = course?.topics?.[ui]
+    const owner = si === null ? unit : unit?.sections?.[si]
+    const point = owner?.points?.[pi]
+    if (!course || !unit || !owner || !title(point)) return null
+    return { course, unit, section: si === null ? null : owner, owner, point }
+  }
+  function shiftRemovedPath(path, removed) {
+    if (!Array.isArray(path) || !Array.isArray(removed)) return path
+    if (path[0] !== removed[0] || path[1] !== removed[1] || path[2] !== removed[2]) return path
+    if (path[3] === removed[3]) return null
+    if (path[3] > removed[3]) return [path[0], path[1], path[2], path[3] - 1]
+    return path
+  }
+  function removePointFromGraph(graph, path, redirectTo = null) {
+    const found = pointAt(graph, path)
+    if (!found) return false
+    const index = path[3]
+    const owner = found.owner
+    owner.points.splice(index, 1)
+    if (Array.isArray(owner.pointSources)) owner.pointSources.splice(index, 1)
+    const shift = position => position > index ? position - 1 : position
+    if (Array.isArray(owner.editedPoints)) {
+      owner.editedPoints = owner.editedPoints.filter(position => position !== index).map(shift)
+    }
+    for (const field of ['pointDomains', 'manualPointDomains', 'pointNotes']) {
+      if (!owner[field] || typeof owner[field] !== 'object') continue
+      owner[field] = Object.fromEntries(
+        Object.entries(owner[field])
+          .filter(([position]) => Number(position) !== index)
+          .map(([position, value]) => [shift(Number(position)), value])
+      )
+    }
+    if (Array.isArray(graph.relations)) {
+      const samePath = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === 4 && a.every((v, i) => v === b[i])
+      const targetAfter = redirectTo ? shiftRemovedPath(redirectTo, path) : null
+      const seen = new Set()
+      graph.relations = graph.relations.flatMap(edge => {
+        if (!Array.isArray(edge?.from) || !Array.isArray(edge?.to)) return []
+        const from = samePath(edge.from, path) ? targetAfter : shiftRemovedPath(edge.from, path)
+        const to = samePath(edge.to, path) ? targetAfter : shiftRemovedPath(edge.to, path)
+        if (!from || !to || from[0] === to[0]) return []
+        const key = JSON.stringify([from, to, edge.label])
+        if (seen.has(key)) return []
+        seen.add(key)
+        return [{ ...edge, from, to }]
+      })
+    }
+    return true
+  }
+  function buildCourseNameKeys(courses = []) {
+    const keys = new Set()
+    for (const course of courses || []) {
+      const raw = title(course?.name)
+      if (!raw) continue
+      const noParen = raw.replace(/[（(][^）)]*[）)]/g, '').trim()
+      const noLevel = noParen.replace(/(?:\s*[A-Za-zⅠⅡⅢIV0-9]+|课程)$/u, '').trim()
+      for (const variant of [raw, noParen, noLevel]) {
+        const key = textKey(variant)
+        if (key && key.length >= 2) keys.add(key)
+      }
+    }
+    return keys
+  }
+  function isCourseNameCandidate(candidate, courseKeys) {
+    if (!courseKeys || !courseKeys.size) return false
+    const raw = title(candidate)
+    if (!raw) return false
+    const stripped = raw.replace(/(?:核心课程|专业课程|课程节点|课程内容|课程|课|节点)$/u, '').trim()
+    const noLevel = stripped.replace(/[（(][^）)]*[）)]/g, '').replace(/\s*[A-Za-zⅠⅡⅢIV0-9]+$/u, '').trim()
+    for (const variant of [raw, stripped, noLevel]) {
+      const key = textKey(variant)
+      if (key && courseKeys.has(key)) return true
+    }
+    const candKey = textKey(stripped || raw)
+    for (const courseKey of courseKeys) {
+      if (courseKey.length >= 4 && candKey.includes(courseKey) && candKey.length - courseKey.length <= 2) return true
+    }
+    return false
+  }
+  function extractRequirementConcepts(requirements, courses = []) {
+    const clean = title(requirements)
+    if (!clean) return []
+    const courseKeys = buildCourseNameKeys(courses)
+    const stripped = clean
+      .replace(/(?:输入具体修改需求|例如|比如|请帮我|请|结合上传的新版大纲|结合上传的|新版大纲|新课件|行业标准|教改大纲|跨课程关联|现有核心课程|核心课程|现有节点|已有节点|当前图谱|前沿知识点|知识点|教学内容|相关内容|并进行|并建立|并补充|并优化|并合并|建立与|与现有|增补|补充|新增|增加|添加|优化|合并|调整|修改|强化|完善|扩充|拓展|融入)/g, '，')
+    const rawParts = stripped.split(/[，,、；;。\n！!？?:：（）()《》“”"'\s]+|(?<=[\u4e00-\u9fa5A-Za-z0-9]{4})(?:与|和|以及)(?=[\u4e00-\u9fa5A-Za-z0-9]{4})/).map(s => s.trim()).filter(Boolean)
+    const concepts = []
+    const seen = new Set()
+    for (const part of rawParts) {
+      const candidate = part.replace(/^(?:关于|针对|围绕|以及|和|与|及|对|把|将|在|中|的|等)+/, '').replace(/(?:的|等|方面|方向|部分|内容|模块|知识|概念|技术领域|课程节点|课程内容|课程|课|节点|表述|命名)+$/, '').trim()
+      if (candidate.length < 3 || candidate.length > 26) continue
+      if (genericConcept.test(candidate)) continue
+      if (isCourseNameCandidate(candidate, courseKeys)) continue
+      const key = textKey(candidate)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      concepts.push(candidate)
+    }
+    return concepts.slice(0, 6)
+  }
+  function stripParenNote(name) {
+    const clean = title(name)
+    const core = clean.replace(/[（(][^）)]*[）)]\s*$/, '').trim()
+    return core.length >= 4 ? core : clean
+  }
+  function pickSemanticClause(name, maxLen = 14) {
+    const clean = stripParenNote(name)
+    if (clean.length <= maxLen) return clean
+    const clauses = clean
+      .split(/[、，,；;：:/—\-]+|(?<=[\u4e00-\u9fa5A-Za-z0-9]{2})(?:及其|以及|与|及|和)(?=[\u4e00-\u9fa5A-Za-z0-9]{2})/)
+      .map(s => s.trim())
+      .filter(Boolean)
+    if (clauses.length > 1) {
+      let chosen = clauses[0]
+      for (let i = 1; i < clauses.length; i++) {
+        const next = `${chosen}与${clauses[i]}`
+        if (next.length <= maxLen) chosen = next
+        else break
+      }
+      if (chosen.length >= 3) return chosen
+    }
+    return clean
+  }
+  function commonPrefixLength(left, right) {
+    const limit = Math.min(left.length, right.length)
+    let len = 0
+    while (len < limit && left[len] === right[len]) len++
+    return len
+  }
+  function buildMergedPointName(nameA, nameB) {
+    const coreA = stripParenNote(nameA)
+    const coreB = stripParenNote(nameB)
+    const prefixLen = commonPrefixLength(coreA, coreB)
+    if (prefixLen >= 4) {
+      const prefix = coreA.slice(0, prefixLen)
+      const tailA = coreA.slice(prefixLen).replace(/^[的与及和、\s]+/, '')
+      const tailB = coreB.slice(prefixLen).replace(/^[的与及和、\s]+/, '')
+      if (tailA.length >= 2 && tailB.length >= 2 && prefix.length + tailA.length + tailB.length <= 24) {
+        return `${prefix}${tailA}与${tailB}综合应用`
+      }
+    }
+    if (coreA.length + coreB.length <= 22) return `${coreA}与${coreB}综合应用`
+    const segA = pickSemanticClause(coreA, 12)
+    const segB = pickSemanticClause(coreB, 12)
+    if (segA && segB && textKey(segA) !== textKey(segB)) {
+      if (segA.length + segB.length <= 24) return `${segA}与${segB}综合应用`
+      if (segA.length + segB.length <= 32) return `${segA}与${segB}`
+    }
+    const base = (segA.length <= segB.length ? segA : segB) || coreA
+    return `${base}综合协同应用`
+  }
+  function pickRelevantFile(userFiles, course, domain, candidate, fallbackIndex = 0) {
+    if (!userFiles.length) return null
+    if (userFiles.length === 1) return userFiles[0]
+    const query = [course?.name || '', domain?.name || '', candidate || ''].filter(Boolean).join(' ')
+    let best = null
+    let bestScore = 0
+    for (const file of userFiles) {
+      const score = focusScore({ name: file.name.replace(/\.[^.]+$/, ''), points: [file.text.slice(0, 1500)] }, query)
+      if (score > bestScore) {
+        bestScore = score
+        best = file
+      }
+    }
+    return best || userFiles[fallbackIndex % userFiles.length]
+  }
+  const incrementalFrontierBank = [
+    [/生物|基因|发酵|代谢|分离|酶|制药|蛋白|菌株|细胞/i, ['AI辅助酶分子定向进化设计', '合成生物学高通量自动化筛选', '发酵过程软测量与数字孪生调控', '连续流层析纯化智能工艺优化', '生物制造碳足迹与绿色工艺评价', '多组学数据驱动代谢通路重构']],
+    [/养老|健康|护理|康养/i, ['AI跌倒识别与无感居家监护', '多模态老年慢病风险预测评估', '医养结合跨机构协同转介机制', '适老化智能终端隐私安全规范']],
+    [/BIM|建筑信息模型|深化设计|族库|模型轻量化/i, ['参数化族库智能校核', 'BIM与数字孪生协同交付', '多专业模型轻量化审查', 'IFC开放标准数据映射']],
+    [/工程测量|工程监测|无人机|点云|放样|沉降/i, ['无人机倾斜摄影三维实景建模', '结构健康物联网实时预警', '三维激光点云偏差自动比对', 'GNSS高精度动态定位校准']],
+    [/施工|建筑结构|装配式|建筑工程|智能建造/i, ['绿色低碳装配式施工碳核算', '危大工程AI视觉安全巡检', '预制构件全生命周期质量追溯', '智能施工进度4D动态推演']],
+    [/施工机器人|智能装备|智慧工地|机械臂/i, ['建筑施工机器人多机协同调度', '工地边缘计算网关状态诊断', '5G专网低时延设备远程管控', '多源传感融合自适应控制']],
+    [/工程造价|工程经济|清单计价|工程计价|项目管理/i, ['工程全过程数字造价动态预警', '基于BIM工程量自动算量复核', '智能建造项目绿色成本核算', '项目履约风险数据驱动评估']],
+    [/计算|软件|网络|数据|程序|算法|人工智能/i, ['领域大模型检索增强应用', '云原生微服务可观测性治理', '工程数据血缘追踪与质量校验', '自动化测试与持续集成流水线']],
+  ]
+  function domainInfoForCourse(course, ci, atlas) {
+    if (atlas?.domains?.length) {
+      const di = atlas.courseDomain?.[ci]
+      const domain = di !== undefined ? atlas.domains[di] : null
+      if (domain && !domain.deleted) return { key: domain.key, name: domain.name }
+      const firstActive = atlas.domains.find(d => !d.deleted && d.courses?.includes(ci))
+      if (firstActive) return { key: firstActive.key, name: firstActive.name }
+    }
+    const fallback = title(course?.domain) || '专业核心知识领域'
+    return { key: title(course?.domain) || '', name: fallback }
+  }
+  function domainInfoForPath(path, course, ci, atlas) {
+    if (atlas?.domains?.length && Array.isArray(path)) {
+      const di = atlas.paths?.get(path.join('/'))
+      const domain = di !== undefined ? atlas.domains[di] : null
+      if (domain && !domain.deleted) return { key: domain.key, name: domain.name }
+    }
+    return domainInfoForCourse(course, ci, atlas)
+  }
+  function courseTargetLocation(course, requirements) {
+    const topics = Array.isArray(course.topics) ? course.topics : []
+    if (!topics.length) {
+      return { unitIndex: null, unitName: '前沿拓展与工程应用', sectionIndex: null, sectionName: '', nested: false }
+    }
+    let bestUnit = 0
+    let bestScore = -1
+    topics.forEach((unit, ui) => {
+      const text = [unit.name, ...(unit.points || []), ...(unit.sections || []).flatMap(s => [s.name, ...(s.points || [])])].join(' ')
+      const score = focusScore({ name: unit.name, points: [text] }, requirements)
+      if (score > bestScore) { bestScore = score; bestUnit = ui }
+    })
+    const unit = topics[bestUnit]
+    if (Array.isArray(unit.sections) && unit.sections.length) {
+      let bestSection = 0
+      let secScore = -1
+      unit.sections.forEach((section, si) => {
+        const score = focusScore({ name: section.name, points: section.points || [] }, requirements)
+        if (score > secScore) { secScore = score; bestSection = si }
+      })
+      return {
+        unitIndex: bestUnit,
+        unitName: unit.name,
+        sectionIndex: bestSection,
+        sectionName: unit.sections[bestSection].name,
+        nested: true,
+      }
+    }
+    return { unitIndex: bestUnit, unitName: unit.name, sectionIndex: null, sectionName: '', nested: false }
+  }
+  async function generateIncremental(currentGraph, raw = {}, { signal, onProgress, delayMs = 0 } = {}) {
+    checkAbort(signal)
+    if (!currentGraph || !Array.isArray(currentGraph.courses) || !currentGraph.courses.length) {
+      throw new Error('当前图谱暂无有效数据，请使用全新创建模式。')
+    }
+    const scope = raw.scope === 'adjust' ? 'adjust' : 'append'
+    const requirements = title(raw.requirements)
+    const userFiles = (Array.isArray(raw.userFiles) ? raw.userFiles : [])
+      .filter(f => title(f?.name) && title(f?.text))
+      .map(f => ({ name: f.name.trim(), text: f.text.trim() }))
+    const atlas = raw.atlas || null
+    const stepWait = async (completed, total, message) => {
+      checkAbort(signal)
+      onProgress?.({ completed, total, message })
+      if (delayMs > 0) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, delayMs)
+          signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('已取消生成。', 'AbortError')) }, { once: true })
+        })
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+      checkAbort(signal)
+    }
+
+    await stepWait(0, 4, '正在解析当前图谱结构与参考资料…')
+
+    const courses = currentGraph.courses
+    const existingKeysByCourse = courses.map(() => new Set())
+    const allExistingPoints = []
+    visitLeaves(courses, (course, point, path, owner) => {
+      const ci = path[0]
+      existingKeysByCourse[ci].add(textKey(point))
+      const unit = course.topics[path[1]]
+      const section = path[2] === null ? null : unit?.sections?.[path[2]]
+      allExistingPoints.push({
+        courseIndex: ci,
+        courseName: course.name,
+        isCore: course.isCore === true,
+        unitIndex: path[1],
+        unitName: unit?.name || '',
+        sectionIndex: path[2],
+        sectionName: section?.name || '',
+        pointIndex: path[3],
+        pointName: point,
+        path,
+        ownerCount: owner?.points?.length || 0,
+        domain: domainInfoForPath(path, course, ci, atlas),
+      })
+    })
+
+    // Rank courses by relevance to user requirements & uploaded files, prioritizing core courses.
+    const queryBasis = [requirements, ...userFiles.map(f => f.name.replace(/\.[^.]+$/, ''))].filter(Boolean).join(' ')
+    const rankedCourses = courses.map((course, ci) => {
+      const domain = domainInfoForCourse(course, ci, atlas)
+      const topicText = (course.topics || []).map(t => t.name).join(' ')
+      const relScore = focusScore({ name: course.name, points: [domain.name, topicText] }, queryBasis)
+      return { course, ci, domain, score: relScore * 3 + (course.isCore ? 2 : 0) }
+    }).sort((a, b) => b.score - a.score || a.ci - b.ci)
+
+    await stepWait(1, 4, '正在识别知识缺口与增补方向…')
+
+    const addPoints = []
+    const plannedKeysByCourse = existingKeysByCourse.map(set => new Set(set))
+    const globalPlannedAddKeys = new Set()
+    const tryAddPoint = ({ ci, pointName, unitIndex, unitName, sectionIndex, sectionName, description, sourceLabel, fileName }) => {
+      const cleanName = title(pointName)
+      if (!cleanName || cleanName.length < 2) return false
+      const key = textKey(cleanName)
+      if (!key || plannedKeysByCourse[ci].has(key) || globalPlannedAddKeys.has(key)) return false
+      plannedKeysByCourse[ci].add(key)
+      globalPlannedAddKeys.add(key)
+      const course = courses[ci]
+      const domain = domainInfoForCourse(course, ci, atlas)
+      const loc = unitName ? { unitIndex, unitName, sectionIndex, sectionName } : courseTargetLocation(course, requirements)
+      addPoints.push({
+        id: 'add-point-' + (addPoints.length + 1),
+        type: 'add-point',
+        courseIndex: ci,
+        courseName: course.name,
+        domainKey: domain.key,
+        domainName: domain.name,
+        unitIndex: loc.unitIndex,
+        unitName: loc.unitName,
+        sectionIndex: loc.sectionIndex,
+        sectionName: loc.sectionName,
+        pointName: cleanName,
+        description: description || '结合当前专业图谱结构进行前沿能力补全',
+        sourceLabel: sourceLabel || 'AI 增量增补',
+        ...(fileName ? { fileName } : {}),
+      })
+      return true
+    }
+
+    // 1) Extract directly from newly uploaded files when matched, preserving exact per-file provenance.
+    if (userFiles.length) {
+      const indexed = indexFiles(userFiles, courses)
+      const perFileQuota = userFiles.length > 1 ? Math.max(1, Math.ceil(4 / userFiles.length)) : 4
+      const countByFile = new Map()
+      for (const file of indexed) {
+        if (addPoints.length >= 4) break
+        for (const { course, ci } of rankedCourses) {
+          if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+          const lines = sectionFor(file, course)
+          if (lines === null) continue
+          const topics = extractTopics(lines, file.name)
+          for (const topic of topics) {
+            for (const pt of topic.points || []) {
+              if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+              const loc = courseTargetLocation(course, topic.name)
+              const added = tryAddPoint({
+                ci,
+                pointName: pt,
+                unitIndex: loc.unitIndex,
+                unitName: loc.unitName,
+                sectionIndex: loc.sectionIndex,
+                sectionName: loc.sectionName,
+                description: `从增量参考资料《${file.name}》解析并补全至「${course.name}」`,
+                sourceLabel: file.name,
+                fileName: file.name,
+              })
+              if (added) countByFile.set(file.name, (countByFile.get(file.name) || 0) + 1)
+            }
+          }
+        }
+      }
+      // Also support unlabelled uploaded files by extracting key concepts per file.
+      if (addPoints.length < 4) {
+        let rrIndex = 0
+        for (const file of userFiles) {
+          if (addPoints.length >= 4) break
+          if ((countByFile.get(file.name) || 0) >= perFileQuota) continue
+          const fileConcepts = extractRequirementConcepts(file.name.replace(/\.[^.]+$/, '') + '，' + file.text.slice(0, 600), courses)
+          for (const concept of fileConcepts) {
+            if (addPoints.length >= 4 || (countByFile.get(file.name) || 0) >= perFileQuota) break
+            const target = rankedCourses.find(({ course, domain }) =>
+              focusScore({ name: course.name, points: [domain.name] }, concept) > 0
+            ) || rankedCourses[rrIndex++ % rankedCourses.length]
+            const added = tryAddPoint({
+              ci: target.ci,
+              pointName: concept,
+              description: `结合上传资料《${file.name}》提炼增量知识点`,
+              sourceLabel: file.name,
+              fileName: file.name,
+            })
+            if (added) countByFile.set(file.name, (countByFile.get(file.name) || 0) + 1)
+          }
+        }
+      }
+    }
+
+    // 2) Extract concepts directly from user's modification requirements (filtering out existing course names).
+    const reqConcepts = extractRequirementConcepts(requirements, courses)
+    for (let i = 0; i < reqConcepts.length && addPoints.length < 4; i++) {
+      const concept = reqConcepts[i]
+      const matched = rankedCourses.find(({ course, domain }) =>
+        focusScore({ name: course.name, points: [domain.name] }, concept) > 0
+      ) || rankedCourses[i % rankedCourses.length]
+      tryAddPoint({
+        ci: matched.ci,
+        pointName: concept,
+        description: `响应修改要求「${requirements.slice(0, 36)}${requirements.length > 36 ? '…' : ''}」定向增补`,
+        sourceLabel: '修改要求定向增补',
+      })
+    }
+
+    // 3) Fill up to 3-4 domain-relevant frontier points across distinct courses.
+    const targetAddCount = Math.min(4, Math.max(3, Math.min(courses.length, 4)))
+    for (let i = 0; i < rankedCourses.length * 2 && addPoints.length < targetAddCount; i++) {
+      const { course, ci, domain } = rankedCourses[i % rankedCourses.length]
+      const signature = [currentGraph.major, domain.name, course.name, ...(course.topics || []).map(t => t.name)].join(' ')
+      const bankMatch = incrementalFrontierBank.find(([pattern]) => pattern.test(signature))
+      const candidates = bankMatch ? bankMatch[1] : [
+        `${stripParenNote(course.name)}智能分析与决策`,
+        `${stripParenNote(domain.name)}行业新规范实践`,
+        `${stripParenNote(course.name)}数字化综合实训`,
+      ]
+      for (const candidate of candidates) {
+        if (addPoints.length >= targetAddCount) break
+        const matchedFile = pickRelevantFile(userFiles, course, domain, candidate, i)
+        const added = tryAddPoint({
+          ci,
+          pointName: candidate,
+          description: requirements
+            ? `结合修改要求与「${domain.name}」知识脉络补充前沿知识点`
+            : matchedFile
+              ? `参考《${matchedFile.name}》与「${domain.name}」体系补充前沿知识点`
+              : `基于「${domain.name}」现有课程结构补充前沿拓展知识点`,
+          sourceLabel: matchedFile?.name || 'AI 增量增补',
+          ...(matchedFile?.name ? { fileName: matchedFile.name } : {}),
+        })
+        if (added) break
+      }
+    }
+
+    await stepWait(2, 4, '正在校验修改范围约束与节点映射…')
+
+    // 4) Node optimization / merge items — STRICTLY ONLY when scope === 'adjust'!
+    const optimizeNodes = []
+    const mergeRemovedKeys = new Set()
+    if (scope === 'adjust') {
+      const usedOptCourses = new Set()
+      const usedOptPaths = new Set()
+      const suffixTag = reqConcepts[0] && reqConcepts[0].length <= 8 ? `${reqConcepts[0]}协同应用` : '工程规范与智能应用'
+
+      // 4a) Propose 1-2 rename/refinement optimizations on real existing points.
+      const renameCandidates = [...allExistingPoints].sort((a, b) => {
+        const sa = focusScore({ name: a.pointName, points: [a.courseName, a.unitName] }, queryBasis)
+        const sb = focusScore({ name: b.pointName, points: [b.courseName, b.unitName] }, queryBasis)
+        return sb - sa || (a.pointName.length - b.pointName.length)
+      })
+      for (const item of renameCandidates) {
+        if (optimizeNodes.length >= 2) break
+        const pathKey = item.path.join('/')
+        if (usedOptPaths.has(pathKey) || usedOptCourses.has(item.courseIndex)) continue
+        if (item.pointName.length > 18 || /规范与智能应用|协同应用|综合实务/.test(item.pointName)) continue
+        const afterName = `${item.pointName}（${optimizeNodes.length === 0 ? suffixTag : '标准流程与质量控制'}）`
+        if (plannedKeysByCourse[item.courseIndex].has(textKey(afterName))) continue
+        plannedKeysByCourse[item.courseIndex].add(textKey(afterName))
+        usedOptPaths.add(pathKey)
+        usedOptCourses.add(item.courseIndex)
+        optimizeNodes.push({
+          id: 'opt-node-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'rename',
+          courseIndex: item.courseIndex,
+          courseName: item.courseName,
+          domainName: item.domain.name,
+          unitName: item.unitName,
+          sectionName: item.sectionName,
+          path: item.path,
+          beforeName: item.pointName,
+          afterName,
+          reason: requirements
+            ? `依据修改要求细化既有知识点表述，明确工程应用场景与评价指向`
+            : `优化既有知识点命名规范，强化与行业标准及实践任务的对应关系`,
+        })
+      }
+
+      // 4b) Propose 1 merge optimization when a section/unit has >= 3 points not touched by rename.
+      for (const { course, ci } of rankedCourses) {
+        if (optimizeNodes.some(o => o.kind === 'merge')) break
+        for (const [ui, unit] of (course.topics || []).entries()) {
+          const containers = Array.isArray(unit.sections) && unit.sections.length
+            ? unit.sections.map((sec, si) => ({ owner: sec, si, sectionName: sec.name }))
+            : [{ owner: unit, si: null, sectionName: '' }]
+          let foundMerge = false
+          for (const { owner, si, sectionName } of containers) {
+            if (!Array.isArray(owner.points) || owner.points.length < 3) continue
+            const piA = owner.points.length - 2
+            const piB = owner.points.length - 1
+            const pathA = [ci, ui, si, piA]
+            const pathB = [ci, ui, si, piB]
+            if (usedOptPaths.has(pathA.join('/')) || usedOptPaths.has(pathB.join('/'))) continue
+            const nameA = owner.points[piA]
+            const nameB = owner.points[piB]
+            const mergedName = buildMergedPointName(nameA, nameB)
+            if (plannedKeysByCourse[ci].has(textKey(mergedName))) continue
+            plannedKeysByCourse[ci].add(textKey(mergedName))
+            usedOptPaths.add(pathA.join('/'))
+            usedOptPaths.add(pathB.join('/'))
+            mergeRemovedKeys.add(pathB.join('/'))
+            const domain = domainInfoForPath(pathA, course, ci, atlas)
+            optimizeNodes.push({
+              id: 'opt-node-' + (optimizeNodes.length + 1),
+              type: 'optimize-node',
+              kind: 'merge',
+              courseIndex: ci,
+              courseName: course.name,
+              domainName: domain.name,
+              unitName: unit.name,
+              sectionName,
+              targetPath: pathA,
+              sourcePath: pathB,
+              beforeNames: [nameA, nameB],
+              afterName: mergedName,
+              reason: `归并同一主题下粒度相近的 2 个知识点，精简层级并自动迁移既有跨课程关联`,
+            })
+            foundMerge = true
+            break
+          }
+          if (foundMerge) break
+        }
+      }
+    }
+
+    await stepWait(3, 4, '正在生成跨课程关联与变更预览方案…')
+
+    // 5) Generate cross-course relations (only when >= 2 courses exist).
+    const addRelations = []
+    if (courses.length >= 2) {
+      const existingPairKeys = new Set()
+      for (const edge of Array.isArray(currentGraph.relations) ? currentGraph.relations : []) {
+        if (Array.isArray(edge?.from) && Array.isArray(edge?.to)) {
+          existingPairKeys.add(JSON.stringify([edge.from, edge.to]))
+          existingPairKeys.add(JSON.stringify([edge.to, edge.from]))
+        }
+      }
+      const usedCoursePairs = new Set()
+
+      // 5a) Connect first newly added point with an existing point in a different core course.
+      if (addPoints.length) {
+        const firstAdd = addPoints[0]
+        const peer = allExistingPoints.find(pt =>
+          pt.courseIndex !== firstAdd.courseIndex &&
+          !mergeRemovedKeys.has(pt.path.join('/')) &&
+          (pt.isCore || courses.length === 2)
+        ) || allExistingPoints.find(pt =>
+          pt.courseIndex !== firstAdd.courseIndex && !mergeRemovedKeys.has(pt.path.join('/'))
+        )
+        if (peer) {
+          usedCoursePairs.add(coursePair(firstAdd.courseIndex, peer.courseIndex))
+          addRelations.push({
+            id: 'add-rel-' + (addRelations.length + 1),
+            type: 'add-relation',
+            fromAddId: firstAdd.id,
+            fromCourseIndex: firstAdd.courseIndex,
+            fromCourseName: firstAdd.courseName,
+            fromPointName: firstAdd.pointName,
+            toPath: peer.path,
+            toCourseIndex: peer.courseIndex,
+            toCourseName: peer.courseName,
+            toPointName: peer.pointName,
+            label: '前沿拓展关联',
+            reason: `将新增知识点「${firstAdd.pointName}」与《${peer.courseName}》中的「${peer.pointName}」建立跨课程知识联动。`,
+          })
+        }
+      }
+
+      // 5b) Add 1-2 standalone cross-course relations between existing unlinked points.
+      const eligibleByCourse = new Map()
+      for (const pt of allExistingPoints) {
+        if (mergeRemovedKeys.has(pt.path.join('/'))) continue
+        if (!eligibleByCourse.has(pt.courseIndex)) eligibleByCourse.set(pt.courseIndex, [])
+        eligibleByCourse.get(pt.courseIndex).push(pt)
+      }
+      const courseOrder = rankedCourses.map(r => r.ci).filter(ci => eligibleByCourse.has(ci))
+      for (let i = 0; i < courseOrder.length && addRelations.length < 3; i++) {
+        for (let j = i + 1; j < courseOrder.length && addRelations.length < 3; j++) {
+          const ciA = courseOrder[i], ciB = courseOrder[j]
+          const pair = coursePair(ciA, ciB)
+          if (usedCoursePairs.has(pair)) continue
+          const listA = eligibleByCourse.get(ciA)
+          const listB = eligibleByCourse.get(ciB)
+          let picked = null
+          for (const a of listA.slice(0, 6)) {
+            for (const b of listB.slice(0, 6)) {
+              if (!existingPairKeys.has(JSON.stringify([a.path, b.path]))) {
+                picked = [a, b]
+                break
+              }
+            }
+            if (picked) break
+          }
+          if (!picked) continue
+          const [fromPt, toPt] = picked
+          usedCoursePairs.add(pair)
+          existingPairKeys.add(JSON.stringify([fromPt.path, toPt.path]))
+          addRelations.push({
+            id: 'add-rel-' + (addRelations.length + 1),
+            type: 'add-relation',
+            fromPath: fromPt.path,
+            fromCourseIndex: fromPt.courseIndex,
+            fromCourseName: fromPt.courseName,
+            fromPointName: fromPt.pointName,
+            toPath: toPt.path,
+            toCourseIndex: toPt.courseIndex,
+            toCourseName: toPt.courseName,
+            toPointName: toPt.pointName,
+            label: addRelations.length % 2 === 1 ? '跨课程知识支撑' : '工程实践衔接',
+            reason: `补全《${fromPt.courseName}》「${fromPt.pointName}」与《${toPt.courseName}》「${toPt.pointName}」之间的跨课程应用衔接。`,
+          })
+        }
+      }
+    }
+
+    const items = [...addPoints, ...optimizeNodes, ...addRelations]
+    return {
+      major: currentGraph.major,
+      scope,
+      requirements,
+      fileNames: userFiles.map(f => f.name),
+      items,
+      counts: {
+        addPoint: addPoints.length,
+        optimizeNode: optimizeNodes.length,
+        addRelation: addRelations.length,
+      },
+    }
+  }
+  function applyIncrementalDiff(currentGraph, diff, selectedIds) {
+    if (!currentGraph || !Array.isArray(currentGraph.courses)) throw new Error('当前图谱不可用，无法应用增量修改。')
+    if (!diff || !Array.isArray(diff.items)) throw new Error('增量变更方案无效，请重新生成。')
+    const chosen = new Set(Array.isArray(selectedIds) ? selectedIds : diff.items.map(i => i.id))
+    const selectedItems = diff.items.filter(item => chosen.has(item.id))
+    if (!selectedItems.length) throw new Error('请至少勾选一项变更后再应用。')
+
+    const graph = JSON.parse(JSON.stringify(currentGraph))
+    if (!Array.isArray(graph.relations)) graph.relations = []
+    const allowOptimize = diff.scope === 'adjust'
+
+    // Phase 1: In-place renames (no index shifts).
+    let optimizedNodes = 0
+    if (allowOptimize) {
+      for (const item of selectedItems) {
+        if (item.type !== 'optimize-node' || item.kind !== 'rename') continue
+        const found = pointAt(graph, item.path)
+        if (!found) continue
+        const pi = item.path[3]
+        found.owner.points[pi] = item.afterName
+        found.owner.editedPoints = unique([...(found.owner.editedPoints || []), pi])
+        if (!found.owner.pointNotes || typeof found.owner.pointNotes !== 'object') found.owner.pointNotes = {}
+        found.owner.pointNotes[pi] = {
+          ...(found.owner.pointNotes[pi] || {}),
+          description: found.owner.pointNotes[pi]?.description || item.reason,
+        }
+        optimizedNodes++
+      }
+    }
+
+    // Phase 2: Merges (apply target updates, then remove merged source points in reverse index order).
+    let mergedNodes = 0
+    const removedPaths = []
+    if (allowOptimize) {
+      const merges = selectedItems.filter(item => item.type === 'optimize-node' && item.kind === 'merge')
+      const pendingRemovals = []
+      for (const item of merges) {
+        const target = pointAt(graph, item.targetPath)
+        const source = pointAt(graph, item.sourcePath)
+        if (!target || !source) continue
+        const tpi = item.targetPath[3]
+        const spi = item.sourcePath[3]
+        target.owner.points[tpi] = item.afterName
+        target.owner.editedPoints = unique([...(target.owner.editedPoints || []), tpi])
+        if (source.owner.pointDomains?.[spi]) {
+          addPointDomains(target.owner, tpi, source.owner.pointDomains[spi])
+        }
+        if (source.owner.manualPointDomains && Object.hasOwn(source.owner.manualPointDomains, spi)) {
+          const srcManual = Array.isArray(source.owner.manualPointDomains[spi])
+            ? source.owner.manualPointDomains[spi].map(title).filter(Boolean)
+            : []
+          if (srcManual.length) {
+            if (!target.owner.manualPointDomains || typeof target.owner.manualPointDomains !== 'object' || Array.isArray(target.owner.manualPointDomains)) {
+              target.owner.manualPointDomains = {}
+            }
+            const baseDomains = Array.isArray(target.owner.manualPointDomains[tpi])
+              ? target.owner.manualPointDomains[tpi].map(title).filter(Boolean)
+              : (Array.isArray(target.owner.pointDomains?.[tpi]) ? target.owner.pointDomains[tpi].map(title).filter(Boolean) : [])
+            target.owner.manualPointDomains[tpi] = unique([...baseDomains, ...srcManual])
+          }
+        }
+        if (!target.owner.pointNotes || typeof target.owner.pointNotes !== 'object') target.owner.pointNotes = {}
+        target.owner.pointNotes[tpi] = {
+          ...(target.owner.pointNotes[tpi] || {}),
+          description: item.reason,
+        }
+        pendingRemovals.push({ sourcePath: item.sourcePath, targetPath: item.targetPath })
+        mergedNodes++
+      }
+      pendingRemovals.sort((a, b) =>
+        b.sourcePath[0] - a.sourcePath[0] ||
+        b.sourcePath[1] - a.sourcePath[1] ||
+        (b.sourcePath[2] ?? -1) - (a.sourcePath[2] ?? -1) ||
+        b.sourcePath[3] - a.sourcePath[3]
+      )
+      for (const { sourcePath, targetPath } of pendingRemovals) {
+        if (removePointFromGraph(graph, sourcePath, targetPath)) removedPaths.push(sourcePath)
+      }
+    }
+
+    const resolveExistingPath = originalPath => {
+      if (!Array.isArray(originalPath)) return null
+      let current = originalPath.slice()
+      for (const removed of removedPaths) {
+        current = shiftRemovedPath(current, removed)
+        if (!current) return null
+      }
+      return pointAt(graph, current) ? current : null
+    }
+
+    // Phase 3: Append new knowledge points (appending at tail never shifts existing indices).
+    const addedPathById = new Map()
+    let addedPoints = 0
+    for (const item of selectedItems) {
+      if (item.type !== 'add-point') continue
+      const course = graph.courses[item.courseIndex]
+      if (!course) continue
+      if (!Array.isArray(course.topics)) course.topics = []
+      const hasNestedUnits = course.topics.some(u => Array.isArray(u.sections))
+      let ui = Number.isInteger(item.unitIndex) && course.topics[item.unitIndex] ? item.unitIndex
+        : course.topics.findIndex(u => u.name === item.unitName)
+      if (ui < 0) {
+        const newUnit = hasNestedUnits
+          ? { name: item.unitName || '前沿拓展单元', source: item.sourceLabel || 'AI 增量增补', sections: [] }
+          : { name: item.unitName || '前沿拓展单元', source: item.sourceLabel || 'AI 增量增补', points: [] }
+        course.topics.push(newUnit)
+        ui = course.topics.length - 1
+      }
+      const unit = course.topics[ui]
+      if (Array.isArray(unit.sections)) {
+        let si = Number.isInteger(item.sectionIndex) && unit.sections[item.sectionIndex] ? item.sectionIndex
+          : unit.sections.findIndex(s => s.name === item.sectionName)
+        if (si < 0) {
+          unit.sections.push({
+            name: item.sectionName || '增量拓展主题',
+            source: item.sourceLabel || 'AI 增量增补',
+            points: [],
+          })
+          si = unit.sections.length - 1
+        }
+        const section = unit.sections[si]
+        const existingIdx = section.points.findIndex(p => textKey(p) === textKey(item.pointName))
+        if (existingIdx >= 0) {
+          addedPathById.set(item.id, [item.courseIndex, ui, si, existingIdx])
+          continue
+        }
+        if (Array.isArray(section.pointSources)) {
+          while (section.pointSources.length < section.points.length) {
+            section.pointSources.push({ source: section.source || course.source || 'AI 增量增补' })
+          }
+          section.pointSources.push({
+            source: item.sourceLabel || 'AI 增量增补',
+            ...(item.fileName ? { fileName: item.fileName } : {}),
+          })
+        }
+        const pi = section.points.push(item.pointName) - 1
+        if (title(item.domainKey)) addPointDomains(section, pi, [item.domainKey])
+        if (!section.pointNotes || typeof section.pointNotes !== 'object') section.pointNotes = {}
+        section.pointNotes[pi] = { description: item.description || '', added: true }
+        addedPathById.set(item.id, [item.courseIndex, ui, si, pi])
+        addedPoints++
+      } else {
+        if (!Array.isArray(unit.points)) unit.points = []
+        const existingIdx = unit.points.findIndex(p => textKey(p) === textKey(item.pointName))
+        if (existingIdx >= 0) {
+          addedPathById.set(item.id, [item.courseIndex, ui, null, existingIdx])
+          continue
+        }
+        const pi = unit.points.push(item.pointName) - 1
+        if (title(item.domainKey)) addPointDomains(unit, pi, [item.domainKey])
+        if (!unit.pointNotes || typeof unit.pointNotes !== 'object') unit.pointNotes = {}
+        unit.pointNotes[pi] = { description: item.description || '', added: true }
+        addedPathById.set(item.id, [item.courseIndex, ui, null, pi])
+        addedPoints++
+      }
+    }
+
+    // Phase 4: Append cross-course relations.
+    const existingRelKeys = new Set(graph.relations.map(e => JSON.stringify([e.from, e.to])))
+    let addedRelations = 0
+    for (const item of selectedItems) {
+      if (item.type !== 'add-relation') continue
+      const from = item.fromAddId ? addedPathById.get(item.fromAddId) : resolveExistingPath(item.fromPath)
+      const to = item.toAddId ? addedPathById.get(item.toAddId) : resolveExistingPath(item.toPath)
+      if (!from || !to || from[0] === to[0]) continue
+      if (!pointAt(graph, from) || !pointAt(graph, to)) continue
+      const key = JSON.stringify([from, to])
+      const reverseKey = JSON.stringify([to, from])
+      if (existingRelKeys.has(key) || existingRelKeys.has(reverseKey)) continue
+      existingRelKeys.add(key)
+      graph.relations.push({
+        from,
+        to,
+        label: item.label || '跨课程关联',
+        reason: item.reason || '基于增量优化建立跨课程知识关联。',
+      })
+      addedRelations++
+    }
+
+    const existingSources = Array.isArray(graph.sources) ? graph.sources : []
+    const sourceNames = new Set(existingSources.map(s => s?.name).filter(Boolean))
+    const extraSources = []
+    const appliedFiles = unique(selectedItems.map(item => title(item.fileName)).filter(Boolean))
+    const filesToRecord = appliedFiles.length ? appliedFiles : (diff.fileNames || [])
+    for (const fileName of filesToRecord) {
+      if (title(fileName) && !sourceNames.has(fileName)) {
+        sourceNames.add(fileName)
+        extraSources.push({ kind: 'material', name: fileName })
+      }
+    }
+    if (title(diff.requirements) && !sourceNames.has('增量修改要求')) {
+      extraSources.push({ kind: 'requirements', name: '增量修改要求' })
+    }
+    graph.sources = [...existingSources, ...extraSources]
+    if (title(diff.requirements)) graph.requirements = title(diff.requirements)
+    const parts = [
+      addedPoints && `新增 ${addedPoints} 个知识点`,
+      (optimizedNodes + mergedNodes) && `优化 ${optimizedNodes + mergedNodes} 个节点`,
+      addedRelations && `补全 ${addedRelations} 条跨课程关联`,
+    ].filter(Boolean)
+    graph.modeLabel = 'AI 增量优化'
+    graph.notice = parts.length
+      ? `已基于当前图谱增量应用：${parts.join('、')}，未涉及的既有结构完整保留。`
+      : graph.notice || '当前图谱未发生变更。'
+
+    return {
+      graph,
+      summary: {
+        addedPoints,
+        optimizedNodes,
+        mergedNodes,
+        addedRelations,
+        totalApplied: addedPoints + optimizedNodes + mergedNodes + addedRelations,
+      },
+    }
+  }
+  root.KnowledgeDomainModel = {generate,generateIncremental,applyIncrementalDiff,fromCurriculum,previousRevision,upgradeCurriculum,validateInput,indexFiles,sectionFor,hasCurriculum,mergeArchivedCourse,batchSize,maxMaterialChars}
 })(globalThis)
