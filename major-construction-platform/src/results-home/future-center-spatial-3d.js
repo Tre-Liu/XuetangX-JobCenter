@@ -16,6 +16,44 @@
     talent: { x: -12.0, z: -11.4, labelY: 5.2, focusRadius: 21, focusAngle: -0.58 },
   }
 
+  const RING_ORDER = ['problem', 'resource', 'industry', 'decision', 'sharing', 'literacy', 'learning', 'talent']
+
+  function computeLandmarkCoords(landmarks = []) {
+    const result = {}
+    const hasHub = !landmarks.length || landmarks.some(lm => lm.isHub || lm.id === 'hub')
+    if (hasHub) {
+      result.hub = { ...LANDMARK_COORDS.hub }
+    }
+    const outer = landmarks.filter(lm => !lm.isHub && lm.id !== 'hub' && LANDMARK_COORDS[lm.id])
+    const orderIdx = id => {
+      const idx = RING_ORDER.indexOf(id)
+      return idx === -1 ? RING_ORDER.length : idx
+    }
+    outer.sort((a, b) => orderIdx(a.id) - orderIdx(b.id))
+    const n = outer.length
+    if (n === 8) {
+      for (const lm of outer) {
+        result[lm.id] = { ...LANDMARK_COORDS[lm.id] }
+      }
+      return result
+    }
+    if (n === 0) return result
+    const radiusByCount = { 7: 16.5, 6: 16.0, 5: 15.6, 4: 15.0, 3: 14.6, 2: 14.2, 1: 14.2 }
+    const ringRadius = radiusByCount[n] || 15.5
+    const startAngle = n === 2 ? 0 : n === 4 ? -Math.PI / 4 : -Math.PI / 2
+    outer.forEach((lm, i) => {
+      const orig = LANDMARK_COORDS[lm.id]
+      const ang = startAngle + (i / n) * Math.PI * 2
+      const x = Number((Math.cos(ang) * ringRadius).toFixed(2))
+      const z = Number((Math.sin(ang) * ringRadius).toFixed(2))
+      const origAng = Math.atan2(orig.z, orig.x)
+      const angleDelta = ang - origAng
+      const focusAngle = Math.atan2(x, z) + 0.26
+      result[lm.id] = { ...orig, x, z, focusAngle, angleDelta, ringAngle: ang }
+    })
+    return result
+  }
+
   let vendorPromise = null
   function ensureSpatialThree() {
     if (root.SpatialThree) return Promise.resolve(root.SpatialThree)
@@ -46,7 +84,7 @@
     return vendorPromise
   }
 
-  function createGroundTexture(T) {
+  function createGroundTexture(T, visibleCoords = LANDMARK_COORDS) {
     const size = 1024
     const canvas = document.createElement('canvas')
     canvas.width = size
@@ -101,7 +139,7 @@
     // Radial walkways & plaza discs under each landmark
     ctx.strokeStyle = '#e9eff5'
     ctx.lineWidth = 0.9 * unitToPx
-    for (const [id, coord] of Object.entries(LANDMARK_COORDS)) {
+    for (const [id, coord] of Object.entries(visibleCoords)) {
       if (id === 'hub') continue
       const px = cx + coord.x * unitToPx
       const py = cy + coord.z * unitToPx
@@ -1081,12 +1119,12 @@
     }
   }
 
-  function buildIslandAndTrees(T, scene, mats) {
+  function buildIslandAndTrees(T, scene, mats, visibleCoords = LANDMARK_COORDS) {
     const world = new T.Group()
     scene.add(world)
 
     // Layered floating diorama island base
-    const groundTex = createGroundTexture(T)
+    const groundTex = createGroundTexture(T, visibleCoords)
     const topDisk = new T.Mesh(
       new T.CylinderGeometry(25.6, 25.0, 0.7, 72),
       new T.MeshStandardMaterial({ map: groundTex, roughness: 0.86, metalness: 0.02 })
@@ -1119,7 +1157,7 @@
     floatRing.position.y = -3.2
     world.add(floatRing)
 
-    // Central circular turquoise moat + 4 radial canal extensions
+    // Central circular turquoise moat
     const waterTex = createWaterTexture(T)
     const waterMat = new T.MeshPhysicalMaterial({
       map: waterTex,
@@ -1136,17 +1174,8 @@
     moat.receiveShadow = true
     world.add(moat)
 
-    // 4 outer scenic water canals
-    for (const ang of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
-      const canal = new T.Mesh(new T.PlaneGeometry(1.75, 17.0), waterMat)
-      canal.rotation.x = -Math.PI / 2
-      canal.rotation.z = -ang
-      canal.position.set(Math.cos(ang) * 16.5, 0.025, Math.sin(ang) * 16.5)
-      world.add(canal)
-    }
-
-    // 8 crisp arched white pedestrian bridges crossing the central moat
-    for (const [id, coord] of Object.entries(LANDMARK_COORDS)) {
+    // Arched white pedestrian bridges crossing the central moat
+    for (const [id, coord] of Object.entries(visibleCoords)) {
       if (id === 'hub') continue
       const ang = Math.atan2(coord.z, coord.x)
       const bridge = new T.Mesh(new T.BoxGeometry(3.2, 0.18, 0.92), mats.white)
@@ -1164,7 +1193,7 @@
       seed = (seed * 16807) % 2147483647
       return (seed - 1) / 2147483646
     }
-    const landmarkList = Object.values(LANDMARK_COORDS)
+    const landmarkList = Object.values(visibleCoords)
     for (let attempt = 0; attempt < 900 && treePositions.length < 155; attempt++) {
       const a = rand() * Math.PI * 2
       const r = 9.2 + rand() * 14.5
@@ -1180,7 +1209,7 @@
       }
       if (blocked) continue
       // Keep radial walkways clear
-      for (const [id, lm] of Object.entries(LANDMARK_COORDS)) {
+      for (const [id, lm] of Object.entries(visibleCoords)) {
         if (id === 'hub') continue
         const len = Math.hypot(lm.x, lm.z)
         const dot = (tx * lm.x + tz * lm.z) / len
@@ -1273,14 +1302,14 @@
     }
   }
 
-  function buildVolumetricArcs(T, scene, edges, landmarkById) {
+  function buildVolumetricArcs(T, scene, edges, landmarkById, activeCoords = LANDMARK_COORDS) {
     const group = new T.Group()
     scene.add(group)
     const arcItems = []
 
     for (const edge of edges) {
-      const a = LANDMARK_COORDS[edge.from]
-      const b = LANDMARK_COORDS[edge.to]
+      const a = activeCoords[edge.from]
+      const b = activeCoords[edge.to]
       if (!a || !b) continue
       const dist = Math.hypot(a.x - b.x, a.z - b.z)
       const peak = edge.isHubEdge ? 3.8 + dist * 0.12 : 4.8 + dist * 0.16
@@ -1496,21 +1525,25 @@
 
       // Materials & world terrain
       this.mats = createMaterials(T)
-      this.island = buildIslandAndTrees(T, this.scene, this.mats)
+      this.activeCoords = computeLandmarkCoords(this.landmarks)
+      this.island = buildIslandAndTrees(T, this.scene, this.mats, this.activeCoords)
 
-      // 9 sculptural landmark buildings
+      // Sculptural landmark buildings
       this.models = new Map()
       for (const lm of this.landmarks) {
-        const coord = LANDMARK_COORDS[lm.id]
+        const coord = this.activeCoords[lm.id]
         if (!coord) continue
         const model = buildLandmarkModel(T, lm.id, lm.accent, this.mats)
         model.group.position.set(coord.x, 0, coord.z)
+        if (coord.angleDelta) {
+          model.group.rotation.y -= coord.angleDelta
+        }
         this.scene.add(model.group)
         this.models.set(lm.id, { ...model, coord })
       }
 
       // 3D Volumetric Data-Flow Arcs
-      this.arcs = buildVolumetricArcs(T, this.scene, this.edges, this.landmarkById)
+      this.arcs = buildVolumetricArcs(T, this.scene, this.edges, this.landmarkById, this.activeCoords)
       this.raycaster = new T.Raycaster()
       this.pointerNdc = new T.Vector2()
     }
@@ -1896,6 +1929,14 @@
       this.onZoomChange(this.getZoomPercent())
     }
 
+    playRevealSweep() {
+      if (this.destroyed || this._flight || this.selectedId) return
+      this.cam.theta = 0.42
+      this.cam.phi = 0.87
+      this.cam.radius = 62
+      Object.assign(this.goal, { theta: 0.28, phi: 0.80, radius: 52, tx: 0, ty: 1.8, tz: -2.2 })
+    }
+
     flyBetweenLandmarks(fromId, toId, durationMs = 680) {
       const toEntry = this.models.get(toId)
       if (!toEntry) return
@@ -2048,6 +2089,7 @@
 
   root.FutureLearningCenterSpatial3D = {
     LANDMARK_COORDS,
+    computeLandmarkCoords,
     ensureSpatialThree,
     async mount(canvasHost, options = {}) {
       const report = (progress, status) => {
@@ -2055,14 +2097,14 @@
       }
       const cancelled = () => Boolean(options.isCancelled?.())
 
-      report(18, '正在加载三维渲染引擎…')
+      report(18, '正在测绘空间坐标与加载三维引擎…')
       await nextPaintFrame()
       if (cancelled()) return null
 
       const T = await ensureSpatialThree()
       if (cancelled()) return null
 
-      report(48, '正在构建校园地形与地标建筑…')
+      report(48, '正在搭建校园地形与地标建筑群…')
       await nextPaintFrame()
       if (cancelled()) return null
 
@@ -2085,7 +2127,7 @@
         return null
       }
 
-      report(82, '正在渲染光影与空间链路…')
+      report(82, '正在布设校园光影与空间链路…')
       await nextPaintFrame()
       if (cancelled()) {
         engine.destroy()
@@ -2099,7 +2141,7 @@
         return null
       }
 
-      report(100, '三维空间已就绪')
+      report(100, '三维智慧校园空间已落成')
       await nextPaintFrame()
       if (cancelled()) {
         engine.destroy()

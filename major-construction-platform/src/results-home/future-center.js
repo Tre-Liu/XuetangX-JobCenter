@@ -6,6 +6,28 @@
   const esc = (value = '') =>
     String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
 
+  const DEFAULT_FUTURE_MODULES = [
+    { id: 'talent', label: '人才培养', visible: true },
+    { id: 'problem', label: '问题中心', visible: true },
+    { id: 'resource', label: '资源中心', visible: true },
+    { id: 'learning', label: '学习中心', visible: true },
+    { id: 'literacy', label: '素养中心', visible: true },
+    { id: 'industry', label: '产教中心', visible: true },
+    { id: 'sharing', label: '开放共享中心', visible: false },
+    { id: 'decision', label: '数据决策中心', visible: true },
+  ]
+
+  function canonicalFutureModuleId(id = '') {
+    if (!id || id === 'home' || id === 'hub' || id.startsWith('hub-')) return 'hub'
+    if (id === 'quality') return 'literacy'
+    if (id === 'open') return 'sharing'
+    if (id === 'data') return 'decision'
+    if (id === 'resource' || id.startsWith('resource-')) return 'resource'
+    if (id === 'learning' || id.startsWith('learning-')) return 'learning'
+    if (id === 'decision' || id.startsWith('decision-')) return 'decision'
+    return id
+  }
+
   const TOP_NAV = [
     { id: 'home', label: '首页' },
     { id: 'talent', label: '人才培养' },
@@ -291,6 +313,117 @@
 
     get isEditing() {
       return Boolean(this.closest('.results-portal-shell')?.classList.contains('results-editing'))
+    }
+
+    savedText(key, fallback = '') {
+      return root.ResultsPageEditor?.getText ? root.ResultsPageEditor.getText(key, fallback) : fallback
+    }
+
+    inlineEditAttrs(key, fallback = '', options = {}) {
+      return root.ResultsPageEditor?.editableAttrs
+        ? root.ResultsPageEditor.editableAttrs(key, fallback, { ...options, editing: this.isEditing })
+        : ''
+    }
+
+    getFutureModules() {
+      const fromShell = this.closest?.('.results-portal-shell')?.resultsEditor?.state?.futureModules
+      const fromApi = !fromShell && root.ResultsPageEditor?.read?.()?.futureModules
+      const list = Array.isArray(fromShell) && fromShell.length
+        ? fromShell
+        : Array.isArray(fromApi) && fromApi.length
+          ? fromApi
+          : DEFAULT_FUTURE_MODULES
+      return list.map(item => ({ ...item, visible: item.visible !== false }))
+    }
+
+    getVisibleFutureModuleIdSet() {
+      const set = new Set(['hub'])
+      for (const m of this.getFutureModules()) {
+        if (m.visible !== false) set.add(m.id)
+      }
+      return set
+    }
+
+    isFutureModuleVisible(id) {
+      const canonical = canonicalFutureModuleId(id)
+      if (canonical === 'hub') return true
+      return this.getVisibleFutureModuleIdSet().has(canonical)
+    }
+
+    getVisibleTopNav() {
+      const modules = this.getFutureModules()
+      const byId = new Map(TOP_NAV.map(item => [item.id, item]))
+      const ordered = [TOP_NAV[0]]
+      for (const m of modules) {
+        if (m.visible !== false && byId.has(m.id)) {
+          ordered.push(byId.get(m.id))
+        }
+      }
+      return ordered
+    }
+
+    applyFutureModules(futureModules) {
+      const list = Array.isArray(futureModules) && futureModules.length ? futureModules : this.getFutureModules()
+      const sig = JSON.stringify(list)
+      if (this._futureModulesSig === sig) return
+      this._futureModulesSig = sig
+      this._spatialLandmarksCache = null
+
+      if (this.activeTab !== 'home' && !this.isFutureModuleVisible(this.activeTab)) {
+        this.cleanupActiveModule()
+        this.activeTab = 'home'
+      }
+
+      if (this.isSpatial) {
+        this.destroySpatial()
+        this.dataset.spatialHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-interior]')
+        if (interior) interior.hidden = this.activeTab === 'home'
+        this.ensureSpatialWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.updateSpatialHeader()
+          this._spatial?.setBackgroundPaused?.(true)
+        }
+        return
+      }
+      if (this.isLumina) {
+        this.destroyLumina()
+        this.dataset.luminaHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-lumina-interior]')
+        if (interior) interior.hidden = this.activeTab === 'home'
+        this.ensureLuminaWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.updateLuminaHeader()
+          this._lumina?.setPaused?.(true)
+        }
+        return
+      }
+      if (this.isParticle) {
+        this.destroyParticle()
+        this.dataset.particleHome = String(this.activeTab === 'home')
+        const interior = this.querySelector('[data-flc-particle-interior]')
+        if (interior) interior.hidden = this.activeTab === 'home'
+        this.ensureParticleWorldMounted()
+        if (this.activeTab !== 'home') {
+          this.updateParticleHeader()
+          this._particle?.setPaused?.(true)
+        }
+        return
+      }
+      const nav = this.querySelector('.flc-nav')
+      if (nav) {
+        nav.innerHTML = this.getVisibleTopNav().map(item => {
+          const isActive = item.id === 'learning'
+            ? this.activeTab.startsWith('learning-')
+            : item.id === 'resource'
+              ? this.activeTab.startsWith('resource-') || this.activeTab === 'resource'
+              : item.id === 'decision'
+                ? this.activeTab.startsWith('decision-') || this.activeTab === 'decision'
+                : this.activeTab === item.id
+          return `<button type="button" class="flc-nav-item ${isActive ? 'is-active' : ''}" data-flc-nav="${item.id}" ${item.hasSubmenu ? `aria-controls="flc-${item.id}-submenu" aria-expanded="false"` : ''}>${esc(item.label)}</button>`
+        }).join('')
+      }
+      if (this.activeTab === 'home') this.renderActivePanel()
     }
 
     get data() {
@@ -622,7 +755,9 @@
     getSpatialLandmarks() {
       if (!this._spatialLandmarksCache) {
         const builder = root.FutureLearningCenterSpatial?.buildLandmarks
-        this._spatialLandmarksCache = builder ? builder(this.data) : []
+        this._spatialLandmarksCache = builder
+          ? builder(this.data, { visibleIds: this.getVisibleFutureModuleIdSet() })
+          : []
       }
       return this._spatialLandmarksCache
     }
@@ -650,6 +785,7 @@
       const exitHref = this.getAttribute('exit-href') || './'
       return this.isEditing
         ? `<div class="flc-edit-actions">
+             <button type="button" class="results-edit-control" data-results-edit="modules"><span class="results-source-icon" aria-hidden="true">&#xe888;</span>页面模块</button>
              <button type="button" class="results-edit-control" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>
            </div>`
         : `<div class="flc-header-utils">
@@ -699,6 +835,7 @@
     renderSandboxFootMarkup(previewId) {
       const landmarks = this.getSpatialLandmarks()
       const icons = root.FutureLearningCenterSpatial?.ICONS || {}
+      const subIcons = root.FutureLearningCenterSpatial?.SUBMENU_ICONS || {}
       const curId = this.getSpatialLandmarkId(this.activeTab)
       const lm = landmarks.find(item => item.id === previewId) || landmarks.find(item => item.id === curId) || landmarks[0]
       if (!lm) return ''
@@ -707,14 +844,18 @@
       if (lm.isHub) {
         actionsHtml = `
           <div class="flc-sandbox-quick-pills" role="group" aria-label="专业全景枢纽快捷入口">
-            ${(lm.subLinks || []).map(sub => `
-              <button type="button" class="flc-sandbox-quick-pill" data-flc-sandbox-hub="${esc(sub.hubTab)}">${esc(sub.label)}</button>`).join('')}
+            ${(lm.subLinks || []).map(sub => {
+              const subIcon = subIcons[sub.icon || sub.hubTab || sub.tab] || ''
+              return `<button type="button" class="flc-sandbox-quick-pill" data-flc-sandbox-hub="${esc(sub.hubTab)}"><span class="flc-sandbox-quick-icon" aria-hidden="true">${subIcon}</span><span>${esc(sub.label)}</span></button>`
+            }).join('')}
           </div>`
       } else if (lm.subLinks?.length) {
         actionsHtml = `
           <div class="flc-sandbox-quick-pills" role="group" aria-label="${esc(lm.name)}子模块直达">
-            ${lm.subLinks.map(sub => `
-              <button type="button" class="flc-sandbox-quick-pill ${this.activeTab === sub.tab ? 'is-active' : ''}" data-flc-sandbox-go="${esc(sub.tab)}" data-flc-sandbox-lm="${esc(lm.id)}">${esc(sub.label)}</button>`).join('')}
+            ${lm.subLinks.map(sub => {
+              const subIcon = subIcons[sub.icon || sub.hubTab || sub.tab] || ''
+              return `<button type="button" class="flc-sandbox-quick-pill ${this.activeTab === sub.tab ? 'is-active' : ''}" data-flc-sandbox-go="${esc(sub.tab)}" data-flc-sandbox-lm="${esc(lm.id)}"><span class="flc-sandbox-quick-icon" aria-hidden="true">${subIcon}</span><span>${esc(sub.label)}</span></button>`
+            }).join('')}
           </div>`
       } else if (isCurrent) {
         actionsHtml = `<span class="flc-sandbox-here-tag">当前所在建筑</span>`
@@ -948,6 +1089,8 @@
     render() {
       const { school } = this.data
       const editControls = this.getHeaderUtilControls()
+      this._futureModulesSig = JSON.stringify(this.getFutureModules())
+      this._spatialLandmarksCache = null
 
       if (this.isParticle) {
         this.dataset.particleHome = String(this.activeTab === 'home')
@@ -1024,7 +1167,7 @@
               </div>
             </div>
             <nav class="flc-nav" aria-label="未来学习中心导航">
-              ${TOP_NAV.map(item => {
+              ${this.getVisibleTopNav().map(item => {
                 const isActive = item.id === 'learning'
                   ? this.activeTab.startsWith('learning-')
                   : item.id === 'resource'
@@ -1144,7 +1287,7 @@
     enterParticleTab(tabId, centreId = null) {
       if (!this.isParticle) return
       const normalized = this.normalizeTabId(tabId)
-      if (!normalized || normalized === 'home') {
+      if (!normalized || normalized === 'home' || !this.isFutureModuleVisible(normalized)) {
         this.exitParticleInterior()
         return
       }
@@ -1240,7 +1383,7 @@
     enterLuminaTab(tabId, centreId = null) {
       if (!this.isLumina) return
       const normalized = this.normalizeTabId(tabId)
-      if (!normalized || normalized === 'home') {
+      if (!normalized || normalized === 'home' || !this.isFutureModuleVisible(normalized)) {
         this.exitLuminaInterior()
         return
       }
@@ -1711,12 +1854,6 @@
           this.literacyActivePillar = litSpotlight.dataset.flcLitSpotlight || 'R1'
           this.literacyView = 'spotlight'
           this.updateLiteracyExplorer()
-          if (litSpotlight.hasAttribute('data-flc-lit-jump-explorer')) {
-            this.querySelector('[data-flc-literacy-explorer-section]')?.scrollIntoView({
-              behavior: reducedMotion() ? 'auto' : 'smooth',
-              block: 'start',
-            })
-          }
           return
         }
 
@@ -1934,7 +2071,8 @@
     }
 
     spatialNavigate(tabId, options = {}) {
-      const normalized = this.normalizeTabId(tabId)
+      const rawNormalized = this.normalizeTabId(tabId)
+      const normalized = this.isFutureModuleVisible(rawNormalized) ? rawNormalized : 'home'
       if (!this.isSpatial) {
         this.switchTab(normalized)
         return
@@ -2123,7 +2261,8 @@
     }
 
     switchTab(tabId) {
-      const normalized = this.normalizeTabId(tabId)
+      const rawNormalized = this.normalizeTabId(tabId)
+      const normalized = this.isFutureModuleVisible(rawNormalized) ? rawNormalized : 'home'
       if (this.isParticle) {
         if (normalized === 'home') this.exitParticleInterior()
         else this.enterParticleTab(normalized, this._particleCentreId)
@@ -2307,7 +2446,7 @@
       if (this.activeTab === 'problem') {
         body.classList.add('flc-body-problem')
         const ctx = this.buildAbilityDimensionContext()
-        body.innerHTML = this.renderProblemCenterMarkup(ctx)
+        body.innerHTML = this.renderProblemCenterMarkup()
         body.scrollTop = 0
         const el = body.querySelector('professional-problem-graph')
         if (el && ctx) {
@@ -2426,9 +2565,9 @@
               <div class="flc-hero-veil" aria-hidden="true"></div>
               <div class="flc-hero-copy">
                 <p class="flc-hero-kicker flc-reveal">${esc(school.name)} · ${esc(school.college)}</p>
-                <h1 class="flc-hero-display flc-reveal">${esc(majorShort)}</h1>
-                <p class="flc-hero-en flc-reveal">${esc(school.majorEn || '')}</p>
-                <p class="flc-hero-tagline flc-reveal">${esc(school.tagline || '')}</p>
+                <h1 class="flc-hero-display flc-reveal" ${this.inlineEditAttrs('portal:classic:hero-title', majorShort, { label: '编辑专业标题' })}>${esc(this.savedText('portal:classic:hero-title', majorShort))}</h1>
+                <p class="flc-hero-en flc-reveal" ${this.inlineEditAttrs('portal:classic:hero-en', school.majorEn || '', { label: '编辑专业英文名称' })}>${esc(this.savedText('portal:classic:hero-en', school.majorEn || ''))}</p>
+                <p class="flc-hero-tagline flc-reveal" ${this.inlineEditAttrs('portal:hub-tagline', school.tagline || '', { multiline: true, label: '编辑专业标语' })}>${esc(this.savedText('portal:hub-tagline', school.tagline || ''))}</p>
               </div>
               <button type="button" class="flc-hero-next" data-flc-deck-go="1" aria-label="查看专业介绍">
                 <span>向下探索</span><i aria-hidden="true"></i>
@@ -2439,7 +2578,7 @@
               <div class="flc-slide-inner flc-intro-layout">
                 <div class="flc-intro-heading">
                   <span class="flc-eyebrow flc-reveal">专业介绍</span>
-                  <h2 id="flc-intro-heading" class="flc-display flc-reveal">面向未来的<br />新质生产力。</h2>
+                  <h2 id="flc-intro-heading" class="flc-display flc-reveal" ${this.inlineEditAttrs('portal:classic:intro-heading', '面向未来的新质生产力。', { label: '编辑专业介绍标题' })}>${this.savedText('portal:classic:intro-heading', '面向未来的新质生产力。') === '面向未来的新质生产力。' ? '面向未来的<br />新质生产力。' : esc(this.savedText('portal:classic:intro-heading', '面向未来的新质生产力。'))}</h2>
                   <ul class="flc-intro-facts flc-reveal" aria-label="专业基本信息">
                     <li>${esc(school.degree)}</li>
                     <li>${esc(school.duration)}</li>
@@ -2447,8 +2586,8 @@
                   </ul>
                 </div>
                 <div class="flc-intro-text flc-reveal" data-flc-inner-scroll tabindex="0" aria-label="专业介绍正文">
-                  <p class="flc-intro-lead">${esc(school.heroIntro)}</p>
-                  <p class="flc-intro-sub">${esc(school.collegeBrief)}</p>
+                  <p class="flc-intro-lead" ${this.inlineEditAttrs('portal:major-intro', school.heroIntro || '', { multiline: true, label: '编辑专业简介' })}>${esc(this.savedText('portal:major-intro', school.heroIntro || ''))}</p>
+                  <p class="flc-intro-sub" ${this.inlineEditAttrs('portal:college-brief', school.collegeBrief || '', { multiline: true, label: '编辑学院底蕴与培养脉络' })}>${esc(this.savedText('portal:college-brief', school.collegeBrief || ''))}</p>
                 </div>
               </div>
             </section>
@@ -2458,8 +2597,8 @@
                 <header class="flc-slide-head flc-reveal">
                   <div>
                     <span class="flc-eyebrow">专业全景图</span>
-                    <h2 id="flc-panorama-heading" class="flc-headline">从产业链到知识点，一图贯通。</h2>
-                    <p>产业链 → 产业环节 → 核心岗位群 → 培养目标 → 毕业要求 → 核心与方向课程 → 课程目标 → 关键知识点</p>
+                    <h2 id="flc-panorama-heading" class="flc-headline" ${this.inlineEditAttrs('subpage:hub-panorama:title', '从产业链到知识点，一图贯通。', { label: '编辑专业全景图标题' })}>${esc(this.savedText('subpage:hub-panorama:title', '从产业链到知识点，一图贯通。'))}</h2>
+                    <p ${this.inlineEditAttrs('subpage:hub-panorama:desc', '产业链 → 产业环节 → 核心岗位群 → 培养目标 → 毕业要求 → 核心与方向课程 → 课程目标 → 关键知识点', { multiline: true, label: '编辑专业全景图说明' })}>${esc(this.savedText('subpage:hub-panorama:desc', '产业链 → 产业环节 → 核心岗位群 → 培养目标 → 毕业要求 → 核心与方向课程 → 课程目标 → 关键知识点'))}</p>
                   </div>
                   <div class="flc-segmented" role="group" aria-label="专业全景图视图切换">
                     <button type="button" data-flc-panorama="relations" aria-pressed="${this.panoramaView === 'relations'}">关系视图</button>
@@ -2475,8 +2614,8 @@
                 <header class="flc-slide-head flc-reveal">
                   <div>
                     <span class="flc-eyebrow">名师介绍</span>
-                    <h2 id="flc-teachers-heading" class="flc-headline">名师领航，躬耕育人。</h2>
-                    <p>国家级一流课程负责人、国家重点实验室带头人与“双一流”学科博士生导师团队</p>
+                    <h2 id="flc-teachers-heading" class="flc-headline" ${this.inlineEditAttrs('subpage:hub-teachers:title', '名师领航，躬耕育人。', { label: '编辑名师介绍标题' })}>${esc(this.savedText('subpage:hub-teachers:title', '名师领航，躬耕育人。'))}</h2>
+                    <p ${this.inlineEditAttrs('subpage:hub-teachers:desc', '国家级一流课程负责人、国家重点实验室带头人与“双一流”学科博士生导师团队', { multiline: true, label: '编辑名师介绍说明' })}>${esc(this.savedText('subpage:hub-teachers:desc', '国家级一流课程负责人、国家重点实验室带头人与“双一流”学科博士生导师团队'))}</p>
                   </div>
                 </header>
                 <div class="flc-faculty-grid flc-reveal" style="--flc-faculty-count:${teachers.length}">
@@ -2502,8 +2641,8 @@
                 <header class="flc-slide-head flc-reveal">
                   <div>
                     <span class="flc-eyebrow">优秀课程</span>
-                    <h2 id="flc-courses-heading" class="flc-headline">一流课程，贯通全工艺链。</h2>
-                    <p>覆盖专业核心与“上游元件—中游发酵—下游应用”完整工艺链</p>
+                    <h2 id="flc-courses-heading" class="flc-headline" ${this.inlineEditAttrs('subpage:hub-courses:title', '一流课程，贯通全工艺链。', { label: '编辑优秀课程标题' })}>${esc(this.savedText('subpage:hub-courses:title', '一流课程，贯通全工艺链。'))}</h2>
+                    <p ${this.inlineEditAttrs('subpage:hub-courses:desc', '覆盖专业核心与“上游元件—中游发酵—下游应用”完整工艺链', { multiline: true, label: '编辑优秀课程说明' })}>${esc(this.savedText('subpage:hub-courses:desc', '覆盖专业核心与“上游元件—中游发酵—下游应用”完整工艺链'))}</p>
                   </div>
                   <div class="flc-filter-bar" role="group" aria-label="课程方向筛选">
                     ${directions.map(([key, label]) => `
@@ -4625,9 +4764,8 @@
         <div class="flc-cr-shell">
           <header class="flc-cr-head">
             <div class="flc-cr-head-copy">
-              <span class="flc-eyebrow">RESOURCE CENTER · COURSE RESOURCE MATRIX</span>
-              <h1>课程资源</h1>
-              <p>按培养方案学期进程与课程类型立体编排全周期课程数字资源，一站式串联视频微课、交互课件、实验项目与 AI 助教</p>
+              <h1 ${this.inlineEditAttrs('subpage:resource-courses:title', '课程资源', { label: '编辑课程资源标题' })}>${esc(this.savedText('subpage:resource-courses:title', '课程资源'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:resource-courses:desc', '按培养方案学期进程与课程类型立体编排全周期课程数字资源，一站式串联视频微课、交互课件、实验项目与 AI 助教', { multiline: true, label: '编辑课程资源说明' })}>${esc(this.savedText('subpage:resource-courses:desc', '按培养方案学期进程与课程类型立体编排全周期课程数字资源，一站式串联视频微课、交互课件、实验项目与 AI 助教'))}</p>
             </div>
             <div class="flc-cr-head-stats" aria-label="课程资源总览统计">
               <span><b>${allCourses.length}</b>门课程</span>
@@ -4769,9 +4907,8 @@
         <div class="flc-page-wrap flc-cw-page">
           <header class="flc-page-head">
             <div>
-              <span class="flc-eyebrow">RESOURCE CENTER · INTERACTIVE COURSEWARE</span>
-              <h1>交互课件</h1>
-              <p>面向基础数理化精密测量与生物制造核心工艺，打造集原理推导、装置拆解、实时数值仿真、线性拟合与课堂测验于一体的沉浸式交互实验课件</p>
+              <h1 ${this.inlineEditAttrs('subpage:resource-courseware:title', '交互课件', { label: '编辑交互课件标题' })}>${esc(this.savedText('subpage:resource-courseware:title', '交互课件'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:resource-courseware:desc', '面向基础数理化精密测量与生物制造核心工艺，打造集原理推导、装置拆解、实时数值仿真、线性拟合与课堂测验于一体的沉浸式交互实验课件', { multiline: true, label: '编辑交互课件说明' })}>${esc(this.savedText('subpage:resource-courseware:desc', '面向基础数理化精密测量与生物制造核心工艺，打造集原理推导、装置拆解、实时数值仿真、线性拟合与课堂测验于一体的沉浸式交互实验课件'))}</p>
             </div>
             <div class="flc-search-box">
               <input type="search" data-flc-cw-search value="${esc(this.coursewareQuery)}" placeholder="搜索实验名称、方程或课程…" aria-label="搜索交互课件">
@@ -4806,7 +4943,6 @@
         ${others.length ? `
           <div class="flc-cw-section-head">
             <div>
-              <span class="flc-eyebrow">MORE INTERACTIVE LABS</span>
               <h2>拓展交互实验矩阵</h2>
             </div>
             <p>延续同一套沉浸式仿真与数据反演教学范式，覆盖光学精密测量、酶动力学、发酵放大与高效液相色谱分析</p>
@@ -5376,9 +5512,8 @@
         <div class="flc-tb-shell">
           <header class="flc-tb-head">
             <div class="flc-tb-head-copy">
-              <span class="flc-eyebrow">RESOURCE CENTER · TEACHING TOOLBOX</span>
-              <h1>教学百宝箱</h1>
-              <p>按课程与教学场景分类聚合专属智能体与教学微工具，覆盖课堂互动、实验仿真、工艺核算与过程评价</p>
+              <h1 ${this.inlineEditAttrs('subpage:resource-toolbox:title', '教学百宝箱', { label: '编辑教学百宝箱标题' })}>${esc(this.savedText('subpage:resource-toolbox:title', '教学百宝箱'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:resource-toolbox:desc', '按课程与教学场景分类聚合专属智能体与教学微工具，覆盖课堂互动、实验仿真、工艺核算与过程评价', { multiline: true, label: '编辑教学百宝箱说明' })}>${esc(this.savedText('subpage:resource-toolbox:desc', '按课程与教学场景分类聚合专属智能体与教学微工具，覆盖课堂互动、实验仿真、工艺核算与过程评价'))}</p>
             </div>
             <div class="flc-tb-head-stats" aria-label="教学百宝箱统计">
               <span><b>${catalog.length}</b>门课程</span>
@@ -5514,7 +5649,7 @@
         <div class="flc-ag-page">
           <div class="flc-ag-canvas">
             <section class="flc-ag-section flc-ag-pro-section" aria-label="专业智能体">
-              <h2 class="flc-ag-section-title">专业智能体</h2>
+              <h2 class="flc-ag-section-title" ${this.inlineEditAttrs('subpage:resource-agents:pro-title', '专业智能体', { label: '编辑专业智能体标题' })}>${esc(this.savedText('subpage:resource-agents:pro-title', '专业智能体'))}</h2>
               <div class="flc-ag-swiper-shell">
                 ${totalPages > 1 ? `<button type="button" class="flc-ag-nav-btn is-prev" data-flc-ag-nav="prev" aria-label="上一页专业智能体">‹</button>` : ''}
                 <div class="flc-ag-swiper-viewport">
@@ -5557,7 +5692,7 @@
             </section>
 
             <section class="flc-ag-section flc-ag-course-section" aria-label="课程智能体">
-              <h2 class="flc-ag-section-title">课程智能体</h2>
+              <h2 class="flc-ag-section-title" ${this.inlineEditAttrs('subpage:resource-agents:course-title', '课程智能体', { label: '编辑课程智能体标题' })}>${esc(this.savedText('subpage:resource-agents:course-title', '课程智能体'))}</h2>
               <div class="flc-ag-tabs-wrap">
                 <ul class="flc-ag-tabs-list" role="tablist" aria-label="按课程筛选智能体">
                   ${courseTabs.map(tab => `
@@ -5693,6 +5828,18 @@
             ).values(),
           ]
           const abilitiesCount = allTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0)
+          const abilityBreakdown = ['知识', '技能', '素养'].map(cat => ({
+            cat,
+            count: allTasks.reduce((sum, t) => sum + (t.abilities || []).filter(a => a.category === cat).length, 0),
+          }))
+          const courseLinks = courses.map(c => {
+            const courseTasks = allTasks.filter(t => t.course?.name === c)
+            return {
+              name: c,
+              tasks: courseTasks.length,
+              abilities: courseTasks.reduce((sum, t) => sum + (t.abilities?.length || 0), 0),
+            }
+          })
           return {
             id: profile.id || allTasks[0].role?.id || name,
             name,
@@ -5705,6 +5852,8 @@
             courses,
             sourceTasks,
             abilitiesCount,
+            abilityBreakdown,
+            courseLinks,
             allTasks,
             matchedTasks,
           }
@@ -5743,9 +5892,8 @@
         <div class="flc-page-wrap flc-task-page">
           <header class="flc-page-head">
             <div>
-              <span class="flc-eyebrow">RESOURCE CENTER · LEARNING WORK TASK LIBRARY</span>
-              <h1>学习任务库</h1>
-              <p>面向专业适配岗位与学习型工作任务转化，呈现本专业可胜任的核心职业岗位、岗位典型工作任务与对应课程教学项目</p>
+              <h1 ${this.inlineEditAttrs('subpage:resource-tasks:title', '学习任务库', { label: '编辑学习任务库标题' })}>${esc(this.savedText('subpage:resource-tasks:title', '学习任务库'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:resource-tasks:desc', '面向专业适配岗位与学习型工作任务转化，呈现本专业可胜任的核心职业岗位、岗位典型工作任务与对应课程教学项目', { multiline: true, label: '编辑学习任务库说明' })}>${esc(this.savedText('subpage:resource-tasks:desc', '面向专业适配岗位与学习型工作任务转化，呈现本专业可胜任的核心职业岗位、岗位典型工作任务与对应课程教学项目'))}</p>
             </div>
             <div class="flc-search-box">
               <input type="search" data-flc-task-search value="${esc(this.taskQuery)}" placeholder="搜索岗位、学习任务、课程或知识点…" aria-label="搜索学习任务库">
@@ -5756,7 +5904,7 @@
             <article class="flc-task-kpi">
               <span>专业适配岗位 / 典型任务</span>
               <strong>${uniqueRoles}<small>岗</small> / ${uniqueSourceTasks}<small>任务</small></strong>
-              <em>贯穿上游元件、中游发酵、下游纯化质控与绿色智能</em>
+              <em>覆盖菌种研发、工艺放大、分离质控与智能制造方向</em>
             </article>
             <article class="flc-task-kpi">
               <span>学习型工作任务</span>
@@ -5781,7 +5929,7 @@
             <header class="flc-role-dir-head">
               <div class="flc-role-dir-title">
                 <h2>专业适配岗位目录</h2>
-                <span>共 ${uniqueRoles} 类核心岗位方向 · 点击任意岗位抽屉展开对应学习型工作任务</span>
+                <span>共 ${uniqueRoles} 类核心岗位 · 聚焦岗位能力与对应课程</span>
               </div>
               <div class="flc-role-dir-controls">
                 <label class="flc-task-select-wrap">
@@ -5805,25 +5953,31 @@
         </div>`
     }
 
+    renderAbilityBarMarkup(breakdown, total) {
+      const safeTotal = Math.max(1, total)
+      const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
+      return `
+        <span class="flc-ksq-bar" aria-hidden="true">
+          ${breakdown.filter(a => a.count > 0).map(a => `<i class="is-${cls(a.cat)}" style="flex:${a.count / safeTotal}"></i>`).join('')}
+        </span>`
+    }
+
     renderSingleTaskCard(item) {
       const abilityCounts = ['知识', '技能', '素养'].map(cat => ({
         cat,
         count: (item.abilities || []).filter(a => a.category === cat).length,
       }))
-      const kps = item.knowledgePoints || []
-      const visibleKps = kps.slice(0, 3)
-      const extraKpCount = Math.max(0, kps.length - visibleKps.length)
+      const total = item.abilities?.length || 0
+      const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
 
       return `
         <article class="flc-task-card" style="--task-accent:${esc(item.accent || '#38bdf8')}" role="button" tabindex="0" data-flc-task-open="${esc(item.id)}" aria-label="查看学习型工作任务：${esc(item.title)}">
-          <div class="flc-task-card-top">
-            <div class="flc-task-card-id">
-              <span class="flc-task-code">${esc(item.code)}</span>
-              <span class="flc-task-mode">${esc(item.mappingMode)}</span>
-            </div>
-            <span class="flc-task-course-meta" title="所属课程：${esc(item.course?.name || '')}（${esc(item.course?.code || '')}）">
-              《${esc(item.course?.name || '')}》<em>${esc(item.course?.hours || '')}</em>
+          <div class="flc-task-card-course" title="所属课程：${esc(item.course?.name || '')}（${esc(item.course?.code || '')}）">
+            <span class="flc-task-course-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5"/><path d="M20 18v3H6.5"/></svg>
             </span>
+            <b>《${esc(item.course?.name || '')}》</b>
+            <em>${esc(item.course?.hours || '')}</em>
           </div>
 
           <h4 class="flc-task-title">${esc(item.title)}</h4>
@@ -5833,21 +5987,16 @@
             <span>${esc(item.sourceTask?.title || '')}</span>
           </div>
 
-          <p class="flc-task-question-line" title="${esc(item.drivingQuestion)}">${esc(item.drivingQuestion)}</p>
-
-          <div class="flc-task-kp-strip">
-            ${visibleKps.map(kp => `
-              <button type="button" class="flc-task-kp-tag ${this.taskQuery === kp.name ? 'is-active' : ''}" data-flc-task-kp="${esc(kp.name)}" title="按知识点筛选 · ${esc(kp.course || item.course?.name || '')}">
-                ${esc(kp.name)}
-              </button>`).join('')}
-            ${extraKpCount > 0 ? `<span class="flc-task-kp-more" title="${esc(kps.slice(3).map(k => k.name).join('、'))}">+${extraKpCount}</span>` : ''}
-          </div>
-
           <footer class="flc-task-foot">
-            <div class="flc-task-ability-inline" aria-label="三维岗位能力支撑">
-              ${abilityCounts.map(a => `<span class="is-${a.cat === '知识' ? 'k' : a.cat === '技能' ? 's' : 'q'}"><i></i>${esc(a.cat)} ${a.count}</span>`).join('')}
+            <div class="flc-task-ability-sum" aria-label="三维岗位能力支撑 ${total} 项">
+              <strong>${total}</strong><small>项能力</small>
             </div>
-            <span class="flc-task-more-link">查看方案 →</span>
+            <div class="flc-task-ability-mix">
+              ${this.renderAbilityBarMarkup(abilityCounts, total)}
+              <span class="flc-task-ability-inline">
+                ${abilityCounts.map(a => `<span class="is-${cls(a.cat)}"><i></i>${esc(a.cat)} ${a.count}</span>`).join('')}
+              </span>
+            </div>
           </footer>
         </article>`
     }
@@ -5880,38 +6029,42 @@
           const isOpen = this.taskExpandedRoles.has(role.name)
           const muted = hasSearchOrCourse && role.matchedTasks.length === 0
           const indexNo = String(idx + 1).padStart(2, '0')
-          const stageShort = String(role.stage || '').split(/[·：:]/)[0].trim()
           const taskCountLabel = hasSearchOrCourse
             ? `${role.matchedTasks.length}/${role.allTasks.length} 项任务`
             : `${role.allTasks.length} 项任务`
+          const cls = cat => (cat === '知识' ? 'k' : cat === '技能' ? 's' : 'q')
 
           return `
             <article class="flc-role-drawer${isOpen ? ' is-open' : ''}${muted ? ' is-muted' : ''}" style="--role-accent:${esc(role.accent)}" data-role-id="${esc(role.id)}">
               <div class="flc-role-drawer-bar" role="button" tabindex="0" data-flc-role-toggle="${esc(role.name)}" aria-expanded="${isOpen}">
-                <div class="flc-role-drawer-index" aria-hidden="true">
-                  <span class="flc-role-no">${indexNo}</span>
-                  <span class="flc-role-stage-code">${esc(stageShort)}</span>
-                </div>
+                <span class="flc-role-no" aria-hidden="true">${indexNo}</span>
 
                 <div class="flc-role-drawer-identity">
-                  <div class="flc-role-drawer-title-row">
-                    <h3>${esc(role.name)}</h3>
-                    <span class="flc-role-drawer-stage">${esc(role.stage)}</span>
-                    ${role.gradReq ? `<span class="flc-role-drawer-req">${esc(role.gradReq)}</span>` : ''}
+                  <h3>${esc(role.name)}</h3>
+                  <p class="flc-role-drawer-desc" title="${esc(role.summary)}">${esc(role.summary)}</p>
+                </div>
+
+                <div class="flc-role-metric" aria-label="岗位能力 ${role.abilitiesCount} 项">
+                  <div class="flc-role-metric-num"><strong>${role.abilitiesCount}</strong><span>项岗位能力</span></div>
+                  ${this.renderAbilityBarMarkup(role.abilityBreakdown, role.abilitiesCount)}
+                  <div class="flc-role-metric-legend">
+                    ${role.abilityBreakdown.map(a => `<span class="is-${cls(a.cat)}"><i></i>${esc(a.cat)}<b>${a.count}</b></span>`).join('')}
                   </div>
-                  <p class="flc-role-drawer-desc">${esc(role.summary)}</p>
+                </div>
+
+                <div class="flc-role-course-link" aria-label="对应课程 ${role.courses.length} 门">
+                  <div class="flc-role-course-head">
+                    <span><b>${role.courses.length}</b> 门对应课程</span>
+                    <em>${esc(taskCountLabel)} · 圆标为课程支撑能力数</em>
+                  </div>
+                  <div class="flc-role-course-pills">
+                    ${role.courseLinks.map(c => `<span class="flc-role-course-pill${this.taskCourseFilter === c.name ? ' is-active' : ''}" title="《${esc(c.name)}》支撑 ${c.abilities} 项岗位能力 · ${c.tasks} 项任务">《${esc(c.name)}》<b>${c.abilities}</b></span>`).join('')}
+                  </div>
                 </div>
 
                 <div class="flc-role-drawer-right">
-                  <div class="flc-role-drawer-stats">
-                    <span><b>${esc(taskCountLabel)}</b></span>
-                    <i aria-hidden="true"></i>
-                    <span>${role.courses.length} 门课程</span>
-                    <i aria-hidden="true"></i>
-                    <span>${role.abilitiesCount} 项能力</span>
-                  </div>
                   <button type="button" class="flc-role-graph-link" data-flc-task-focus-role="${esc(role.name)}" title="在上方全课程课岗关联图谱中定位并高亮此岗位">
-                    图谱定位 ↗
+                    图谱定位
                   </button>
                   <span class="flc-role-drawer-chevron" aria-hidden="true">${chevronSvg}</span>
                 </div>
@@ -5920,20 +6073,9 @@
               <div class="flc-role-drawer-body" ${isOpen ? '' : 'inert'}>
                 <div class="flc-role-drawer-inner">
                   <div class="flc-role-context-bar">
-                    <div class="flc-role-ctx-block">
-                      <span class="flc-role-ctx-label">典型工作任务</span>
-                      <div class="flc-role-ctx-items">
-                        ${role.sourceTasks.map(st => `<span class="flc-role-ctx-wt"><b>${esc(st.code || '')}</b>${esc(st.title || '')}</span>`).join('')}
-                      </div>
-                    </div>
-                    <div class="flc-role-ctx-block is-courses">
-                      <span class="flc-role-ctx-label">对应课程</span>
-                      <div class="flc-role-ctx-items">
-                        ${role.courses.map(c => `
-                          <button type="button" class="flc-role-ctx-course${this.taskCourseFilter === c ? ' is-active' : ''}" data-flc-task-course-chip="${esc(c)}">
-                            《${esc(c)}》
-                          </button>`).join('')}
-                      </div>
+                    <span class="flc-role-ctx-label">典型工作任务</span>
+                    <div class="flc-role-ctx-items">
+                      ${role.sourceTasks.map(st => `<span class="flc-role-ctx-wt"><b>${esc(st.code || '')}</b>${esc(st.title || '')}</span>`).join('')}
                     </div>
                   </div>
 
@@ -6216,54 +6358,15 @@
       )
     }
 
-    renderProblemCenterMarkup(ctx) {
-      const model = root.ProfessionalProblemModel
-      const fish = root.ProfessionalProblemFishbone
-      let items = model?.localCases && ctx ? model.localCases(ctx) : []
-      try {
-        const saved = ctx?.scope ? root.localStorage?.getItem('professional-problem:v1:' + ctx.scope) : null
-        if (saved) items = model.normalize(JSON.parse(saved).problems)
-      } catch {}
-
-      const coreCount = items.length
-      const pointCount = items.reduce((sum, item) => sum + (item.points?.length || 0), 0)
-      const dimMap = new Map()
-      for (const item of items) {
-        const entry = dimMap.get(item.dimension) || { core: 0, points: 0 }
-        entry.core += 1
-        entry.points += item.points?.length || 0
-        dimMap.set(item.dimension, entry)
-      }
-      const dimCount = dimMap.size
-      const realWorldCount = items.filter(item => ['产业发展', '社会共性'].includes(item.dimension)).length
-
+    renderProblemCenterMarkup() {
       return `
         <div class="flc-page-wrap flc-problem-wrap">
           <header class="flc-page-head flc-problem-head">
             <div>
-              <span class="flc-eyebrow">PROBLEM CENTER · 问题牵引专业建设</span>
-              <h1>专业问题中心</h1>
-              <p>以真实产业挑战与社会公共需求为起点，将专业要解决的关键问题按来源维度逐层拆解为可教学、可实训、可核验的问题链，作为课程重构、项目式学习与毕业设计的牵引锚点。</p>
+              <h1 ${this.inlineEditAttrs('subpage:problem:title', '专业问题中心', { label: '编辑专业问题中心标题' })}>${esc(this.savedText('subpage:problem:title', '专业问题中心'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:problem:desc', '以真实产业挑战与社会公共需求为起点，将专业要解决的关键问题按来源维度逐层拆解为可教学、可实训、可核验的问题链，作为课程重构、项目式学习与毕业设计的牵引锚点。', { multiline: true, label: '编辑专业问题中心说明' })}>${esc(this.savedText('subpage:problem:desc', '以真实产业挑战与社会公共需求为起点，将专业要解决的关键问题按来源维度逐层拆解为可教学、可实训、可核验的问题链，作为课程重构、项目式学习与毕业设计的牵引锚点。'))}</p>
             </div>
           </header>
-
-          <section class="flc-problem-kpis" aria-label="问题图谱概览">
-            <article class="flc-problem-kpi">
-              <span>核心一级问题</span>
-              <strong>${coreCount} <em>项</em></strong>
-              <small>覆盖 ${dimCount} 类问题来源维度</small>
-            </article>
-            <article class="flc-problem-kpi">
-              <span>拆解二级问题</span>
-              <strong>${pointCount} <em>项</em></strong>
-              <small>按议题复杂度灵活拆解 2–5 项</small>
-            </article>
-            <article class="flc-problem-kpi">
-              <span>产业与社会议题</span>
-              <strong>${realWorldCount} <em>项</em></strong>
-              <small>直面行业一线与民生关切</small>
-            </article>
-          </section>
 
           <section class="flc-problem-graph-card" aria-label="专业问题交互图谱">
             <professional-problem-graph data-presentation="results"></professional-problem-graph>
@@ -6776,11 +6879,10 @@
         const memberGoals = (beam.pillars || []).map(code => goalByCode.get(code)).filter(Boolean)
         const beamPoints = memberGoals.reduce((sum, g) => sum + g.pointCount, 0)
         const sharePct = stats.pointCount ? Math.round((beamPoints / stats.pointCount) * 100) : 0
-        const pillarLinks = memberGoals.map(g => `
-          <button type="button" class="flc-lit-inline-pillar" style="--beam-color:${esc(beam.color)}" data-flc-lit-spotlight="${esc(g.code)}" data-flc-lit-jump-explorer><b>${esc(g.code)}</b> ${esc(g.name)}</button>`).join('与')
+        const pillarNames = memberGoals.map(g => `${esc(g.code)} ${esc(g.name)}`).join('、')
         const verb = beamVerbs[idx] || '涵盖'
         const clause = beam.clause || beam.summary || ''
-        return `以<strong class="flc-lit-inline-beam" style="--beam-color:${esc(beam.color)}">${esc(beam.name)}</strong>（占 ${sharePct}%）${verb}${pillarLinks}，${esc(clause)}`
+        return `以“${esc(beam.name)}”（占 ${sharePct}%）${verb}${pillarNames}，${esc(clause)}`
       }).join('；')
 
       const explorerHtml = this.literacyView === 'tree'
@@ -6791,9 +6893,8 @@
         <div class="flc-lit-screens">
           <section class="flc-lit-screen-hero" data-flc-lit-hero-screen aria-label="专业素养中心图谱主屏">
             <header class="flc-lit-hero-head">
-              <span class="flc-eyebrow flc-lit-eyebrow">${esc(meta.eyebrow || 'LITERACY CENTER · 立德树人 · 四梁八柱')}</span>
-              <h1>${esc(meta.title || '专业素养中心')}</h1>
-              <p>${esc(meta.lead || '')}</p>
+              <h1 ${this.inlineEditAttrs('subpage:literacy:title', meta.title || '专业素养中心', { label: '编辑专业素养中心标题' })}>${esc(this.savedText('subpage:literacy:title', meta.title || '专业素养中心'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:literacy:desc', meta.lead || '', { multiline: true, label: '编辑专业素养中心说明' })}>${esc(this.savedText('subpage:literacy:desc', meta.lead || ''))}</p>
             </header>
 
             <div class="flc-literacy-graph-card" data-flc-literacy-graph-card aria-label="素质目标四梁八柱交互图谱">
@@ -6813,8 +6914,7 @@
               <section class="flc-lit-synthesis" aria-labelledby="flc-lit-synthesis-title">
                 <div class="flc-lit-syn-head">
                   <div>
-                    <span class="flc-eyebrow flc-lit-eyebrow">SYSTEM SYNTHESIS · 体系总览</span>
-                    <h2 id="flc-lit-synthesis-title">四梁统领、八柱协同的育人格局</h2>
+                    <h2 id="flc-lit-synthesis-title" ${this.inlineEditAttrs('subpage:literacy:synthesis-title', '四梁统领、八柱协同的育人格局', { label: '编辑素养体系总览标题' })}>${esc(this.savedText('subpage:literacy:synthesis-title', '四梁统领、八柱协同的育人格局'))}</h2>
                   </div>
                   <dl class="flc-lit-metrics-strip" aria-label="体系结构数据">
                     <div><dt>素质目标</dt><dd>${stats.goalCount}<em>柱</em></dd></div>
@@ -6825,7 +6925,7 @@
                 </div>
 
                 <div class="flc-lit-briefing" aria-label="专业素养体系总结">
-                  <p>本专业素养体系以“立德树人”为根本任务、以社会主义核心价值观为引领，依托内蒙古大学国家“双一流”生物学学科与北疆绿色乳业、草原畜牧及生物医药产业基础，构建起<strong>“四梁统领、八柱协同”</strong>的育人格局——将 <strong>${stats.goalCount} 项</strong>宏观素质目标逐级拆解为 <strong>${stats.pointCount} 项</strong>可观察、可教学、可核验的树状素质点（最深至第 ${stats.maxDepth || 3} 级“异常数据如实复核”），并与 <strong>${stats.indicatorCount || 11} 项</strong>毕业要求指标点及 165 学分课程体系、49.5 学分实践环节精准映射。</p>
+                  <p>本专业素养体系以“立德树人”为根本任务、以社会主义核心价值观为引领，依托内蒙古大学国家“双一流”生物学学科与北疆绿色乳业、草原畜牧及生物医药产业基础，构建起“四梁统领、八柱协同”的育人格局——将 ${stats.goalCount} 项宏观素质目标逐级拆解为 ${stats.pointCount} 项可观察、可教学、可核验的树状素质点（最深至第 ${stats.maxDepth || 3} 级“异常数据如实复核”），并与 ${stats.indicatorCount || 11} 项毕业要求指标点及 165 学分课程体系、49.5 学分实践环节精准映射。</p>
                   ${beamClauses ? `<p>在育人脉络上，四大主梁各司其职、互为支撑：${beamClauses}。</p>` : ''}
                   <p>整套体系并非脱离专业教学的抽象口号，而是将思政引领、生物安全伦理、GMP 质量责任以及“零废弃发酵”“节水型循环冷却”等区域真需求自然嵌入每一次实验记录与工艺参数决策之中，形成“目标可拆解、课程有载体、过程可观测、达成可核验”的闭环机制，持续支撑教研团队开展课程思政对标、学情诊断与人才培养质量改进。</p>
                 </div>
@@ -6834,8 +6934,7 @@
               <section class="flc-lit-explorer-sec" data-flc-literacy-explorer-section aria-labelledby="flc-lit-explorer-title">
                 <div class="flc-lit-exp-head">
                   <div>
-                    <span class="flc-eyebrow flc-lit-eyebrow">PILLAR DOSSIER · 一柱一景深度漫游</span>
-                    <h2 id="flc-lit-explorer-title">八柱脑图脉络与实体档案</h2>
+                    <h2 id="flc-lit-explorer-title" ${this.inlineEditAttrs('subpage:literacy:explorer-title', '八柱脑图脉络与实体档案', { label: '编辑素养实体档案标题' })}>${esc(this.savedText('subpage:literacy:explorer-title', '八柱脑图脉络与实体档案'))}</h2>
                   </div>
                   <div class="flc-lit-exp-actions">
                     <div class="flc-lit-view-switch" role="group" aria-label="实体展示形式切换">
@@ -6892,9 +6991,8 @@
         <div class="flc-tp">
           <header class="flc-tp-head">
             <div class="flc-tp-head-copy">
-              <span class="flc-eyebrow">TALENT CULTIVATION · 人才培养方案</span>
-              <h1>${esc(plan.title || '人才培养方案')}</h1>
-              <p>${esc(plan.positioning || '')}</p>
+              <h1 ${this.inlineEditAttrs('subpage:talent:title', plan.title || '人才培养方案', { label: '编辑人才培养方案标题' })}>${esc(this.savedText('subpage:talent:title', plan.title || '人才培养方案'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:talent:desc', plan.positioning || '', { multiline: true, label: '编辑人才培养方案说明' })}>${esc(this.savedText('subpage:talent:desc', plan.positioning || ''))}</p>
             </div>
           </header>
 
@@ -6903,7 +7001,6 @@
               <section class="flc-tp-keys" aria-label="方案关键信息">
                 <div><strong>${esc(totalCredits)}</strong><span>毕业学分</span></div>
                 <div><strong>4<em>年</em></strong><span>学制</span></div>
-                <div><strong>30<em>%</em></strong><span>实践教学</span></div>
               </section>
 
               <section class="flc-tp-block" aria-labelledby="flc-tp-goal-title">
@@ -7236,9 +7333,8 @@
         <div class="flc-page-wrap">
           <header class="flc-page-head">
             <div>
-              <span class="flc-eyebrow">OPEN SHARING CENTER</span>
-              <h1>${esc(data.title)}</h1>
-              <p>${esc(data.subtitle)}</p>
+              <h1 ${this.inlineEditAttrs('subpage:sharing:title', data.title, { label: '编辑开放共享中心标题' })}>${esc(this.savedText('subpage:sharing:title', data.title))}</h1>
+              <p ${this.inlineEditAttrs('subpage:sharing:desc', data.subtitle, { multiline: true, label: '编辑开放共享中心说明' })}>${esc(this.savedText('subpage:sharing:desc', data.subtitle))}</p>
             </div>
             <span class="flc-status-pill">${esc(data.status)}</span>
           </header>
@@ -7263,9 +7359,8 @@
         <div class="flc-page-wrap" data-dc-fallback="${esc(subId)}">
           <header class="flc-page-head">
             <div>
-              <span class="flc-eyebrow">DATA DECISION CENTER</span>
-              <h1>${esc(data.title || '数据决策中心')}</h1>
-              <p>${esc(data.subtitle || '')}</p>
+              <h1 ${this.inlineEditAttrs('subpage:decision:title', data.title || '数据决策中心', { label: '编辑数据决策中心标题' })}>${esc(this.savedText('subpage:decision:title', data.title || '数据决策中心'))}</h1>
+              <p ${this.inlineEditAttrs('subpage:decision:desc', data.subtitle || '', { multiline: true, label: '编辑数据决策中心说明' })}>${esc(this.savedText('subpage:decision:desc', data.subtitle || ''))}</p>
             </div>
             <span class="flc-status-pill">${esc(data.status || '')}</span>
           </header>

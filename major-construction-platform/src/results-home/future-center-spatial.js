@@ -1,6 +1,6 @@
 /* Spatial 3D Campus portal shell for 未来学习中心2 (variant="spatial").
    Drives FutureLearningCenterSpatial3D (Three.js WebGL) with projected 3D landmark
-   badges, camera presets, volumetric arcs, inspector HUD, hub drawer, and global search.
+   badges, camera presets, volumetric arcs, inspector HUD, and hub drawer.
    Gracefully falls back to 2D isometric map if WebGL is unavailable. */
 ;(function (root) {
   if (root.FutureLearningCenterSpatial) return
@@ -13,6 +13,12 @@
 
   const esc = (value = '') =>
     String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+
+  const getSavedText = (key, fallback = '') =>
+    root.ResultsPageEditor?.getText ? root.ResultsPageEditor.getText(key, fallback) : fallback
+
+  const inlineAttrs = (key, fallback = '', options = {}) =>
+    root.ResultsPageEditor?.editableAttrs ? root.ResultsPageEditor.editableAttrs(key, fallback, options) : ''
 
   const reducedMotion = () => Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
 
@@ -27,7 +33,6 @@
     sharing: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.7 10.7 15.3 7.3M8.7 13.3l6.6 3.4"/></svg>',
     decision: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><rect x="6" y="11" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="12" rx="1"/><rect x="16" y="4" width="3" height="15" rx="1"/></svg>',
     map: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>',
-    search: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     theme: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>',
     links: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c2-6 5-10 8-10s6 4 8 10"/><circle cx="4" cy="18" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="20" cy="18" r="2"/></svg>',
     orbit: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="4.5"/><path d="M15.5 6.5 18 8.2 15.2 9.8"/><circle cx="12" cy="12" r="2"/></svg>',
@@ -35,6 +40,30 @@
     compass: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8"/></svg>',
     macro: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
     reset: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  }
+
+  const SUBMENU_ICONS = {
+    overview: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>',
+    panorama: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>',
+    teachers: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.5 19a4.5 4.5 0 0 1 5-4.4"/></svg>',
+    courses: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M9 8h7M9 12h5"/></svg>',
+    'resource-courseware': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.2"/><path d="M10 8.5l4.5 2.5-4.5 2.5z" fill="currentColor" stroke="none"/><path d="M8 20h8M12 16v4"/></svg>',
+    'resource-toolbox': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1"/><rect x="3" y="6" width="18" height="14" rx="2.2"/><path d="M3 12h18M10 12v2h4v-2"/></svg>',
+    'resource-agents': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg>',
+    'resource-tasks': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M8.5 3.5v2.2a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1V3.5"/><path d="M8.5 11h7M8.5 15h4.5"/><path d="M15.2 15.2l1.1 1.1 2.2-2.3"/></svg>',
+    'resource-courses': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M9 8h7M9 12h5"/></svg>',
+    'learning-knowledge': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="5.5" cy="6.5" r="2"/><circle cx="18.5" cy="7" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="18" cy="17.5" r="2"/><path d="M9.9 10.3 7.1 7.9M14.2 10.5l2.6-2.1M10.1 13.8l-2.3 2.6M14.1 13.7l2.3 2.3"/></svg>',
+    'learning-course-group': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5 12 21l9-4.5"/></svg>',
+    'learning-ability': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/><polygon points="12 7.2 16.2 9.6 16.2 14.4 12 16.8 7.8 14.4 7.8 9.6"/><path d="M12 3v4.2M20 7.5l-3.8 2.1M20 16.5l-3.8-2.1M12 21v-4.2M4 16.5l3.8-2.1M4 7.5l3.8 2.1"/></svg>',
+    'decision-overview': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 7.5 12 12 3 7.5 12 3"/><polyline points="3 12.5 12 17 21 12.5"/><polyline points="3 17 12 21.5 21 17"/></svg>',
+    'decision-attainment': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3v9l6.2-3.6"/><circle cx="12" cy="12" r="2.2"/></svg>',
+    'decision-ai-course': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></svg>',
+    'decision-learning-path': '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="18" r="2.2"/><circle cx="12" cy="11" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M6.8 16.4l3.4-3.8M13.9 9.7l3.2-2.4"/><path d="M16 6h3v3"/></svg>',
+    talent: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h8L19 8v12.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.5V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M14 3.5V8h5M8.5 12h7M8.5 15.5h5"/></svg>',
+    problem: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"/><path d="m16 9 3 3-3 3"/><path d="M7.5 12 10.5 7M12 12l2.5-4.5M7.5 12l3 5M12 12l2.5 4.5"/></svg>',
+    industry: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.4"/><rect x="15" y="4" width="6" height="6" rx="1.4"/><rect x="9" y="14" width="6" height="6" rx="1.4"/><path d="M9 7h6M6 10v2a2 2 0 0 0 2 2h1M18 10v2a2 2 0 0 1-2 2h-1"/></svg>',
+    literacy: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3z"/><path d="m9.5 12 1.7 1.7 3.5-3.7"/></svg>',
+    sharing: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6.5" r="2.6"/><circle cx="18" cy="17.5" r="2.6"/><path d="M8.4 10.9 15.6 7.6M8.4 13.1l7.2 3.3"/></svg>',
   }
 
   function landmarkIdForTab(tabId = '') {
@@ -45,7 +74,13 @@
     return tabId
   }
 
-  function buildLandmarks(data = {}) {
+  const RING_ORDER = ['problem', 'resource', 'industry', 'decision', 'sharing', 'literacy', 'learning', 'talent']
+
+  function cnCount(n) {
+    return ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'][n] || String(n)
+  }
+
+  function buildLandmarks(data = {}, options = {}) {
     const school = data.school || {}
     const teachers = data.teachers || []
     const courses = data.courses || []
@@ -59,7 +94,7 @@
     const decision = data.dataDecisionShowcase || {}
     const decisionKpis = decision.kpis || []
 
-    return [
+    const all = [
       {
         id: 'hub',
         name: '专业全景枢纽',
@@ -78,10 +113,10 @@
           { label: '主干课程', value: `${courses.length || 12} 门` },
         ],
         subLinks: [
-          { label: '专业概况', desc: '培养目标、专业特色与办学脉络', hubTab: 'overview' },
-          { label: '专业全景图', desc: '产业、岗位、能力与课程全景关联', hubTab: 'panorama' },
-          { label: '名师风采', desc: '专业核心教学与科研团队介绍', hubTab: 'teachers' },
-          { label: '优秀课程', desc: '核心课程与上中下游特色方向课程', hubTab: 'courses' },
+          { label: '专业概况', desc: '培养目标、专业特色与办学脉络', hubTab: 'overview', icon: 'overview', accent: '#0284c7' },
+          { label: '专业全景图', desc: '产业、岗位、能力与课程全景关联', hubTab: 'panorama', icon: 'panorama', accent: '#4f46e5' },
+          { label: '名师风采', desc: '专业核心教学与科研团队介绍', hubTab: 'teachers', icon: 'teachers', accent: '#d97706' },
+          { label: '优秀课程', desc: '核心课程与上中下游特色方向课程', hubTab: 'courses', icon: 'courses', accent: '#059669' },
         ],
         connections: ['talent', 'problem', 'resource', 'learning', 'industry', 'literacy', 'sharing', 'decision'],
       },
@@ -144,11 +179,11 @@
           { label: '智能体 / 任务', value: `${agents.length || 6} / ${tasks.length || 8}` },
         ],
         subLinks: [
-          { label: '交互课件', desc: '沉浸式仿真实验与探究式交互课件', tab: 'resource-courseware' },
-          { label: '教学百宝箱', desc: '按课程与场景聚合的教学微工具库', tab: 'resource-toolbox' },
-          { label: '智能体', desc: '学科导学、实验诊断与工艺分析智能体', tab: 'resource-agents' },
-          { label: '学习任务库', desc: '衔接岗位典型任务的课程工作任务库', tab: 'resource-tasks' },
-          { label: '课程资源', desc: '按学期与课程类型编排的全周期课程资源矩阵', tab: 'resource-courses' },
+          { label: '交互课件', desc: '沉浸式仿真实验与探究式交互课件', tab: 'resource-courseware', icon: 'resource-courseware', accent: '#0891b2' },
+          { label: '教学百宝箱', desc: '按课程与场景聚合的教学微工具库', tab: 'resource-toolbox', icon: 'resource-toolbox', accent: '#d97706' },
+          { label: '智能体', desc: '学科导学、实验诊断与工艺分析智能体', tab: 'resource-agents', icon: 'resource-agents', accent: '#7c3aed' },
+          { label: '学习任务库', desc: '衔接岗位典型任务的课程工作任务库', tab: 'resource-tasks', icon: 'resource-tasks', accent: '#059669' },
+          { label: '课程资源', desc: '按学期与课程类型编排的全周期课程资源矩阵', tab: 'resource-courses', icon: 'resource-courses', accent: '#2563eb' },
         ],
         connections: ['hub', 'problem', 'industry', 'learning'],
       },
@@ -169,9 +204,9 @@
           { label: '覆盖课程', value: `${courses.length || 12} 门` },
         ],
         subLinks: [
-          { label: '知识领域图谱', desc: '专业知识星图与跨课程知识关联', tab: 'learning-knowledge' },
-          { label: '共建课程群图谱', desc: '核心课与上中下游特色课程群结构', tab: 'learning-course-group' },
-          { label: '能力图谱', desc: '专业核心能力维度与工程实践矩阵', tab: 'learning-ability' },
+          { label: '知识领域图谱', desc: '专业知识星图与跨课程知识关联', tab: 'learning-knowledge', icon: 'learning-knowledge', accent: '#059669' },
+          { label: '共建课程群图谱', desc: '核心课与上中下游特色课程群结构', tab: 'learning-course-group', icon: 'learning-course-group', accent: '#0891b2' },
+          { label: '能力图谱', desc: '专业核心能力维度与工程实践矩阵', tab: 'learning-ability', icon: 'learning-ability', accent: '#7c3aed' },
         ],
         connections: ['hub', 'talent', 'problem', 'literacy', 'resource'],
       },
@@ -255,14 +290,81 @@
           { label: 'AI主干课程', value: decisionKpis[2]?.value || '12 门' },
         ],
         subLinks: [
-          { label: '专业全局概览', desc: '培养目标、毕业要求、课程体系与数智资源映射', tab: 'decision-overview' },
-          { label: '专业达成度分析', desc: '毕业要求雷达对比、指标点达成与支撑课程明细', tab: 'decision-attainment' },
-          { label: 'AI课程运行', desc: 'AI课程调用态势、智能体筛选与课程活跃排行', tab: 'decision-ai-course' },
-          { label: '个性化学习路径', desc: '自适应学习方案、知识点热力与学生成长画像', tab: 'decision-learning-path' },
+          { label: '专业全局概览', desc: '培养目标、毕业要求、课程体系与数智资源映射', tab: 'decision-overview', icon: 'decision-overview', accent: '#2563eb' },
+          { label: '专业达成度分析', desc: '毕业要求雷达对比、指标点达成与支撑课程明细', tab: 'decision-attainment', icon: 'decision-attainment', accent: '#0d9488' },
+          { label: 'AI课程运行', desc: 'AI课程调用态势、智能体筛选与课程活跃排行', tab: 'decision-ai-course', icon: 'decision-ai-course', accent: '#7c3aed' },
+          { label: '个性化学习路径', desc: '自适应学习方案、知识点热力与学生成长画像', tab: 'decision-learning-path', icon: 'decision-learning-path', accent: '#d97706' },
         ],
         connections: ['hub', 'industry', 'sharing', 'talent'],
       },
     ]
+    const withTextOverrides = lm => {
+      const defaultTagline = lm.tagline
+      const defaultSummary = lm.summary
+      return {
+        ...lm,
+        defaultTagline,
+        defaultSummary,
+        tagline: getSavedText(`spatial:landmark:${lm.id}:tagline`, defaultTagline),
+        summary: getSavedText(`spatial:landmark:${lm.id}:summary`, defaultSummary),
+      }
+    }
+    if (!options || !options.visibleIds) return all.map(withTextOverrides)
+    const visibleSet = options.visibleIds instanceof Set ? options.visibleIds : new Set(options.visibleIds)
+    const filtered = all.filter(lm => lm.isHub || visibleSet.has(lm.id))
+    const outer = filtered
+      .filter(lm => !lm.isHub)
+      .sort((a, b) => {
+        const ia = RING_ORDER.indexOf(a.id)
+        const ib = RING_ORDER.indexOf(b.id)
+        return (ia === -1 ? RING_ORDER.length : ia) - (ib === -1 ? RING_ORDER.length : ib)
+      })
+    const outerCount = outer.length
+    const keptIds = new Set(filtered.map(lm => lm.id))
+    const redistributed = outerCount >= 1 && outerCount < 8
+    const posMap = new Map()
+    const connMap = new Map()
+    if (redistributed) {
+      const rxByCount = { 7: 31.0, 6: 30.0, 5: 29.0, 4: 27.5, 3: 26.5, 2: 25.5, 1: 25.5 }
+      const rx = rxByCount[outerCount] || 29.0
+      const ry = rx * 0.94
+      const startAngle = outerCount === 2 ? 0 : outerCount === 4 ? -Math.PI / 4 : -Math.PI / 2
+      outer.forEach((lm, i) => {
+        const ang = startAngle + (i / outerCount) * Math.PI * 2
+        posMap.set(lm.id, {
+          x: Number((50 + Math.cos(ang) * rx).toFixed(1)),
+          y: Number((49 + Math.sin(ang) * ry).toFixed(1)),
+        })
+        const conns = ['hub']
+        if (outerCount === 2) {
+          conns.push(outer[(i + 1) % 2].id)
+        } else if (outerCount >= 3) {
+          conns.push(outer[(i - 1 + outerCount) % outerCount].id)
+          conns.push(outer[(i + 1) % outerCount].id)
+        }
+        connMap.set(lm.id, [...new Set(conns)])
+      })
+      connMap.set('hub', outer.map(lm => lm.id))
+    }
+    return filtered.map(lm => {
+      const pos = posMap.get(lm.id)
+      const defaultTagline = lm.tagline
+      const defaultSummary = lm.isHub
+        ? `位于智慧校园几何中枢，聚合专业建设概况、专业全景图、名师风采与优秀课程资源，向外辐射串联${cnCount(outerCount)}大核心中心。`
+        : lm.summary
+      const next = {
+        ...lm,
+        ...(pos ? { x: pos.x, y: pos.y } : {}),
+        connections: redistributed
+          ? (connMap.get(lm.id) || []).filter(id => keptIds.has(id))
+          : (lm.connections || []).filter(id => keptIds.has(id)),
+        defaultTagline,
+        defaultSummary,
+        tagline: getSavedText(`spatial:landmark:${lm.id}:tagline`, defaultTagline),
+        summary: getSavedText(`spatial:landmark:${lm.id}:summary`, defaultSummary),
+      }
+      return next
+    })
   }
 
   function buildEdges(landmarks) {
@@ -295,74 +397,15 @@
     return `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
   }
 
-  function buildSearchIndex(landmarks, data = {}) {
-    const items = []
-    for (const lm of landmarks) {
-      items.push({
-        kind: lm.isHub ? '空间枢纽' : '中心地标',
-        title: lm.name,
-        subtitle: `${lm.building} · ${lm.tagline}`,
-        landmarkId: lm.id,
-        action: lm.isHub ? { type: 'hub', hubTab: 'overview' } : { type: 'enter', tab: lm.targetTab, landmarkId: lm.id },
-        keywords: `${lm.name} ${lm.building} ${lm.en} ${lm.tagline} ${lm.summary}`.toLowerCase(),
-      })
-      for (const sub of lm.subLinks || []) {
-        items.push({
-          kind: lm.name,
-          title: sub.label,
-          subtitle: lm.isHub ? `专业全景枢纽 · ${sub.label}` : `${lm.name}子模块`,
-          landmarkId: lm.id,
-          action: sub.hubTab
-            ? { type: 'hub', hubTab: sub.hubTab }
-            : { type: 'enter', tab: sub.tab, landmarkId: lm.id },
-          keywords: `${sub.label} ${lm.name} ${lm.building}`.toLowerCase(),
-        })
-      }
-    }
-    for (const course of data.courses || []) {
-      items.push({
-        kind: '专业课程',
-        title: course.name,
-        subtitle: `${course.category || '核心课程'} · ${course.credits || ''}`,
-        landmarkId: 'learning',
-        action: { type: 'course', id: course.code },
-        keywords: `${course.name} ${course.category || ''} ${course.description || ''} ${course.teacher || ''}`.toLowerCase(),
-      })
-    }
-    for (const teacher of data.teachers || []) {
-      items.push({
-        kind: '名师团队',
-        title: teacher.name,
-        subtitle: `${teacher.title || ''} · ${teacher.department || ''}`,
-        landmarkId: 'hub',
-        action: { type: 'teacher', id: teacher.id },
-        keywords: `${teacher.name} ${teacher.title || ''} ${teacher.research || ''} ${(teacher.courses || []).join(' ')}`.toLowerCase(),
-      })
-    }
-    for (const task of data.learningWorkTasks || []) {
-      const courseName = task.course?.name || ''
-      const roleName = task.role?.name || ''
-      items.push({
-        kind: '学习任务',
-        title: task.title,
-        subtitle: `${task.code || ''} · ${courseName || roleName}`,
-        landmarkId: 'resource',
-        action: { type: 'task', id: task.id },
-        keywords: `${task.title} ${task.code || ''} ${courseName} ${roleName}`.toLowerCase(),
-      })
-    }
-    return items
-  }
-
   class SpatialCampusController {
     constructor(host, container) {
       this.host = host
       this.container = container
       this.data = host.data || {}
-      this.landmarks = buildLandmarks(this.data)
+      const visibleIds = this.host.getVisibleFutureModuleIdSet?.()
+      this.landmarks = buildLandmarks(this.data, visibleIds ? { visibleIds } : undefined)
       this.landmarkById = new Map(this.landmarks.map(item => [item.id, item]))
       this.edges = buildEdges(this.landmarks)
-      this.searchIndex = buildSearchIndex(this.landmarks, this.data)
 
       this.mode = '3d' // default 3D; users can switch between 3D and 2D, or falls back to 2D if WebGL fails
       this.canUse3d = false
@@ -389,8 +432,6 @@
       this.showIntro = true
       this.autoOrbit = false
       this.cameraPreset = 'aerial'
-      this.searchQuery = ''
-      this.searchOpen = false
       this.hubOpen = false
       this.hubTab = 'overview'
       this.hubCourseFilter = 'all'
@@ -399,6 +440,14 @@
       this.loading = true
       this.destroyed = false
 
+      this._loaderStartAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      this._loaderTargetPct = 8
+      this._loaderVisualPct = 8
+      this._loaderReady = false
+      this._loaderFinishing = false
+      this._loaderRaf = null
+      this._is2DFallbackLoading = false
+
       this._drag = null
       this._timers = []
       this._ro = null
@@ -406,6 +455,7 @@
 
       this.render()
       this.bind()
+      if (!reducedMotion()) this.startLoaderLoop()
       this.init3DOrFallback()
     }
 
@@ -418,6 +468,10 @@
     destroy() {
       this.destroyed = true
       this.clearModeTransition()
+      if (this._loaderRaf) {
+        cancelAnimationFrame(this._loaderRaf)
+        this._loaderRaf = null
+      }
       this._timers.forEach(clearTimeout)
       this._timers = []
       this.destroyHubPanorama()
@@ -434,9 +488,9 @@
         this._themeObserver = null
       }
       if (this._onKeyDown) document.removeEventListener('keydown', this._onKeyDown)
-      if (this._onDocClick) document.removeEventListener('click', this._onDocClick)
       if (this._onPointerMove) root.removeEventListener('pointermove', this._onPointerMove)
       if (this._onPointerUp) root.removeEventListener('pointerup', this._onPointerUp)
+      if (this._onTextChange) root.removeEventListener('results-text-change', this._onTextChange)
     }
 
     destroyHubPanorama() {
@@ -453,14 +507,6 @@
 
     render() {
       const school = this.data.school || {}
-      const goals = this.data.goals || []
-      const heroMetrics = school.heroMetrics || []
-      const ambientMetrics = [
-        heroMetrics[0] && { value: heroMetrics[0].value, unit: heroMetrics[0].unit, label: '毕业总学分', basis: heroMetrics[0].basis },
-        heroMetrics[1] && { value: heroMetrics[1].value, unit: heroMetrics[1].unit, label: '实践教学', basis: heroMetrics[1].basis },
-        heroMetrics[2] && { value: heroMetrics[2].value, unit: heroMetrics[2].unit, label: '博士师资', basis: heroMetrics[2].basis },
-        heroMetrics[4] && { value: heroMetrics[4].value, unit: heroMetrics[4].unit, label: '发明专利', basis: heroMetrics[4].basis },
-      ].filter(Boolean)
       const shortDuration = String(school.duration || '学制 4 年').replace(/（.*?）/g, '').trim()
       const mapSrc = `${this.host.assetBase}future-campus-map.jpg`
       const logoSrc = `${this.host.assetBase}imu-logo.png`
@@ -469,6 +515,7 @@
       const topRightControls = this.host.isEditing
         ? `<div class="flc-sp-actions">
              <button type="button" class="flc-sp-glass-btn" data-sp-theme aria-label="切换深浅主题" title="切换昼夜光影主题">${ICONS.theme}</button>
+             <button type="button" class="results-edit-control flc-sp-edit-btn" data-results-edit="modules"><span class="results-source-icon" aria-hidden="true">&#xe888;</span>页面模块</button>
              <button type="button" class="results-edit-control flc-sp-edit-btn" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>
            </div>`
         : `<div class="flc-sp-actions">
@@ -544,18 +591,16 @@
             <aside class="flc-sp-intro" aria-label="专业简介">
               <p class="flc-sp-intro-kicker">
                 <span>专业介绍</span>
-                <i aria-hidden="true"></i>
-                <span>${esc(school.majorEn || 'Biomanufacturing')}</span>
               </p>
-              <h1 class="flc-sp-intro-title">${esc(school.major || '生物制造专业')}</h1>
-              <p class="flc-sp-intro-tagline">面向未来的新质生产力</p>
+              <h1 class="flc-sp-intro-title" ${inlineAttrs('portal:major-title', school.major || '生物制造专业', { editing: this.host.isEditing, label: '编辑专业标题' })}>${esc(getSavedText('portal:major-title', school.major || '生物制造专业'))}</h1>
+              <p class="flc-sp-intro-tagline" ${inlineAttrs('portal:major-tagline', '面向未来的新质生产力', { editing: this.host.isEditing, label: '编辑专业副标题' })}>${esc(getSavedText('portal:major-tagline', '面向未来的新质生产力'))}</p>
               <ul class="flc-sp-intro-facts" aria-label="专业基本信息">
                 <li>${esc(school.degree || '工学学士')}</li>
                 <li>${esc(shortDuration)}</li>
                 <li>国家“双一流”学科</li>
               </ul>
               <div class="flc-sp-intro-body" data-sp-intro-scroll>
-                <p>${esc(school.heroIntro || '')}</p>
+                <p ${inlineAttrs('portal:major-intro', school.heroIntro || '', { editing: this.host.isEditing, multiline: true, label: '编辑专业简介' })}>${esc(getSavedText('portal:major-intro', school.heroIntro || ''))}</p>
               </div>
               <div class="flc-sp-intro-links" aria-label="专业全景快捷入口">
                 <button type="button" class="flc-sp-intro-link is-primary" data-sp-open-hub="overview">
@@ -567,44 +612,245 @@
               </div>
             </aside>
 
-            ${ambientMetrics.length ? `
-              <div class="flc-sp-metrics-whisper" aria-label="专业建设核心指标">
-                ${ambientMetrics.map(m => `
-                  <div class="flc-sp-metric-item" title="${esc(m.basis || '')}">
-                    <strong>${esc(m.value)}${m.unit ? `<em>${esc(m.unit)}</em>` : ''}</strong>
-                    <span>${esc(m.label)}</span>
-                  </div>`).join('')}
-              </div>` : ''}
-
             <aside class="flc-sp-aside-note" aria-label="学院底蕴与培养目标">
               <p class="flc-sp-aside-kicker">学院底蕴 · 培养脉络</p>
-              <p class="flc-sp-aside-brief">${esc(school.collegeBrief || '')}</p>
+              <p class="flc-sp-aside-brief" ${inlineAttrs('portal:college-brief', school.collegeBrief || '', { editing: this.host.isEditing, multiline: true, label: '编辑学院底蕴与培养脉络' })}>${esc(getSavedText('portal:college-brief', school.collegeBrief || ''))}</p>
             </aside>
           </div>
 
-          <!-- Spatial 3D Scene Loading Overlay -->
-          <div class="flc-sp-loader" data-sp-loader role="status" aria-live="polite">
-            <div class="flc-sp-loader-card">
-              <div class="flc-sp-loader-emblem" aria-hidden="true">
-                <span class="flc-sp-loader-glow"></span>
-                <span class="flc-sp-loader-ring is-outer"></span>
-                <span class="flc-sp-loader-ring is-inner"></span>
-                <span class="flc-sp-loader-orbit"><i></i><i></i><i></i></span>
-                <span class="flc-sp-loader-core">
-                  <img src="${esc(logoSrc)}" alt="" width="34" height="34" onerror="this.style.display='none'" />
-                </span>
+          <!-- Spatial 3D Campus Construction & Welcome Curtain Overlay -->
+          <div class="flc-sp-loader" data-sp-loader role="status" aria-live="polite" style="--sp-load-p:0.08;--b-left:0;--b-center:0;--b-right:0;--b-arcs:0;--b-scaffold:1;">
+            <div class="flc-sp-curtain" aria-hidden="true">
+              <div class="flc-sp-curtain-wing is-left">
+                <div class="flc-sp-curtain-pleats"></div>
+                <div class="flc-sp-curtain-grid"></div>
+                <div class="flc-sp-curtain-trim"></div>
               </div>
+              <div class="flc-sp-curtain-wing is-right">
+                <div class="flc-sp-curtain-pleats"></div>
+                <div class="flc-sp-curtain-grid"></div>
+                <div class="flc-sp-curtain-trim"></div>
+              </div>
+              <div class="flc-sp-curtain-seam"></div>
+            </div>
+
+            <div class="flc-sp-loader-stage">
+              <div class="flc-sp-loader-badge">
+                <span class="flc-sp-loader-beacon" aria-hidden="true"></span>
+                <span>${esc(school.name || '内蒙古大学')} · ${esc(school.college || '生命科学学院')}</span>
+              </div>
+
+              <div class="flc-sp-site-diorama" aria-hidden="true">
+                <svg class="flc-sp-site-svg" viewBox="0 0 460 216" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="flcSpBuildMain" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="var(--sp-site-fill-top)" />
+                      <stop offset="100%" stop-color="var(--sp-site-fill-1)" />
+                    </linearGradient>
+                    <linearGradient id="flcSpBuildSide" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="var(--sp-site-fill-side)" />
+                      <stop offset="100%" stop-color="var(--sp-site-fill-2)" />
+                    </linearGradient>
+                    <linearGradient id="flcSpSlabGrad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="transparent" />
+                      <stop offset="18%" stop-color="var(--sp-site-line)" stop-opacity="0.45" />
+                      <stop offset="50%" stop-color="var(--sp-site-accent)" stop-opacity="0.85" />
+                      <stop offset="82%" stop-color="var(--sp-site-line)" stop-opacity="0.45" />
+                      <stop offset="100%" stop-color="transparent" />
+                    </linearGradient>
+                    <linearGradient id="flcSpArcGrad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#38bdf8" />
+                      <stop offset="50%" stop-color="#60a5fa" />
+                      <stop offset="100%" stop-color="#10b981" />
+                    </linearGradient>
+                    <linearGradient id="flcSpLaserGrad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="var(--sp-site-accent)" stop-opacity="0" />
+                      <stop offset="50%" stop-color="var(--sp-site-accent)" stop-opacity="0.65" />
+                      <stop offset="100%" stop-color="var(--sp-site-accent)" stop-opacity="0" />
+                    </linearGradient>
+                  </defs>
+
+                  <!-- Foundation slab & blueprint perspective survey lines -->
+                  <g class="flc-sp-foundation">
+                    <path d="M26 172 L434 172" stroke="url(#flcSpSlabGrad)" stroke-width="2" />
+                    <path d="M56 172 L24 204 M118 172 L96 204 M176 172 L166 204 M230 172 L230 206 M284 172 L294 204 M342 172 L364 204 M404 172 L436 204" stroke="var(--sp-site-line)" stroke-width="0.9" opacity="0.38" />
+                    <path d="M36 184 L424 184 M20 198 L440 198" stroke="var(--sp-site-line)" stroke-width="0.85" opacity="0.28" stroke-dasharray="4 4" />
+                    <!-- Corner survey crosshairs -->
+                    <g stroke="var(--sp-site-accent)" stroke-width="1.2" opacity="0.72">
+                      <path d="M40 166 V178 M34 172 H46" />
+                      <path d="M420 166 V178 M414 172 H426" />
+                    </g>
+                    <!-- Small site pylon cones -->
+                    <polygon points="88,172 93,162 98,172" fill="var(--sp-crane-stroke)" opacity="0.85" />
+                    <polygon points="368,172 373,162 378,172" fill="var(--sp-crane-stroke)" opacity="0.85" />
+                    <rect x="86" y="170" width="14" height="2" rx="1" fill="var(--sp-crane-stroke)" opacity="0.9" />
+                    <rect x="366" y="170" width="14" height="2" rx="1" fill="var(--sp-crane-stroke)" opacity="0.9" />
+                    <!-- Surveying laser sweep -->
+                    <rect class="flc-sp-survey-scan" x="52" y="168" width="356" height="4" rx="2" fill="url(#flcSpLaserGrad)" />
+                  </g>
+
+                  <!-- Architectural wireframe target outlines -->
+                  <g class="flc-sp-wireframes" stroke="var(--sp-site-line)" stroke-width="1" stroke-dasharray="3.5 3.5" opacity="0.52">
+                    <path d="M108 172 V102 H142 V88 H168 V172" />
+                    <path d="M188 172 V84 L230 58 L272 84 V172" />
+                    <path d="M294 172 V108 H326 V94 H358 V172" />
+                  </g>
+
+                  <!-- Rising Solid Building Cluster: Left Academic Hall -->
+                  <g class="flc-sp-bld is-left">
+                    <rect x="108" y="102" width="34" height="70" rx="2" fill="url(#flcSpBuildSide)" stroke="var(--sp-site-accent)" stroke-width="1" stroke-opacity="0.55" />
+                    <rect x="142" y="88" width="26" height="84" rx="2" fill="url(#flcSpBuildMain)" stroke="var(--sp-site-accent)" stroke-width="1.1" stroke-opacity="0.65" />
+                    <line x1="112" y1="102" x2="138" y2="102" stroke="var(--sp-site-accent)" stroke-width="1.5" opacity="0.8" />
+                    <line x1="146" y1="88" x2="164" y2="88" stroke="var(--sp-site-accent)" stroke-width="1.5" opacity="0.9" />
+                    <g class="flc-sp-win-grid" fill="var(--sp-site-win)">
+                      <rect x="115" y="114" width="6" height="6" rx="1" />
+                      <rect x="128" y="114" width="6" height="6" rx="1" />
+                      <rect x="115" y="128" width="6" height="6" rx="1" />
+                      <rect x="128" y="128" width="6" height="6" rx="1" />
+                      <rect x="115" y="142" width="6" height="6" rx="1" />
+                      <rect x="128" y="142" width="6" height="6" rx="1" />
+                      <rect x="148" y="100" width="5" height="7" rx="1" />
+                      <rect x="157" y="100" width="5" height="7" rx="1" />
+                      <rect x="148" y="116" width="5" height="7" rx="1" />
+                      <rect x="157" y="116" width="5" height="7" rx="1" />
+                      <rect x="148" y="132" width="5" height="7" rx="1" />
+                      <rect x="157" y="132" width="5" height="7" rx="1" />
+                      <rect x="148" y="148" width="5" height="7" rx="1" />
+                      <rect x="157" y="148" width="5" height="7" rx="1" />
+                    </g>
+                  </g>
+
+                  <!-- Rising Solid Building Cluster: Central Future Learning Hub -->
+                  <g class="flc-sp-bld is-center">
+                    <rect x="188" y="88" width="84" height="84" rx="4" fill="url(#flcSpBuildMain)" stroke="var(--sp-site-accent)" stroke-width="1.35" stroke-opacity="0.8" />
+                    <path d="M188 88 Q230 52 272 88 Z" fill="url(#flcSpBuildSide)" stroke="var(--sp-site-accent)" stroke-width="1.3" stroke-opacity="0.85" />
+                    <rect x="202" y="144" width="56" height="28" rx="3" fill="var(--sp-site-accent)" fill-opacity="0.16" stroke="var(--sp-site-accent)" stroke-width="1" stroke-opacity="0.55" />
+                    <path d="M230 144 V172" stroke="var(--sp-site-accent)" stroke-width="0.9" stroke-opacity="0.55" />
+                    <line x1="194" y1="100" x2="266" y2="100" stroke="var(--sp-site-accent)" stroke-width="1" opacity="0.45" />
+                    <g class="flc-sp-win-grid is-center" fill="var(--sp-site-win)">
+                      <rect x="198" y="110" width="9" height="8" rx="1.2" />
+                      <rect x="213" y="110" width="9" height="8" rx="1.2" />
+                      <rect x="238" y="110" width="9" height="8" rx="1.2" />
+                      <rect x="253" y="110" width="9" height="8" rx="1.2" />
+                      <rect x="198" y="126" width="9" height="8" rx="1.2" />
+                      <rect x="213" y="126" width="9" height="8" rx="1.2" />
+                      <rect x="238" y="126" width="9" height="8" rx="1.2" />
+                      <rect x="253" y="126" width="9" height="8" rx="1.2" />
+                    </g>
+                    <line x1="230" y1="68" x2="230" y2="48" stroke="var(--sp-site-accent)" stroke-width="1.5" stroke-opacity="0.7" />
+                    <circle cx="230" cy="46" r="2.8" fill="var(--sp-site-accent)" />
+                  </g>
+
+                  <!-- Rising Solid Building Cluster: Right Biomanufacturing Lab Complex -->
+                  <g class="flc-sp-bld is-right">
+                    <rect x="294" y="108" width="32" height="64" rx="2" fill="url(#flcSpBuildMain)" stroke="var(--sp-site-accent)" stroke-width="1.1" stroke-opacity="0.65" />
+                    <rect x="326" y="94" width="32" height="78" rx="2" fill="url(#flcSpBuildSide)" stroke="var(--sp-site-accent)" stroke-width="1.05" stroke-opacity="0.6" />
+                    <path d="M332 94 V84 H352 V94" stroke="var(--sp-site-accent)" stroke-width="1.1" stroke-opacity="0.7" />
+                    <g class="flc-sp-win-grid" fill="var(--sp-site-win)">
+                      <rect x="301" y="120" width="6" height="6" rx="1" />
+                      <rect x="313" y="120" width="6" height="6" rx="1" />
+                      <rect x="301" y="136" width="6" height="6" rx="1" />
+                      <rect x="313" y="136" width="6" height="6" rx="1" />
+                      <rect x="301" y="152" width="6" height="6" rx="1" />
+                      <rect x="313" y="152" width="6" height="6" rx="1" />
+                      <rect x="333" y="106" width="6" height="7" rx="1" />
+                      <rect x="345" y="106" width="6" height="7" rx="1" />
+                      <rect x="333" y="122" width="6" height="7" rx="1" />
+                      <rect x="345" y="122" width="6" height="7" rx="1" />
+                      <rect x="333" y="138" width="6" height="7" rx="1" />
+                      <rect x="345" y="138" width="6" height="7" rx="1" />
+                      <rect x="333" y="154" width="6" height="7" rx="1" />
+                      <rect x="345" y="154" width="6" height="7" rx="1" />
+                    </g>
+                  </g>
+
+                  <!-- Retractable Steel Scaffolding Lattice -->
+                  <g class="flc-sp-scaffold" stroke="var(--sp-site-line)" stroke-width="0.9">
+                    <path d="M102 172 V96 M174 172 V84 M102 146 H174 M102 120 H174 M102 96 H174 M102 172 L112 146 M174 172 L164 146" />
+                    <path d="M288 172 V102 M364 172 V88 M288 148 H364 M288 124 H364 M288 102 H364 M288 172 L298 148 M364 172 L354 148" />
+                    <path d="M182 172 V76 M278 172 V76 M182 136 H188 M272 136 H278 M182 104 H188 M272 104 H278" />
+                  </g>
+
+                  <!-- Spatial Connection Light-Arcs -->
+                  <g class="flc-sp-site-arcs" fill="none" stroke="url(#flcSpArcGrad)" stroke-linecap="round">
+                    <path class="flc-sp-site-arc" d="M155 88 Q192 42 230 56" stroke-width="2" />
+                    <path class="flc-sp-site-arc" d="M230 56 Q276 38 318 96" stroke-width="2" />
+                    <path class="flc-sp-site-arc" d="M126 102 Q230 16 342 94" stroke-width="1.35" opacity="0.72" />
+                  </g>
+
+                  <!-- Tower Crane & Hoisted Module -->
+                  <g class="flc-sp-crane" stroke="var(--sp-crane-stroke)" stroke-linecap="round" stroke-linejoin="round">
+                    <!-- Mast -->
+                    <rect x="64" y="166" width="22" height="6" rx="1" fill="var(--sp-crane-stroke)" fill-opacity="0.28" stroke-width="1.2" />
+                    <path d="M69 166 V36 M81 166 V36" stroke-width="1.8" />
+                    <path d="M69 160 L81 146 L69 132 L81 118 L69 104 L81 90 L69 76 L81 62 L69 48 L81 36" stroke-width="1" opacity="0.82" />
+                    <!-- Operator cab & mast crown -->
+                    <rect x="66" y="42" width="18" height="10" rx="1.5" fill="var(--sp-crane-stroke)" fill-opacity="0.2" stroke-width="1.2" />
+                    <path d="M69 36 L75 20 L81 36" stroke-width="1.4" />
+                    <!-- Counter-jib & boom jib -->
+                    <path d="M36 38 H186" stroke-width="2.1" />
+                    <path d="M36 44 H186" stroke-width="1.2" opacity="0.8" />
+                    <path d="M40 38 L48 44 L56 38 L64 44 M86 38 L98 44 L110 38 L122 44 L134 38 L146 44 L158 38 L170 44 L182 38" stroke-width="0.9" opacity="0.7" />
+                    <path d="M75 20 L40 38 M75 20 L152 38" stroke-width="1" opacity="0.72" />
+                    <!-- Counterweight -->
+                    <rect x="34" y="39" width="13" height="11" rx="1.5" fill="var(--sp-crane-stroke)" fill-opacity="0.55" stroke-width="1" />
+                    <!-- Crane warning beacon -->
+                    <circle class="flc-sp-crane-beacon" cx="75" cy="19" r="2.8" fill="#f59e0b" stroke="none" />
+                    <!-- Sliding Trolley + Cable + Prefab Module -->
+                    <g class="flc-sp-crane-trolley">
+                      <rect x="112" y="43" width="14" height="5" rx="1" fill="var(--sp-crane-stroke)" stroke-width="0.8" />
+                      <g class="flc-sp-crane-hook">
+                        <line x1="119" y1="48" x2="119" y2="76" stroke-width="1.1" stroke-dasharray="2 1" />
+                        <path d="M116 76 H122 L119 81 Z" fill="var(--sp-crane-stroke)" stroke-width="0.8" />
+                        <path d="M119 81 L109 89 M119 81 L129 89" stroke-width="0.9" opacity="0.8" />
+                        <rect x="106" y="89" width="26" height="9" rx="1.5" fill="var(--sp-site-accent)" fill-opacity="0.35" stroke="var(--sp-site-accent)" stroke-width="1.2" />
+                      </g>
+                    </g>
+                  </g>
+
+                  <!-- Assembly Sparks -->
+                  <g class="flc-sp-sparks" fill="var(--sp-spark-color)">
+                    <circle class="flc-sp-spark is-1" cx="155" cy="88" r="2.2" />
+                    <circle class="flc-sp-spark is-2" cx="230" cy="84" r="2.6" />
+                    <circle class="flc-sp-spark is-3" cx="310" cy="108" r="2.1" />
+                    <circle class="flc-sp-spark is-4" cx="192" cy="118" r="1.9" />
+                  </g>
+                </svg>
+
+                <div class="flc-sp-site-crest">
+                  <span class="flc-sp-site-crest-ring"></span>
+                  <span class="flc-sp-site-crest-core">
+                    <img src="${esc(logoSrc)}" alt="" width="34" height="34" onerror="this.style.display='none'" />
+                  </span>
+                </div>
+              </div>
+
               <div class="flc-sp-loader-copy">
-                <p class="flc-sp-loader-kicker">${esc(school.college || '生命科学学院')} · ${esc(school.major || '生物制造专业')}</p>
-                <strong class="flc-sp-loader-title">正在构建三维智慧校园空间</strong>
+                <div class="flc-sp-loader-build-copy" data-sp-build-copy aria-hidden="false">
+                  <p class="flc-sp-loader-kicker">${esc(school.major || '生物制造专业')} · 空间营建中</p>
+                  <strong class="flc-sp-loader-title">正在搭建三维智慧校园空间</strong>
+                </div>
+                <div class="flc-sp-loader-welcome-copy" data-sp-welcome-copy aria-hidden="true">
+                  <p class="flc-sp-loader-kicker">${esc(school.name || '内蒙古大学')} · ${esc(school.major || '生物制造专业')}</p>
+                  <strong class="flc-sp-loader-title">欢迎步入未来学习中心</strong>
+                  <span class="flc-sp-loader-subtitle">三维智慧校园空间已落成，幕布即将展开</span>
+                </div>
               </div>
+
+              <ol class="flc-sp-build-steps" data-sp-loader-steps aria-label="空间建设进度">
+                <li class="is-active" data-sp-step="0"><i></i><span>01 场地放线</span></li>
+                <li data-sp-step="1"><i></i><span>02 主体搭建</span></li>
+                <li data-sp-step="2"><i></i><span>03 链路点亮</span></li>
+                <li data-sp-step="3"><i></i><span>04 落成揭幕</span></li>
+              </ol>
+
               <div class="flc-sp-loader-progress">
-                <div class="flc-sp-loader-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" data-sp-loader-track>
-                  <span class="flc-sp-loader-fill" data-sp-loader-fill style="width: 12%;"></span>
+                <div class="flc-sp-loader-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8" data-sp-loader-track>
+                  <span class="flc-sp-loader-fill" data-sp-loader-fill style="width: 8%;"></span>
                 </div>
                 <div class="flc-sp-loader-meta">
-                  <span data-sp-loader-status>正在初始化空间视图…</span>
-                  <strong data-sp-loader-pct>12%</strong>
+                  <span data-sp-loader-status>正在测绘空间坐标…</span>
+                  <strong data-sp-loader-pct>8%</strong>
                 </div>
               </div>
             </div>
@@ -619,15 +865,6 @@
                 <span>${esc(school.college || '生命科学学院')}</span>
               </span>
             </button>
-
-            <div class="flc-sp-search-wrap" data-sp-search-wrap>
-              <label class="flc-sp-search-box">
-                <span class="flc-sp-search-icon">${ICONS.search}</span>
-                <input type="search" data-sp-search-input placeholder="检索中心、图谱、课程、学习任务或名师..." autocomplete="off" aria-label="检索校园空间与专业内容" />
-                <kbd class="flc-sp-kbd" aria-hidden="true">/</kbd>
-              </label>
-              <div class="flc-sp-search-panel" data-sp-search-panel hidden></div>
-            </div>
 
             ${topRightControls}
           </div>
@@ -667,33 +904,162 @@
 
     updateLoadingProgress(percent, statusText) {
       if (this.destroyed) return
-      const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)))
+      const clamped = Math.max(0, Math.min(100, Number(percent) || 0))
+      this._loaderTargetPct = Math.max(this._loaderTargetPct, clamped)
+      const status = this.container.querySelector('[data-sp-loader-status]')
+      if (status && statusText && !this._loaderFinishing && (reducedMotion() || this._is2DFallbackLoading)) {
+        status.textContent = statusText
+      }
+      if (reducedMotion() || !this._loaderRaf) {
+        this._loaderVisualPct = Math.max(this._loaderVisualPct, this._loaderTargetPct)
+        this.applyLoaderVisuals(this._loaderVisualPct)
+      }
+    }
+
+    applyLoaderVisuals(percent) {
+      const p = Math.max(0, Math.min(100, Number(percent) || 0))
+      const rounded = Math.round(p)
+      const clamp01 = v => Math.max(0, Math.min(1, v))
+      const loader = this.container.querySelector('[data-sp-loader]')
+      if (loader) {
+        loader.style.setProperty('--sp-load-p', (p / 100).toFixed(3))
+        loader.style.setProperty('--b-left', clamp01((p - 10) / 48).toFixed(3))
+        loader.style.setProperty('--b-center', clamp01((p - 22) / 56).toFixed(3))
+        loader.style.setProperty('--b-right', clamp01((p - 32) / 48).toFixed(3))
+        loader.style.setProperty('--b-arcs', clamp01((p - 66) / 28).toFixed(3))
+        loader.style.setProperty('--b-scaffold', (p < 76 ? 1 : clamp01(1 - (p - 76) / 18)).toFixed(3))
+      }
       const fill = this.container.querySelector('[data-sp-loader-fill]')
       const track = this.container.querySelector('[data-sp-loader-track]')
       const pct = this.container.querySelector('[data-sp-loader-pct]')
       const status = this.container.querySelector('[data-sp-loader-status]')
-      if (fill) fill.style.width = `${clamped}%`
-      if (track) track.setAttribute('aria-valuenow', String(clamped))
-      if (pct) pct.textContent = `${clamped}%`
-      if (status && statusText) status.textContent = statusText
+      if (fill) fill.style.width = `${p.toFixed(1)}%`
+      if (track) track.setAttribute('aria-valuenow', String(rounded))
+      if (pct) pct.textContent = `${rounded}%`
+      if (status && !this._loaderFinishing && !this._is2DFallbackLoading) {
+        status.textContent = p < 26
+          ? '正在测绘空间坐标与加载三维引擎…'
+          : p < 60
+            ? '正在搭建校园地形与地标建筑群…'
+            : p < 92
+              ? '正在布设校园光影与空间链路…'
+              : '正在完成竣工校准与揭幕准备…'
+      }
+
+      const thresholds = [0, 26, 60, 92]
+      const steps = this.container.querySelectorAll('[data-sp-step]')
+      steps.forEach((step, idx) => {
+        const start = thresholds[idx] ?? 0
+        const next = thresholds[idx + 1] ?? 100
+        const done = p >= next || (idx === 3 && p >= 99)
+        const active = !done && p >= start && p < next
+        step.classList.toggle('is-done', done)
+        step.classList.toggle('is-active', active)
+      })
+    }
+
+    startLoaderLoop() {
+      if (this.destroyed || this._loaderRaf || this._loaderFinishing) return
+      if (typeof root.requestAnimationFrame !== 'function') return
+      const MIN_BUILD_MS = 1100
+      const nowFn = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+      let lastTs = nowFn()
+
+      const tick = () => {
+        if (this.destroyed || this._loaderFinishing) {
+          this._loaderRaf = null
+          return
+        }
+        const now = nowFn()
+        const dt = Math.min(0.06, Math.max(0.008, (now - lastTs) / 1000))
+        lastTs = now
+        const elapsed = now - this._loaderStartAt
+
+        const creepCap = this._loaderReady ? 100 : Math.min(this._loaderTargetPct + 7, 93)
+        const target = this._loaderReady ? 100 : Math.max(this._loaderTargetPct, creepCap)
+        const rate = this._loaderReady
+          ? (elapsed >= MIN_BUILD_MS ? 11 : 4.2)
+          : (target > this._loaderTargetPct ? 0.55 : 5.2)
+
+        this._loaderVisualPct += (target - this._loaderVisualPct) * Math.min(1, dt * rate)
+        if (this._loaderReady && elapsed >= MIN_BUILD_MS && this._loaderVisualPct > 99.1) {
+          this._loaderVisualPct = 100
+        }
+
+        this.applyLoaderVisuals(this._loaderVisualPct)
+
+        if (this._loaderReady && elapsed >= MIN_BUILD_MS && this._loaderVisualPct >= 99.4) {
+          this.applyLoaderVisuals(100)
+          this._loaderRaf = null
+          this.runWelcomeCurtainReveal()
+          return
+        }
+
+        this._loaderRaf = root.requestAnimationFrame(tick)
+      }
+
+      this._loaderRaf = root.requestAnimationFrame(tick)
+    }
+
+    runWelcomeCurtainReveal() {
+      if (this.destroyed || this._loaderFinishing) return
+      this._loaderFinishing = true
+      const stage = this.container.querySelector('[data-sp-stage]')
+      const loader = this.container.querySelector('[data-sp-loader]')
+      if (!loader) {
+        this.loading = false
+        stage?.classList.remove('is-loading')
+        stage?.setAttribute('aria-busy', 'false')
+        return
+      }
+      const buildCopy = loader.querySelector('[data-sp-build-copy]')
+      const welcomeCopy = loader.querySelector('[data-sp-welcome-copy]')
+      const status = loader.querySelector('[data-sp-loader-status]')
+
+      loader.classList.add('is-welcoming')
+      buildCopy?.setAttribute('aria-hidden', 'true')
+      welcomeCopy?.setAttribute('aria-hidden', 'false')
+      if (status) status.textContent = '欢迎进入三维智慧校园'
+
+      this.schedule(() => {
+        if (this.destroyed) return
+        loader.classList.add('is-curtain-opening', 'is-leaving')
+        this.engine3d?.playRevealSweep?.()
+      }, 620)
+
+      this.schedule(() => {
+        if (this.destroyed) return
+        this.loading = false
+        stage?.classList.remove('is-loading')
+        stage?.setAttribute('aria-busy', 'false')
+      }, 940)
+
+      this.schedule(() => {
+        if (this.destroyed) return
+        loader.hidden = true
+      }, 1560)
     }
 
     finishLoading() {
-      if (this.destroyed || !this.loading) return
-      this.loading = false
+      if (this.destroyed || !this.loading || this._loaderFinishing) return
+      this._loaderReady = true
+      this._loaderTargetPct = 100
       const stage = this.container.querySelector('[data-sp-stage]')
       const loader = this.container.querySelector('[data-sp-loader]')
-      stage?.classList.remove('is-loading')
-      stage?.setAttribute('aria-busy', 'false')
-      if (!loader) return
-      if (reducedMotion()) {
+      if (!loader) {
+        this.loading = false
+        stage?.classList.remove('is-loading')
+        stage?.setAttribute('aria-busy', 'false')
+        return
+      }
+      if (reducedMotion() || typeof root.requestAnimationFrame !== 'function') {
+        this.loading = false
+        stage?.classList.remove('is-loading')
+        stage?.setAttribute('aria-busy', 'false')
         loader.hidden = true
         return
       }
-      loader.classList.add('is-leaving')
-      this.schedule(() => {
-        if (!this.destroyed) loader.hidden = true
-      }, 380)
+      this.startLoaderLoop()
     }
 
     async init3DOrFallback() {
@@ -1017,6 +1383,7 @@
     activate2DFallback() {
       this.canUse3d = false
       this.mode = '2d'
+      this._is2DFallbackLoading = true
       this.apply2DMode({ resetCenter: true })
       this.syncViewModeUI()
       this.updateLoadingProgress(76, '正在加载校园空间总图…')
@@ -1089,7 +1456,7 @@
 
       // Wheel zoom guard (strict viewport lock in both 3D & 2D modes)
       stage.addEventListener('wheel', event => {
-        if (event.target.closest('.flc-sp-hub-body, .flc-sp-search-panel, .flc-sp-inspector-body')) return
+        if (event.target.closest('.flc-sp-hub-body, .flc-sp-inspector-body')) return
         const introScroll = event.target.closest('[data-sp-intro-scroll]')
         if (introScroll && introScroll.scrollHeight > introScroll.clientHeight + 2) return
         event.preventDefault()
@@ -1104,7 +1471,7 @@
       // 2D fallback drag handlers
       stage.addEventListener('pointerdown', event => {
         if (this.mode !== '2d' || event.button !== 0 || this.diving || this.hubOpen) return
-        if (event.target.closest('button, a, input, .flc-sp-hud-top, .flc-sp-controls, .flc-sp-inspector, .flc-sp-hub-overlay')) return
+        if (event.target.closest('button, a, input, [contenteditable="true"], .flc-sp-hud-top, .flc-sp-controls, .flc-sp-inspector, .flc-sp-hub-overlay')) return
         this._drag = {
           startX: event.clientX,
           startY: event.clientY,
@@ -1295,71 +1662,34 @@
           const landmarkId = enterBtn.dataset.spLandmark || this.selectedId || 'hub'
           if (tab === 'hub') this.openHub('overview')
           else this.enterCenter(tab, landmarkId)
-          return
-        }
-
-        const searchItem = event.target.closest('[data-sp-search-idx]')
-        if (searchItem) {
-          this.runSearchResult(Number(searchItem.dataset.spSearchIdx))
         }
       })
 
-      // Search input events
-      const searchInput = this.container.querySelector('[data-sp-search-input]')
-      if (searchInput) {
-        searchInput.addEventListener('focus', () => {
-          this.searchOpen = true
-          this.renderSearchResults()
-        })
-        searchInput.addEventListener('input', () => {
-          this.searchQuery = searchInput.value.trim()
-          this.searchOpen = true
-          this.renderSearchResults()
-        })
-        searchInput.addEventListener('keydown', event => {
-          if (event.key === 'Escape') {
-            this.closeSearch()
-            searchInput.blur()
-          } else if (event.key === 'Enter') {
-            const first = this.container.querySelector('[data-sp-search-idx]')
-            if (first) {
-              event.preventDefault()
-              this.runSearchResult(Number(first.dataset.spSearchIdx))
-            }
-          }
-        })
-      }
-
-      this._onDocClick = event => {
-        if (!this.searchOpen) return
-        const wrap = this.container.querySelector('[data-sp-search-wrap]')
-        if (wrap && !wrap.contains(event.target)) {
-          this.closeSearch()
-        }
-      }
-      document.addEventListener('click', this._onDocClick)
-
       this._onKeyDown = event => {
+        if (document.activeElement?.closest?.('[contenteditable="true"]')) return
         if (this.host.activeTab !== 'home') return
         if (this.host.querySelector('.flc-detail-overlay')) return
         if (event.key === 'Escape') {
           if (this.hubOpen) {
             this.closeHub()
-          } else if (this.searchOpen) {
-            this.closeSearch()
           } else if (this.selectedId) {
             this.selectLandmark(null)
           }
-          return
-        }
-        if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
-          const active = document.activeElement
-          if (active && active.matches?.('input, textarea, select')) return
-          event.preventDefault()
-          searchInput?.focus()
         }
       }
       document.addEventListener('keydown', this._onKeyDown)
+
+      this._onTextChange = event => {
+        const key = event?.detail?.key
+        const value = event?.detail?.value
+        if (!key || typeof value !== 'string') return
+        const match = /^spatial:landmark:([^:]+):(tagline|summary)$/.exec(key)
+        if (!match) return
+        const lm = this.landmarkById.get(match[1])
+        if (!lm) return
+        lm[match[2]] = value
+      }
+      root.addEventListener('results-text-change', this._onTextChange)
     }
 
     // 2D fallback camera helpers
@@ -1520,7 +1850,7 @@
 
       const entries = lm.subLinks?.length
         ? lm.subLinks
-        : [{ label: lm.entryLabel || lm.name, desc: lm.entryDesc || lm.tagline, tab: lm.targetTab }]
+        : [{ label: lm.entryLabel || lm.name, desc: lm.entryDesc || lm.tagline, tab: lm.targetTab, icon: lm.id, accent: lm.accent }]
       const sectionTitle = lm.subLinks?.length ? '选择子菜单进入' : '模块入口'
 
       panel.style.setProperty('--pin-accent', lm.accent)
@@ -1537,8 +1867,8 @@
         </header>
         <div class="flc-sp-inspector-body">
           <div class="flc-sp-inspector-intro">
-            <p class="flc-sp-inspector-tagline">${esc(lm.tagline)}</p>
-            <p class="flc-sp-inspector-desc">${esc(lm.summary)}</p>
+            <p class="flc-sp-inspector-tagline" ${inlineAttrs(`spatial:landmark:${lm.id}:tagline`, lm.defaultTagline || lm.tagline, { editing: this.host.isEditing, label: `编辑${lm.name}简介标题` })}>${esc(lm.tagline)}</p>
+            <p class="flc-sp-inspector-desc" ${inlineAttrs(`spatial:landmark:${lm.id}:summary`, lm.defaultSummary || lm.summary, { editing: this.host.isEditing, multiline: true, label: `编辑${lm.name}简介说明` })}>${esc(lm.summary)}</p>
           </div>
           <div class="flc-sp-inspector-section">
             <h4>${sectionTitle}</h4>
@@ -1547,8 +1877,11 @@
                 const attrs = sub.hubTab
                   ? `data-sp-open-hub="${esc(sub.hubTab)}"`
                   : `data-sp-enter="${esc(sub.tab)}" data-sp-landmark="${lm.id}"`
+                const iconKey = sub.icon || sub.tab || sub.hubTab || lm.id
+                const iconSvg = SUBMENU_ICONS[iconKey] || ICONS[lm.id] || ''
                 return `
-                  <button type="button" class="flc-sp-submenu-item" ${attrs}>
+                  <button type="button" class="flc-sp-submenu-item" style="--sub-accent:${esc(sub.accent || lm.accent)}" ${attrs}>
+                    <span class="flc-sp-submenu-icon" aria-hidden="true">${iconSvg}</span>
                     <span class="flc-sp-submenu-copy">
                       <strong>${esc(sub.label)}</strong>
                       ${sub.desc ? `<small>${esc(sub.desc)}</small>` : ''}
@@ -1607,7 +1940,6 @@
       this._backgroundPaused = false
       if (this.mode === '3d') this.engine3d?.setPaused?.(false)
       const origin = this.getLandmarkOrigin(landmarkId)
-      this.closeSearch()
       this.closeHub()
       this.hoveredId = null
       this.selectedId = lm ? lm.id : null
@@ -1634,7 +1966,6 @@
       const stage = this.container.querySelector('[data-sp-stage]')
       this._backgroundPaused = false
       if (this.mode === '3d') this.engine3d?.setPaused?.(false)
-      this.closeSearch()
       this.closeHub()
       this.hoveredId = null
       this.selectedId = toLm ? toLm.id : null
@@ -1706,7 +2037,6 @@
         return
       }
       this.diving = true
-      this.closeSearch()
       if (this.mode === '3d' && this.engine3d) {
         this.engine3d.diveIntoLandmark(lm.id)
       } else {
@@ -1717,59 +2047,6 @@
         this.diving = false
         this.host.switchTab(tabId)
       }, 400)
-    }
-
-    renderSearchResults() {
-      const panel = this.container.querySelector('[data-sp-search-panel]')
-      if (!panel) return
-      const q = this.searchQuery.toLowerCase()
-      const matches = q
-        ? this.searchIndex.filter(item => item.keywords.includes(q)).slice(0, 10)
-        : this.searchIndex.filter(item => item.kind === '中心地标' || item.kind === '空间枢纽')
-
-      this._currentSearchMatches = matches
-      if (!matches.length) {
-        panel.innerHTML = `<p class="flc-sp-search-empty">未找到与“${esc(this.searchQuery)}”匹配的中心、课程或任务</p>`
-      } else {
-        panel.innerHTML = `
-          <div class="flc-sp-search-head">${q ? `匹配结果（${matches.length}）` : '快速定位校园中心'}</div>
-          <div class="flc-sp-search-list">
-            ${matches.map((item, idx) => `
-              <button type="button" class="flc-sp-search-item" data-sp-search-idx="${idx}">
-                <span class="flc-sp-search-kind">${esc(item.kind)}</span>
-                <span class="flc-sp-search-main">
-                  <strong>${esc(item.title)}</strong>
-                  <small>${esc(item.subtitle)}</small>
-                </span>
-                <span class="flc-sp-search-go" aria-hidden="true">→</span>
-              </button>`).join('')}
-          </div>`
-      }
-      panel.hidden = false
-    }
-
-    closeSearch() {
-      this.searchOpen = false
-      const panel = this.container.querySelector('[data-sp-search-panel]')
-      if (panel) panel.hidden = true
-    }
-
-    runSearchResult(index) {
-      const item = this._currentSearchMatches?.[index]
-      if (!item) return
-      this.closeSearch()
-      const act = item.action
-      if (act.type === 'hub') {
-        this.openHub(act.hubTab)
-      } else if (act.type === 'enter') {
-        this.enterCenter(act.tab, act.landmarkId)
-      } else if (act.type === 'course') {
-        this.host.openCourseModal?.(act.id)
-      } else if (act.type === 'teacher') {
-        this.host.openTeacherModal?.(act.id)
-      } else if (act.type === 'task') {
-        this.host.openLearningTaskModal?.(act.id)
-      }
     }
 
     openHub(tab = 'overview') {
@@ -1791,7 +2068,7 @@
                 ['panorama', '专业全景图'],
                 ['teachers', '名师风采'],
                 ['courses', '优秀课程'],
-              ].map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === this.hubTab}" class="flc-sp-hub-tab ${id === this.hubTab ? 'is-active' : ''}" data-sp-hub-tab="${id}">${label}</button>`).join('')}
+              ].map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === this.hubTab}" class="flc-sp-hub-tab ${id === this.hubTab ? 'is-active' : ''}" data-sp-hub-tab="${id}"><span class="flc-sp-hub-tab-icon" aria-hidden="true">${SUBMENU_ICONS[id] || ''}</span><span>${label}</span></button>`).join('')}
             </div>
             <button type="button" class="flc-sp-inspector-close" data-sp-hub-close aria-label="关闭专业全景速览">×</button>
           </header>
@@ -1833,9 +2110,9 @@
         body.innerHTML = `
           <div class="flc-sp-hub-overview">
             <div class="flc-sp-hub-hero-copy">
-              <p class="flc-sp-hub-tagline">${esc(school.tagline || '')}</p>
-              <p class="flc-sp-hub-para">${esc(school.heroIntro || '')}</p>
-              <p class="flc-sp-hub-para is-muted">${esc(school.collegeBrief || '')}</p>
+              <p class="flc-sp-hub-tagline" ${inlineAttrs('portal:hub-tagline', school.tagline || '', { editing: this.host.isEditing, label: '编辑专业标语' })}>${esc(getSavedText('portal:hub-tagline', school.tagline || ''))}</p>
+              <p class="flc-sp-hub-para" ${inlineAttrs('portal:major-intro', school.heroIntro || '', { editing: this.host.isEditing, multiline: true, label: '编辑专业简介' })}>${esc(getSavedText('portal:major-intro', school.heroIntro || ''))}</p>
+              <p class="flc-sp-hub-para is-muted" ${inlineAttrs('portal:college-brief', school.collegeBrief || '', { editing: this.host.isEditing, multiline: true, label: '编辑学院底蕴与培养脉络' })}>${esc(getSavedText('portal:college-brief', school.collegeBrief || ''))}</p>
             </div>
             <div class="flc-sp-hub-kpis">
               ${(school.heroMetrics || []).map(m => `
@@ -1873,7 +2150,7 @@
             wheelZoom: 'pinch',
           })
         } else if (stage) {
-          stage.innerHTML = '<p class="flc-sp-search-empty">暂无专业全景图数据</p>'
+          stage.innerHTML = '<p class="flc-sp-empty">暂无专业全景图数据</p>'
         }
         return
       }
@@ -1935,6 +2212,7 @@
       return new SpatialCampusController(host, container)
     },
     ICONS,
+    SUBMENU_ICONS,
     buildLandmarks,
     buildEdges,
     landmarkIdForTab,

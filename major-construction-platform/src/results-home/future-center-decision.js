@@ -13,6 +13,12 @@
   const esc = (value = '') =>
     String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
 
+  const getSavedText = (key, fallback = '') =>
+    root.ResultsPageEditor?.getText ? root.ResultsPageEditor.getText(key, fallback) : fallback
+
+  const inlineAttrs = (key, fallback = '', options = {}) =>
+    root.ResultsPageEditor?.editableAttrs ? root.ResultsPageEditor.editableAttrs(key, fallback, options) : ''
+
   const fmtInt = value => (value == null || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString('zh-CN'))
   const fmtDec = (value, digits = 1) =>
     value == null || !Number.isFinite(Number(value)) ? '—' : (Math.round(Number(value) * 10 ** digits) / 10 ** digits).toFixed(digits)
@@ -973,12 +979,11 @@
           <header class="flc-dc-topbar">
             <div class="flc-dc-brand">
               <div class="flc-dc-title-row">
-                <span class="flc-dc-kicker">DATA DECISION CENTER</span>
-                <h1>数据决策中心</h1>
+                <h1 ${inlineAttrs('subpage:decision:title', '数据决策中心', { editing: Boolean(this.host?.isEditing), label: '编辑数据决策中心标题' })}>${esc(getSavedText('subpage:decision:title', '数据决策中心'))}</h1>
               </div>
               <p class="flc-dc-status-note">
                 <i class="flc-dc-status-dot ${(this.activeSubTab === 'decision-overview' || (this.activeSubTab === 'decision-ai-course' && this.isRuntimeImported) || (this.activeSubTab === 'decision-learning-path' && this.isLearningImported)) ? 'is-verified' : 'is-baseline'}" aria-hidden="true"></i>
-                <span>${esc(statusText)}</span>
+                <span ${inlineAttrs(`subpage:${this.activeSubTab}:desc`, statusText, { editing: Boolean(this.host?.isEditing), multiline: true, label: '编辑模块说明' })}>${esc(getSavedText(`subpage:${this.activeSubTab}:desc`, statusText))}</span>
               </p>
             </div>
 
@@ -1223,8 +1228,8 @@
         <div class="flc-dc-stage flc-att-stage">
           <section class="flc-att-intro" aria-label="专业达成度分析">
             <div class="flc-att-title">
-              <span lang="en">Analysis of Professional Achievement Degree</span>
-              <h1>专业达成度分析</h1>
+              <span lang="en" ${inlineAttrs('subpage:decision-attainment:en', 'Analysis of Professional Achievement Degree', { editing: Boolean(this.host?.isEditing), label: '编辑专业达成度英文标题' })}>${esc(getSavedText('subpage:decision-attainment:en', 'Analysis of Professional Achievement Degree'))}</span>
+              <h1 ${inlineAttrs('subpage:decision-attainment:title', '专业达成度分析', { editing: Boolean(this.host?.isEditing), label: '编辑专业达成度标题' })}>${esc(getSavedText('subpage:decision-attainment:title', '专业达成度分析'))}</h1>
             </div>
             <div class="flc-att-overview-grid">
               <label class="flc-att-version-select">

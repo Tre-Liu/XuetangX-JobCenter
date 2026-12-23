@@ -21,6 +21,12 @@
   const esc = (v = '') =>
     String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+  const getSavedText = (key, fallback = '') =>
+    root.ResultsPageEditor?.getText ? root.ResultsPageEditor.getText(key, fallback) : fallback
+
+  const inlineAttrs = (key, fallback = '', options = {}) =>
+    root.ResultsPageEditor?.editableAttrs ? root.ResultsPageEditor.editableAttrs(key, fallback, options) : ''
+
   function hexRgb(h) {
     let s = String(h || '#8E9BFF').replace('#', '')
     if (s.length === 3) s = s.split('').map(x => x + x).join('')
@@ -121,7 +127,12 @@
     flag: '<svg viewBox="0 0 18 18"><path d="M4 16V3M4 3.5h8.5l-1.8 3 1.8 3H4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   }
 
-  function buildCentres(data) {
+  const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+  const cnCount = n => CN_NUM[n] || String(n)
+  const CANONICAL_ID = { quality: 'literacy', open: 'sharing', data: 'decision' }
+  const toCanonicalId = id => CANONICAL_ID[id] || id
+
+  function buildCentres(data, moduleOptions) {
     const school = data?.school || {}
     const major = school.major || '生物制造专业'
     const cwCount = (data?.interactiveCourseware || []).length
@@ -258,10 +269,42 @@
         ],
       },
     ]
-    list.forEach((c, i) => {
+    let result = list
+    if (moduleOptions) {
+      const modules = Array.isArray(moduleOptions.modules) ? moduleOptions.modules : null
+      const visibleIds = moduleOptions.visibleIds instanceof Set ? moduleOptions.visibleIds : null
+      const orderMap = new Map()
+      if (modules) {
+        modules.forEach((m, idx) => orderMap.set(m.id, idx))
+      }
+      result = list.filter(c => {
+        if (c.id === 'hub') return true
+        const cid = toCanonicalId(c.id)
+        if (visibleIds) return visibleIds.has(cid)
+        if (modules) {
+          const found = modules.find(m => m.id === cid)
+          return found ? found.visible !== false : true
+        }
+        return true
+      })
+      if (orderMap.size) {
+        result.sort((a, b) => {
+          if (a.id === 'hub') return -1
+          if (b.id === 'hub') return 1
+          const ia = orderMap.has(toCanonicalId(a.id)) ? orderMap.get(toCanonicalId(a.id)) : 99
+          const ib = orderMap.has(toCanonicalId(b.id)) ? orderMap.get(toCanonicalId(b.id)) : 99
+          return ia - ib
+        })
+      }
+    }
+    result.forEach((c, i) => {
       c.no = pad(i + 1)
+      c.defaultSay = c.say
+      c.defaultLine = c.line
+      c.say = getSavedText(`lumina:centre:${c.id}:say`, c.defaultSay)
+      c.line = getSavedText(`lumina:centre:${c.id}:line`, c.defaultLine)
     })
-    return list
+    return result
   }
 
   function buildHubData(data, assetBase) {
@@ -695,8 +738,24 @@
         F.push(x, y, z, size, layer, rand(), ax, ay, az, aw)
         K.push(c[0], c[1], c[2], c[3])
       }
+      const outerCount = centres.filter(c => c.id !== 'hub').length
+      const dynamicLayout = {}
+      if (outerCount >= 1 && outerCount < 8) {
+        const radius = outerCount === 7 ? 0.72 : outerCount >= 5 ? 0.68 : outerCount >= 3 ? 0.62 : 0.56
+        const startAngle = Math.atan2(0.38, -0.5)
+        let outerIdx = 0
+        for (const c of centres) {
+          if (c.id === 'hub') {
+            dynamicLayout[c.id] = [0, 0]
+          } else {
+            const ang = startAngle + (outerIdx / outerCount) * TAU
+            dynamicLayout[c.id] = [Math.cos(ang) * radius, Math.sin(ang) * radius]
+            outerIdx += 1
+          }
+        }
+      }
       const B = centres.map((c, i) => {
-        const [x, z] = LAYOUT[c.id] || [0, 0]
+        const [x, z] = dynamicLayout[c.id] || LAYOUT[c.id] || [0, 0]
         const pts = []
         const info = (SHAPES[SHAPE_OF[c.id]] || SHAPES.halo)((a, b, d, s = 1, t = 0) => pts.push(a, b, d, s, t))
         return {
@@ -923,7 +982,9 @@
             ['talent', 'problem'],
             ['quality', 'data'],
             ['talent', 'learning'],
-          ].map(([a, b]) => [byId[a], byId[b], 1])
+          ]
+            .filter(([a, b]) => byId[a] && byId[b])
+            .map(([a, b]) => [byId[a], byId[b], 1])
         )
       const AN = isPhone ? 44 : 72
       for (const [a, b, cross] of links) {
@@ -1308,10 +1369,14 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     const isEditing = Boolean(shell?.classList.contains('results-editing'))
     const exitHref = flc.getAttribute('exit-href') || './'
 
-    const CENTRES = buildCentres(data)
+    const flcModules = typeof flc.getFutureModules === 'function' ? flc.getFutureModules() : null
+    const flcVisibleIds = typeof flc.getVisibleFutureModuleIdSet === 'function' ? flc.getVisibleFutureModuleIdSet() : null
+    const CENTRES = buildCentres(data, flcModules || flcVisibleIds ? { modules: flcModules, visibleIds: flcVisibleIds } : null)
     const BY = Object.fromEntries(CENTRES.map(c => [c.id, c]))
     const MODS = CENTRES.reduce((n, c) => n + c.mods.length, 0)
     const HUB = buildHubData(data, assetBase)
+    const COUNT_CN = cnCount(CENTRES.length)
+    const DEFAULT_START_ID = BY.learning ? 'learning' : (CENTRES.find(c => c.id !== 'hub') || CENTRES[0]).id
 
     const reduced = Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
     const TOUCH = Boolean(root.matchMedia?.('(hover: none)')?.matches)
@@ -1342,13 +1407,13 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
           <button class="flc3-menu-btn" type="button" aria-expanded="false" data-flc3-menu>菜单<span><i></i><i></i></span></button>
           ${
             isEditing
-              ? `<button type="button" class="flc3-edit-btn" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>`
+              ? `<button type="button" class="flc3-edit-btn" data-results-edit="modules"><span class="results-source-icon" aria-hidden="true">&#xe888;</span>页面模块</button><button type="button" class="flc3-edit-btn" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>`
               : `<a href="${esc(exitHref)}" class="flc3-icon-btn results-source-icon" aria-label="返回专业工作台" title="返回专业工作台">&#xe7fa;</a>`
           }
         </div>
       </header>
 
-      <nav class="flc3-menu" aria-label="九大中心" data-flc3-menu-panel></nav>
+      <nav class="flc3-menu" aria-label="${COUNT_CN}大中心" data-flc3-menu-panel></nav>
 
       <div class="flc3-help" role="dialog" aria-label="问问学伴" data-flc3-help>
         <div class="flc3-help__h">
@@ -1671,8 +1736,11 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     const TR = { on: false, k: 1, from: null, lift: 0, ease: E.io, hold: false }
     const WS = { build: 0 }
     const G = { storyTop: 0, dot: [0, 0], dotPx: 6, pan: null }
-    const UN = 13
-    const TICK = [0, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 13]
+    const maxIdx = Math.max(0, CENTRES.length - 1)
+    const uLinks = CENTRES.length + 2
+    const uEnd = CENTRES.length + 3
+    const UN = CENTRES.length + 4
+    const TICK = [0, 1.5, ...CENTRES.map((_, i) => i + 2.5), uLinks + 0.5, UN]
     let KEYS = []
     let CAM = null
     let HR = {}
@@ -1688,9 +1756,9 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         const [e, t, f] = bKey(W.byId[c.id], ph, false)
         K.push([2 + i, e, t, f])
       })
-      K.push([11, ph ? [0.15, 1.95, 2.15] : [-0.2, 1.32, 1.72], ph ? [0, 0, -0.06] : [-0.48, 0, 0.02], ph ? 46 : 38])
-      K.push([12, [0, 2.8, 0.001], [0, 0, 0], ph ? 40 : 32])
-      K.push([13, [0, 2.8, 0.001], [0, 0, 0], ph ? 40 : 32])
+      K.push([uLinks, ph ? [0.15, 1.95, 2.15] : [-0.2, 1.32, 1.72], ph ? [0, 0, -0.06] : [-0.48, 0, 0.02], ph ? 46 : 38])
+      K.push([uEnd, [0, 2.8, 0.001], [0, 0, 0], ph ? 40 : 32])
+      K.push([UN, [0, 2.8, 0.001], [0, 0, 0], ph ? 40 : 32])
       return K
     }
 
@@ -1702,40 +1770,33 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
       const v = $('[data-flc3-view="home"]')
       const ch = (a, b, k, t, p, m, extra) =>
         `<div class="flc3-ch" data-ch data-a="${a}" data-b="${b}"><p class="flc3-kick flc3-mono"><i></i>${k}</p><h2 class="flc3-h2">${t}</h2>${p ? `<p class="flc3-b">${p}</p>` : ''}${m ? `<p class="flc3-m">${m}</p>` : ''}${extra || ''}</div>`
-      v.innerHTML = `<section class="flc3-story" data-story aria-label="未来学习中心">
+      v.innerHTML = `<section class="flc3-story" data-story style="--flc3-story-units:${UN + 1}" aria-label="未来学习中心">
         <div class="flc3-stage" data-stage>
           <i class="flc3-scrim" data-scrim></i>
           <div class="flc3-hero" data-hero>
             <p class="flc3-kick flc3-mono flc3-rise">${esc(school.name || '内蒙古大学')} · ${esc(school.major || '生物制造专业')}</p>
             <h1 class="flc3-h1 flc3-rise">学有所图，行至<em>未来</em>。</h1>
-            <p class="flc3-b flc3-rise">九大中心，一张图看懂专业、学好课程、连通产业。</p>
+            <p class="flc3-b flc3-rise" ${inlineAttrs('lumina:hero:desc', `${COUNT_CN}大中心，一张图看懂专业、学好课程、连通产业。`, { editing: isEditing, multiline: true, label: '编辑门户副标题' })}>${esc(getSavedText('lumina:hero:desc', `${COUNT_CN}大中心，一张图看懂专业、学好课程、连通产业。`))}</p>
             <div class="flc3-pills flc3-rise">
-              <button class="flc3-pill flc3-pill--fill" type="button" data-flc3-browse>浏览九大中心</button>
-              <button class="flc3-pill" type="button" data-flc3-go="learning">开始学习</button>
+              <button class="flc3-pill flc3-pill--fill" type="button" data-flc3-browse>浏览${COUNT_CN}大中心</button>
+              <button class="flc3-pill" type="button" data-flc3-go="${DEFAULT_START_ID}">开始学习</button>
               <button class="flc3-pill" type="button" data-flc3-help-open>问问学伴</button>
             </div>
-            <p class="flc3-hero__n flc3-rise">九大中心 · ${MODS} 个模块全部接入实时专业数据，随专业建设持续更新。</p>
+            <p class="flc3-hero__n flc3-rise">${COUNT_CN}大中心 · ${MODS} 个模块全部接入实时专业数据，随专业建设持续更新。</p>
           </div>
-          ${ch(0.6, 1.5, '一张图 · 九大中心', '九个中心，<em>一座校园</em>。', '专业建设、教与学、产教融合、数据决策：九个中心各管一件事，同在一张图上，彼此相连。', `${CENTRES.length} 座建筑 · ${MODS} 个模块 · ${W.links} 条连通路径`)}
-          ${CENTRES.map((c, i) =>
-            ch(
-              i + 1.55,
-              i + 2.45,
-              `${c.no} · ${GN[c.group]}`,
-              emph(c.say),
-              c.line,
-              c.mods.map(m => m.n).join(' · '),
-              `<div class="flc3-go-group"><button type="button" class="flc3-go" data-flc3-go="${c.id}">走进${esc(c.name)}<span>→</span></button><button type="button" class="flc3-go" data-flc3-live="${esc(c.liveTab)}" data-flc3-cid="${c.id}">直达实时工作台<span>↗</span></button></div>`
-            )
-          ).join('')}
-          ${ch(10.55, 11.45, '连通 · 互联互通', '知识从枢纽出发，<em>流向每一个中心</em>。', '课程、产业与数据在中心之间往来。每一道流动的光，都是一条学习的路径。', '')}
+          ${ch(0.6, 1.5, `一张图 · ${COUNT_CN}大中心`, `${COUNT_CN}个中心，<em>一座校园</em>。`, `专业建设、教与学、产教融合、数据决策：${COUNT_CN}个中心各管一件事，同在一张图上，彼此相连。`, `${CENTRES.length} 座建筑 · ${MODS} 个模块 · ${W.links} 条连通路径`)}
+          ${CENTRES.map((c, i) => {
+            const sayHtml = c.say === c.defaultSay ? emph(c.say) : esc(c.say)
+            return `<div class="flc3-ch" data-ch data-a="${i + 1.55}" data-b="${i + 2.45}"><p class="flc3-kick flc3-mono"><i></i>${c.no} · ${GN[c.group]}</p><h2 class="flc3-h2" ${inlineAttrs(`lumina:centre:${c.id}:say`, c.defaultSay, { editing: isEditing, label: `编辑${c.name}导语` })}>${sayHtml}</h2><p class="flc3-b" ${inlineAttrs(`lumina:centre:${c.id}:line`, c.defaultLine, { editing: isEditing, multiline: true, label: `编辑${c.name}简介` })}>${esc(c.line)}</p><p class="flc3-m">${c.mods.map(m => m.n).join(' · ')}</p><div class="flc3-go-group"><button type="button" class="flc3-go" data-flc3-go="${c.id}">走进${esc(c.name)}<span>→</span></button><button type="button" class="flc3-go" data-flc3-live="${esc(c.liveTab)}" data-flc3-cid="${c.id}">直达实时工作台<span>↗</span></button></div></div>`
+          }).join('')}
+          ${ch(uLinks - 0.45, uLinks + 0.45, '连通 · 互联互通', '知识从枢纽出发，<em>流向每一个中心</em>。', '课程、产业与数据在中心之间往来。每一道流动的光，都是一条学习的路径。', '')}
           <div class="flc3-fin" data-fin>
-            <h2 class="flc3-h2">九个中心，汇成<em>一个起点</em>。</h2>
+            <h2 class="flc3-h2">${COUNT_CN}个中心，汇成<em>一个起点</em>。</h2>
             <p class="flc3-b">点开任意一座建筑，或者就从这里开始。</p>
             <div class="flc3-fin__w">${esc(school.name || '内蒙古大学')} · 未来学习中心<i class="flc3-gdot" data-gdot></i></div>
             <div class="flc3-pills">
-              <button class="flc3-pill flc3-pill--fill" type="button" data-flc3-go="learning">开始学习</button>
-              <button class="flc3-pill" type="button" data-flc3-menu-open>浏览九大中心</button>
+              <button class="flc3-pill flc3-pill--fill" type="button" data-flc3-go="${DEFAULT_START_ID}">开始学习</button>
+              <button class="flc3-pill" type="button" data-flc3-menu-open>浏览${COUNT_CN}大中心</button>
             </div>
           </div>
           <ul class="flc3-legend flc3-mono" data-legend>
@@ -1754,7 +1815,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
       </section>
       <section class="flc3-idx">
         <div class="flc3-idx__h" data-rv>
-          <p class="flc3-kick flc3-mono"><i></i>九大中心 · ${MODS} 个模块</p>
+          <p class="flc3-kick flc3-mono"><i></i>${COUNT_CN}大中心 · ${MODS} 个模块</p>
           <h2 class="flc3-h2">从任意一个中心，<em>开始</em>。</h2>
         </div>
         <div class="flc3-rows">
@@ -2566,8 +2627,8 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         <div class="flc3-cx__copy" data-cx-copy>
           <p class="flc3-kick flc3-mono"><i></i>${c.no} · ${GN[c.group]}</p>
           <h1 class="flc3-cx__t">${esc(c.name)}</h1>
-          <p class="flc3-cx__say">${emph(c.say)}</p>
-          <p class="flc3-b">${esc(c.line)}</p>
+          <p class="flc3-cx__say" ${inlineAttrs(`lumina:centre:${c.id}:say`, c.defaultSay, { editing: isEditing, label: `编辑${c.name}导语` })}>${c.say === c.defaultSay ? emph(c.say) : esc(c.say)}</p>
+          <p class="flc3-b" ${inlineAttrs(`lumina:centre:${c.id}:line`, c.defaultLine, { editing: isEditing, multiline: true, label: `编辑${c.name}简介` })}>${esc(c.line)}</p>
           <div class="flc3-pills">
             <button class="flc3-pill flc3-pill--fill" type="button" data-flc3-live="${esc(c.liveTab)}" data-flc3-cid="${c.id}">进入${esc(c.name)}工作台</button>
             <button class="flc3-pill" type="button" data-flc3-mods-go>浏览 ${n} 个模块</button>
@@ -2618,15 +2679,15 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
       const sy = TR.hold ? 0 : scroller.scrollTop
       const u = (HS.u = clamp((sy - G.storyTop) / vh, 0, UN))
       let cam = camOn(KEYS, u)
-      cam = turn(cam, cam.target[0], cam.target[2], 0.035 * Math.sin(t * 0.1) + HS.mxs * 0.03 * (1 - ss(11.4, 12, u)), -HS.mys * 0.02)
-      const ti = clamp(u - 2, 0, 8)
+      cam = turn(cam, cam.target[0], cam.target[2], 0.035 * Math.sin(t * 0.1) + HS.mxs * 0.03 * (1 - ss(uLinks + 0.4, uEnd, u)), -HS.mys * 0.02)
+      const ti = clamp(u - 2, 0, maxIdx)
       const i0 = Math.floor(ti)
-      const i1 = Math.min(8, i0 + 1)
+      const i1 = Math.min(maxIdx, i0 + 1)
       const fe = ss(0, 1, ti - i0)
       const b0 = W.B[i0]
       const b1 = W.B[i1]
-      const selA = ss(1.45, 1.85, u) * (1 - ss(10.2, 10.6, u))
-      const collapse = ss(11.7, 12.85, u)
+      const selA = ss(1.45, 1.85, u) * (1 - ss(uLinks - 0.8, uLinks - 0.4, u))
+      const collapse = ss(uLinks + 0.7, UN - 0.15, u)
       return {
         cam,
         vis: [1, 1, 1, 1, 1, 1, ss(0.5, 1.45, u), 1],
@@ -2634,15 +2695,15 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         focus: selA * 0.82,
         fpos: [lerp(b0.x, b1.x, fe), 0, lerp(b0.z, b1.z, fe)],
         frad: 0.34,
-        sel: W.B[clamp(Math.round(u - 2), 0, 8)].k,
+        sel: W.B[clamp(Math.round(u - 2), 0, maxIdx)].k,
         selA,
-        flow: 0.6 + 0.9 * ss(10.4, 10.9, u) * (1 - ss(11.5, 11.9, u)),
+        flow: 0.6 + 0.9 * ss(uLinks - 0.6, uLinks - 0.1, u) * (1 - ss(uLinks + 0.5, uLinks + 0.9, u)),
         dim: lerp(0.62, 1, ss(0.1, 0.7, u)),
         flowBase: lerp(1, 0.16, selA),
         collapse,
         dot: G.dot,
         dotPx: G.dotPx,
-        glow: 1 - ss(11.2, 11.9, u),
+        glow: 1 - ss(uLinks + 0.2, uLinks + 0.9, u),
         wave: (1 - selA) * (1 - collapse) * 0.7,
       }
     }
@@ -2676,11 +2737,11 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     function capFor(u) {
       if (u < 0.55) return `${CENTRES.length} 个中心 · ${MODS} 个模块 · 向下滚动，走进每一座建筑`
       if (u < 1.5) return `${CENTRES.length} 座建筑 · ${W.links} 条连通路径 · 全部模块已接入实时工作台`
-      if (u < 10.5) {
-        const c = CENTRES[clamp(Math.round(u - 2), 0, 8)]
+      if (u < uLinks - 0.5) {
+        const c = CENTRES[clamp(Math.round(u - 2), 0, maxIdx)]
         return `${c.no} / ${pad(CENTRES.length)} · ${c.en} · ${c.mods.length} 个模块已就绪`
       }
-      if (u < 11.6) return `${W.links} 条连通路径 · 流动的光点，是正在发生的学习`
+      if (u < uLinks + 0.6) return `${W.links} 条连通路径 · 流动的光点，是正在发生的学习`
       return ''
     }
 
@@ -2703,7 +2764,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         }
       }
       put(R.scrim, 'opacity', sk.toFixed(3))
-      put(R.legend, 'opacity', (ss(0.55, 0.95, u) * (1 - ss(11.1, 11.5, u))).toFixed(3))
+      put(R.legend, 'opacity', (ss(0.55, 0.95, u) * (1 - ss(uLinks + 0.1, uLinks + 0.5, u))).toFixed(3))
       R.ticks.forEach((b, i) => put(b, '--k', clamp((u - TICK[i]) / (TICK[i + 1] - TICK[i])).toFixed(3)))
       const ct = capFor(u)
       if (ct !== R.capT) {
@@ -2716,7 +2777,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         }, 180)
       }
       let pk = 0
-      const idx = clamp(Math.round(u - 2), 0, 8)
+      const idx = clamp(Math.round(u - 2), 0, maxIdx)
       if (isWide() && G.pan) {
         const want = idx === R.pk ? S.selA * (1 - ss(0.3, 0.46, Math.abs(u - Math.round(u)))) : 0
         R.po = lerp(R.po || 0, want, 0.18)
@@ -2749,7 +2810,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
           ci.setAttribute('cy', y.toFixed(1))
         }
       }
-      const fk = ss(12.15, 12.7, u)
+      const fk = ss(uEnd + 0.15, UN - 0.3, u)
       put(R.fin, 'opacity', fk.toFixed(3))
       put(R.fin, 'visibility', fk > 0.01 ? 'visible' : 'hidden')
       put(R.gdot, 'opacity', ss(0.9, 1, S.collapse).toFixed(3))
@@ -2770,7 +2831,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     let helpOn = false
 
     function renderMenu() {
-      $('[data-flc3-menu-panel]').innerHTML = `<div class="flc3-menu__h flc3-mono"><span>九大中心</span><span>${MODS} 个实时模块</span></div>
+      $('[data-flc3-menu-panel]').innerHTML = `<div class="flc3-menu__h flc3-mono"><span>${COUNT_CN}大中心</span><span>${MODS} 个实时模块</span></div>
         <div class="flc3-menu__g">${CENTRES.map(
           c =>
             `<button type="button" class="flc3-menu__a" data-flc3-go="${c.id}"${VIEW === 'centre' && CS.id === c.id ? ' aria-current="page"' : ''}><span class="flc3-mono"><i style="--c:var(--g-${c.group})"></i>${c.no} · ${GN[c.group]}</span><strong>${esc(c.name)}</strong></button>`
@@ -2788,9 +2849,14 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     }
 
     const QA = [
-      ['九大中心分别是做什么的？', () => '九个中心各管一件事：<br>' + CENTRES.map(c => `<button type="button" data-flc3-go="${c.id}">${c.name}</button>：${c.line.split('，')[0]}`).join('；<br>') + '。'],
-      ['我该从哪里开始学？', () => `先去 <button type="button" data-flc3-live="learning-knowledge" data-flc3-cid="learning">知识领域图谱</button> 看专业脉络，再到 <button type="button" data-flc3-live="decision-learning-path" data-flc3-cid="data">个性化学习路径</button> 查看下一步建议。`],
-      ['知识图谱在哪里看？', () => `在 <button type="button" data-flc3-go="learning">学习中心</button>：知识领域图谱、共建课程群图谱和能力图谱均已接入，点开即可交互探索。`],
+      [`${COUNT_CN}大中心分别是做什么的？`, () => `${COUNT_CN}个中心各管一件事：<br>` + CENTRES.map(c => `<button type="button" data-flc3-go="${c.id}">${c.name}</button>：${c.line.split('，')[0]}`).join('；<br>') + '。'],
+      ['我该从哪里开始学？', () => {
+        const parts = []
+        if (BY.learning) parts.push(`先去 <button type="button" data-flc3-live="learning-knowledge" data-flc3-cid="learning">知识领域图谱</button> 看专业脉络`)
+        if (BY.data) parts.push(`${parts.length ? '再到' : '先去'} <button type="button" data-flc3-live="decision-learning-path" data-flc3-cid="data">个性化学习路径</button> 查看下一步建议`)
+        return parts.length ? `${parts.join('，')}。` : `建议从 <button type="button" data-flc3-go="${DEFAULT_START_ID}">${BY[DEFAULT_START_ID].name}</button> 开始浏览。`
+      }],
+      ...(BY.learning ? [['知识图谱在哪里看？', () => `在 <button type="button" data-flc3-go="learning">学习中心</button>：知识领域图谱、共建课程群图谱和能力图谱均已接入，点开即可交互探索。`]] : []),
       ['有哪些核心课程与名师？', () => `可以进入 <button type="button" data-flc3-go="hub">专业全景枢纽</button> 查看 360 光点交互档案，涵盖 ${school.name || '内蒙古大学'}${school.major || '生物制造专业'}核心师资与四大特色课程群。`],
     ]
 
@@ -3045,7 +3111,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     }
     function canPick() {
       const vh = getH()
-      return W.ok && !TR.on && !busy && !menuOn && !(VIEW === 'home' && (HS.u > 11.45 || scroller.scrollTop > G.storyTop + UN * vh)) && !(VIEW === 'centre' && scroller.scrollTop > vh * 0.45)
+      return W.ok && !TR.on && !busy && !menuOn && !(VIEW === 'home' && (HS.u > uLinks + 0.45 || scroller.scrollTop > G.storyTop + UN * vh)) && !(VIEW === 'centre' && scroller.scrollTop > vh * 0.45)
     }
 
     function updateHover(dt) {
@@ -3198,7 +3264,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         return
       }
       if (target.closest('[data-flc3-start]')) {
-        go(VIEW === 'home' ? 'learning' : nextOf(CS.id).id)
+        go(VIEW === 'home' ? DEFAULT_START_ID : nextOf(CS.id).id)
         return
       }
       const qBtn = target.closest('[data-flc3-q]')
@@ -3234,6 +3300,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
     }
     const onKeyDown = e => {
       if (paused) return
+      if (e.target.closest?.('[contenteditable="true"]')) return
       if (e.key === 'Escape') {
         setMenu(false)
         setHelp(false)
@@ -3248,12 +3315,29 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
       }
     }
 
+    const onTextChange = e => {
+      const key = e?.detail?.key
+      const value = e?.detail?.value
+      if (!key || typeof value !== 'string') return
+      const m = /^lumina:centre:([^:]+):(say|line)$/.exec(key)
+      if (!m) return
+      const c = BY[m[1]]
+      if (!c) return
+      c[m[2]] = value
+      if (m[2] === 'line') {
+        el.querySelectorAll(`.flc3-row[data-flc3-go="${c.id}"] p, .flc3-nx button[data-flc3-go="${c.id}"] .flc3-b`).forEach(p => {
+          p.textContent = value
+        })
+      }
+    }
+
     el.addEventListener('pointermove', onPointerMove, { passive: true })
     el.addEventListener('pointerleave', onPointerLeave)
     scroller.addEventListener('scroll', onScroll, { passive: true })
     el.addEventListener('click', onClick)
     $('[data-flc3-help-form]').addEventListener('submit', onSubmit)
     root.addEventListener('keydown', onKeyDown)
+    root.addEventListener('results-text-change', onTextChange)
 
     const ro = new ResizeObserver(() => measure())
     ro.observe(el)
@@ -3311,6 +3395,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/u_res; float d=uv.y-u_hz; vec2 q=(uv-.5)*ve
         if (IO) IO.disconnect()
         if (themeObserver) themeObserver.disconnect()
         root.removeEventListener('keydown', onKeyDown)
+        root.removeEventListener('results-text-change', onTextChange)
         el.remove()
       },
     }

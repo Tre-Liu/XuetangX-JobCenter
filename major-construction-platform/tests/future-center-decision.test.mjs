@@ -159,6 +159,7 @@ test('数据决策中心三模块支持切换、跨模块课程下钻、筛选�
   assert.match(container.innerHTML, /生物制造专业全局架构映射/)
   assert.match(container.innerHTML, /指标点覆盖率 100%（12\/12）/)
   assert.match(container.innerHTML, /智能基因编辑与合成生物学/)
+  assert.doesNotMatch(container.innerHTML, /flc-dc-kicker|DATA DECISION CENTER/)
   assert.doesNotMatch(container.innerHTML, FORBIDDEN_DEMO_RE)
 
   // 1b. Switch to Attainment Analysis module

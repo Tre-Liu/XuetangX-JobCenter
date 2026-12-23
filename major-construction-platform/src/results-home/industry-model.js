@@ -148,8 +148,18 @@
       this.stopMotion=root.ResultsHomeMotion?.mount(this.querySelector('.im-atmosphere'),this.getAttribute('asset-base')||'./results-assets/',0)
       this.resize=new ResizeObserver(()=>{cancelAnimationFrame(this.resizeFrame);this.resizeFrame=requestAnimationFrame(()=>{this.drawAbilities();this.drawWords()})});this.resize.observe(this.querySelector('.competency-map-scroll'));this.resize.observe(this.querySelector('.im-cloud'))
       this.themeObserver=new MutationObserver(()=>this.updateTheme());this.themeObserver.observe(this.closest('.results-portal-shell'),{attributes:true,attributeFilter:['data-theme']})
+      this.onTextChange=e=>{
+        const key=e?.detail?.key
+        const value=e?.detail?.value
+        if(!key||typeof value!=='string')return
+        const m=/^industry:([^:]+):(title|desc)$/.exec(key)
+        if(!m)return
+        const chainId=m[1],field=m[2]==='desc'?'description':'title'
+        root.ResultsIndustryEditor?.saveOverviewField?.(this,chainId,field,value)
+      }
+      root.addEventListener('results-text-change',this.onTextChange)
     }
-    disconnectedCallback(){this.stopMotion?.();this.stopMotion=null;this.resize?.disconnect();this.themeObserver?.disconnect();cancelAnimationFrame(this.resizeFrame);this.removeEventListener('click',this.onClick);this.removeEventListener('wheel',this.onWheel);this.removeEventListener('input',this.onInput);this.removeEventListener('change',this.onChange);this.ready=false}
+    disconnectedCallback(){this.stopMotion?.();this.stopMotion=null;this.resize?.disconnect();this.themeObserver?.disconnect();cancelAnimationFrame(this.resizeFrame);this.removeEventListener('click',this.onClick);this.removeEventListener('wheel',this.onWheel);this.removeEventListener('input',this.onInput);this.removeEventListener('change',this.onChange);if(this.onTextChange)root.removeEventListener('results-text-change',this.onTextChange);this.ready=false}
     scrollWithinModule(event){
       if(event.defaultPrevented||event.ctrlKey||Math.abs(event.deltaX)>Math.abs(event.deltaY))return
       const inner=event.target.closest('.im-chain-canvas,.im-job-list,.competency-map-scroll')
@@ -210,8 +220,11 @@
       const saved=this.settings.overviews?.[this.selectedChain]||{}
       const metrics=saved.metrics??defaultMetrics(m)
       const overview=this.querySelector('.im-overview')
+      const titleText=saved.title??defaults.title
+      const descText=saved.description??defaults.description
+      const inlineAttr=(key,defVal,opts={})=>root.ResultsPageEditor?.editableAttrs?root.ResultsPageEditor.editableAttrs(key,defVal,{...opts,editing:this.editing}):''
       overview.classList.toggle('is-without-metrics',!metrics.length)
-      overview.innerHTML=`<div class="im-overview-scroll"><div class="im-overview-copy"><label class="im-chain-picker"><select data-im-chain aria-label="当前产业链">${this.model.chains.map(c=>`<option value="${esc(c.id)}" ${c.id===this.selectedChain?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="im-overview-title"><h2>${esc(saved.title??defaults.title)}</h2><div class="im-overview-actions">${this.editControl('description','编辑描述')}${!metrics.length?this.editControl('data','编辑数据'):''}</div></div><p class="im-overview-lead">${esc(saved.description??defaults.description)}</p></div>${metrics.length?`<div class="im-overview-stats"><div class="im-metrics-heading">${this.editControl('data','编辑数据')}</div><div class="im-overview-metrics">${metrics.map((metric,index)=>`<div style="--metric-color:${['#6B4DFF','#2EC0D0','#4B84FE','#A266F7'][index%4]}"><span>${esc(metric.label)}</span><strong>${esc(metric.value)}<small>${esc(metric.unit)}</small></strong></div>`).join('')}</div></div>`:''}</div>`
+      overview.innerHTML=`<div class="im-overview-scroll"><div class="im-overview-copy"><label class="im-chain-picker"><select data-im-chain aria-label="当前产业链">${this.model.chains.map(c=>`<option value="${esc(c.id)}" ${c.id===this.selectedChain?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="im-overview-title"><h2 ${inlineAttr(`industry:${this.selectedChain}:title`,defaults.title,{label:'编辑产业链标题'})}>${esc(titleText)}</h2><div class="im-overview-actions">${this.editControl('description','编辑描述')}${!metrics.length?this.editControl('data','编辑数据'):''}</div></div><p class="im-overview-lead" ${inlineAttr(`industry:${this.selectedChain}:desc`,defaults.description,{multiline:true,label:'编辑产业链介绍'})}>${esc(descText)}</p></div>${metrics.length?`<div class="im-overview-stats"><div class="im-metrics-heading">${this.editControl('data','编辑数据')}</div><div class="im-overview-metrics">${metrics.map((metric,index)=>`<div style="--metric-color:${['#6B4DFF','#2EC0D0','#4B84FE','#A266F7'][index%4]}"><span>${esc(metric.label)}</span><strong>${esc(metric.value)}<small>${esc(metric.unit)}</small></strong></div>`).join('')}</div></div>`:''}</div>`
     }
     updateJobs(){
       const term=this.words.find(w=>w.name===this.word),jobs=this.visibleJobs.filter(j=>(!term||term.jobIds.includes(j.id))&&j.name.toLowerCase().includes(this.search.toLowerCase()))

@@ -49,6 +49,15 @@ function createHarness() {
   instance.literacyQuery = ''
   instance.literacyView = 'spotlight'
   instance.literacyCollapsed = new Set()
+  instance.coursewareQuery = ''
+  instance.coursewareCategory = '全部'
+  instance.resourceQuery = ''
+  instance.taskQuery = ''
+  instance.taskRoleFilter = '全部'
+  instance.taskCourseFilter = '全部'
+  instance.courseResQuery = ''
+  instance.courseResCategory = 'all'
+  instance.courseResAiOnly = false
   return { instance, data: sandbox.FutureLearningCenterData }
 }
 
@@ -86,19 +95,34 @@ test('素养中心首屏独立展示通栏导语与图谱，次屏展示四梁�
   assert.match(html, /<quality-goal-graph[^>]*embed-scroll/)
   assert.match(html, /向下翻阅 · 四梁总览与八柱档案/)
 
-  // Screen 2: Narrative Briefing + Guided Pillar Spotlight
+  // Screen 2: Plain-text Narrative Briefing + Guided Pillar Spotlight
   assert.match(html, /flc-lit-screen-detail/)
   assert.match(html, /flc-lit-briefing/)
   assert.doesNotMatch(html, /flc-lit-beam-ribbon|flc-lit-principles/)
-  assert.match(html, /flc-lit-inline-pillar/)
-  assert.match(html, /价值引领 · 铸魂立心/)
-  assert.match(html, /科学底线 · 守正求真/)
-  assert.match(html, /工程责任 · 精工致用/)
-  assert.match(html, /绿色开放 · 未来引领/)
+  const briefingMatch = html.match(/<div class="flc-lit-briefing"[^>]*>([\s\S]*?)<\/div>/)
+  assert.ok(briefingMatch, 'should render .flc-lit-briefing container')
+  const briefingHtml = briefingMatch[1]
+  assert.doesNotMatch(briefingHtml, /flc-lit-inline-pillar|flc-lit-inline-beam|<button|<strong/)
+  assert.match(briefingHtml, /价值引领 · 铸魂立心/)
+  assert.match(briefingHtml, /科学底线 · 守正求真/)
+  assert.match(briefingHtml, /工程责任 · 精工致用/)
+  assert.match(briefingHtml, /绿色开放 · 未来引领/)
+  assert.match(briefingHtml, /R1 政治信念与兴蒙固边、R8 终身学习与人文美育/)
   assert.match(html, /flc-lit-spotlight/)
   assert.match(html, /flc-lit-branch-row/)
   assert.match(html, /铸牢中华民族共同体意识/)
   assert.doesNotMatch(html, /演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+
+  // Subpages should not render decorative eyebrow subtitles
+  const eyebrowForbidden = /flc-eyebrow|flc-lit-eyebrow|SYSTEM SYNTHESIS|PILLAR DOSSIER|LITERACY CENTER|PROBLEM CENTER|RESOURCE CENTER|MORE INTERACTIVE LABS|OPEN SHARING CENTER|DATA DECISION CENTER/
+  assert.doesNotMatch(html, eyebrowForbidden)
+  assert.doesNotMatch(instance.renderProblemCenterMarkup(null), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderCourseResourcesMarkup(), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderCoursewareMarkup(), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderToolboxMarkup(), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderLearningTasksMarkup(), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderSharingCenterMarkup(), eyebrowForbidden)
+  assert.doesNotMatch(instance.renderDecisionCenterMarkup(), eyebrowForbidden)
 
   // Switching spotlight pillar to R2 reveals L3 nested refinement cleanly
   const goals = instance.getLiteracyGoals()

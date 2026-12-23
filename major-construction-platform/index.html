@@ -26,6 +26,7 @@
     <script src="./src/utils/portrait-recommended-courses.js"></script>
     <script src="./src/data/portrait-distribution-map.js"></script>
     <script src="./src/utils/portrait-job-distribution.js"></script>
+    <script src="./src/utils/portrait-raw-jobs.js"></script>
     <script src="./industry-major-chain-data.js"></script>
     <script src="./src/app/industry-cms-bridge.js"></script>
     <script src="./src/industry-domain/availability.js"></script>
@@ -56,7 +57,7 @@
     <script src="./src/results-home/future-center-lumina.js"></script>
     <script src="./src/results-home/future-center-particle.js"></script>
     <script src="./src/results-home/future-center.js"></script>
-    <script src="./src/results-home/editor.js?v=2"></script>
+    <script src="./src/results-home/editor.js?v=3"></script>
     <script src="./src/results-home/industry-editor.js"></script>
     <script src="./src/results-home/industry-model.js"></script>
     <script src="./src/data/industry-chain-descriptions.js"></script>
@@ -4223,18 +4224,32 @@
           return 'sm green'
         }
         const demandSkillWordCloudHtml = () => `<div class="job-skill-word-cloud" aria-label="岗位技能词云"><div class="word-cloud-stage">${demandSkillBars.map((item) => `<span class="word-cloud-node ${demandSkillHeatTone(item.value)}">${item.name}</span>`).join('')}</div></div>`
+        const demandSourceMeta = {
+          source: '智联招聘、前程无忧、猎聘及行业招聘平台公开职位汇总',
+          scope: '近12个月全国及重点城市 · 智能建造工程相关岗位样本'
+        }
+        const demandIndustryRankings = [
+          { rank: '01', name: '房屋建筑与智能施工', demand: '32,480', share: '29.6%', percent: 100 },
+          { rank: '02', name: '建筑数字化平台与工程软件', demand: '25,160', share: '22.9%', percent: 77.5 },
+          { rank: '03', name: '智慧工地与工程施工管理', demand: '19,420', share: '17.7%', percent: 59.8 },
+          { rank: '04', name: '装配式建筑与建筑工业化', demand: '14,680', share: '13.4%', percent: 45.2 },
+          { rank: '05', name: '工程检测与结构运维监测', demand: '10,960', share: '10.0%', percent: 33.7 },
+          { rank: '06', name: '智能建造装备与建筑机器人', demand: '7,050', share: '6.4%', percent: 21.7 }
+        ]
         const demandJobRows = [
-          { name: 'BIM深化设计工程师', demand: '16,420', salary: '8K-15K', growth: '+22%', city: '沈阳 / 大连 / 北京' },
-          { name: '智慧工地管理工程师', demand: '14,860', salary: '9K-16K', growth: '+26%', city: '沈阳 / 天津 / 青岛' },
-          { name: '智能建造施工技术员', demand: '13,780', salary: '7K-13K', growth: '+19%', city: '沈阳 / 大连 / 长春' },
-          { name: '结构健康监测工程师', demand: '10,960', salary: '9K-17K', growth: '+24%', city: '北京 / 大连 / 上海' },
-          { name: '建筑机器人应用工程师', demand: '9,830', salary: '10K-18K', growth: '+31%', city: '沈阳 / 苏州 / 深圳' },
-          { name: '建筑数据治理工程师', demand: '8,740', salary: '9K-16K', growth: '+28%', city: '北京 / 沈阳 / 杭州' }
+          { name: 'BIM深化设计工程师', industry: '建筑数字化平台与工程软件', demand: '16,420', salary: '8K-15K', growth: '+22%', city: '沈阳 / 大连 / 北京' },
+          { name: '智慧工地管理工程师', industry: '智慧工地与工程施工管理', demand: '14,860', salary: '9K-16K', growth: '+26%', city: '沈阳 / 天津 / 青岛' },
+          { name: '智能建造施工技术员', industry: '房屋建筑与智能施工', demand: '13,780', salary: '7K-13K', growth: '+19%', city: '沈阳 / 大连 / 长春' },
+          { name: '结构健康监测工程师', industry: '工程检测与结构运维监测', demand: '10,960', salary: '9K-17K', growth: '+24%', city: '北京 / 大连 / 上海' },
+          { name: '建筑机器人应用工程师', industry: '智能建造装备与建筑机器人', demand: '9,830', salary: '10K-18K', growth: '+31%', city: '沈阳 / 苏州 / 深圳' },
+          { name: '建筑数据治理工程师', industry: '建筑数字化平台与工程软件', demand: '8,740', salary: '9K-16K', growth: '+28%', city: '北京 / 沈阳 / 杭州' }
         ]
         const demandBody = `
           <section class="demand-kpi-grid demand-kpi-grid-fill">${demandKpis.map((item) => `<article><span>${item.label}</span><strong>${item.value}</strong></article>`).join('')}</section>
+          <div class="demand-source-meta" aria-label="招聘信息来源与数据统计范围"><div><strong>招聘信息来源：</strong><span>${demandSourceMeta.source}</span></div><div><strong>数据统计范围：</strong><span>${demandSourceMeta.scope}</span></div></div>
           <div class="research-two-col"><section class="research-card"><div class="research-card-head"><h3>岗位需求月度趋势</h3><span>近12个月招聘需求指数</span></div><div class="trend-chart demand-trend-chart"><div class="trend-bars demand-trend-bars" aria-label="岗位需求月度趋势柱状图">${demandTrend.map((item) => `<div><i style="height:${item.value * 1.45}px"></i><span>${item.month}</span></div>`).join('')}</div></div></section><section class="research-card"><div class="research-card-head"><h3>岗位技能热度</h3><span>岗位描述中的高频能力</span></div>${demandSkillWordCloudHtml()}</section></div>
-          <section class="research-card"><div class="research-card-head"><h3>热门岗位招聘明细</h3><span>按需求增长排序</span></div><table class="research-table"><thead><tr><th>岗位名称</th><th>招聘需求</th><th>薪资区间</th><th>增长趋势</th><th>重点城市</th></tr></thead><tbody>${demandJobRows.map((row) => `<tr><td>${row.name}</td><td>${row.demand}</td><td>${row.salary}</td><td><strong>${row.growth}</strong></td><td>${row.city}</td></tr>`).join('')}</tbody></table></section>`
+          <section class="research-card demand-industry-rank-card"><div class="research-card-head"><h3>本专业对应行业需求排名</h3><span>按本专业对应行业招聘需求量排序</span></div><div class="demand-industry-rank-list" role="img" aria-label="本专业对应行业需求排名图">${demandIndustryRankings.map((item, index) => `<div class="demand-industry-rank-row${index < 3 ? ' top-rank' : ''}"><span class="demand-rank-badge${index < 3 ? ' top-rank' : ''}">${item.rank}</span><span class="demand-industry-name">${item.name}</span><span class="demand-industry-bar-track"><i class="demand-industry-bar-fill" style="--bar-width:${item.percent}%"></i></span><em class="demand-industry-value">${item.demand} 岗 · ${item.share}</em></div>`).join('')}</div></section>
+          <section class="research-card"><div class="research-card-head"><h3>热门岗位招聘明细</h3><span>按招聘需求量排行</span></div><table class="research-table"><thead><tr><th>排名</th><th>岗位名称</th><th>所属行业</th><th>招聘需求</th><th>薪资区间</th><th>增长趋势</th><th>重点城市</th></tr></thead><tbody>${demandJobRows.map((row, index) => `<tr><td><span class="demand-rank-badge${index < 3 ? ' top-rank' : ''}">${String(index + 1).padStart(2, '0')}</span></td><td>${row.name}</td><td>${row.industry}</td><td>${row.demand}</td><td>${row.salary}</td><td><strong>${row.growth}</strong></td><td>${row.city}</td></tr>`).join('')}</tbody></table></section>`
         const forecastDirections = [
           { name: '建筑机器人协同施工', stage: '快速落地', impact: '测量机器人、喷涂机器人、巡检机器人进入施工现场，推动设备联调、工艺适配和安全协同岗位增长。', majors: ['智能建造工程', '建筑工程', '机电一体化技术'] },
           { name: 'BIM+数字孪生工地', stage: '高增探索', impact: '施工进度、质量、安全、物资和设备数据与BIM模型联动，带来数字化项目管理与平台实施岗位。', majors: ['智能建造工程', '工程管理', '建筑信息模型技术'] },
@@ -6994,10 +7009,14 @@ ${advice}`
           }
           if (isAttainment) {
             app.querySelector('decision-attainment').plans = staticTalentPlanCreated ? [{
+              majorName: '智能建造工程专业',
               version: '2026版本',
               requirementCount: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements.length : 0,
               requirementCodes: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements.map(requirement => requirement.code) : [],
+              requirements: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements : [],
               courseCount: staticTalentModuleAvailable('courses') ? staticTalentCourses.length : 0,
+              courses: staticTalentModuleAvailable('courses') ? staticTalentCourses : [],
+              hasWeights: staticTalentModuleAvailable('courseRequirementMatrix'),
             }] : []
           }
         }
@@ -7927,7 +7946,28 @@ ${advice}`
             const iconPath = category === 'knowledge' ? 'M3 2.5h7l3 3v8H3z M10 2.5v3h3 M5.5 8h5 M5.5 10.5h5' : category === 'skill' ? 'M3 5h10v8H3z M5.5 5V3h5v2 M3 8h10 M7 7v3h2V7' : 'M8 2l5 2v4c0 2.5-2.5 4.5-5 6-2.5-1.5-5-3.5-5-6V4z M5.5 8l1.5 1.5 3-3'
             return `<article class="ability-${category}"><header><span><i class="portrait-ability-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="${iconPath}" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg></i>${staticEscapeText(label)}</span><em>${items.length}项</em></header>${items.slice(0, 2).map((item) => `<p>${staticEscapeText(item)}</p>`).join('')}</article>`
           }).join('')
-          appendStaticDialog(`<section class="portrait-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="static-portrait-job-title"><header class="dialog-header portrait-dialog-header"><div class="portrait-title-row"><h2 id="static-portrait-job-title">${staticEscapeText(job.name)}</h2><p class="portrait-data-source">数据依据：岗位画像测算</p></div><button type="button" class="dialog-close" aria-label="关闭岗位详情" data-close-static-dialog>×</button></header><div class="portrait-detail-body"><section class="portrait-summary-block"><dl class="portrait-metrics-grid"><div class="portrait-salary-metric"><dt>薪资水平</dt><dd>${staticEscapeText(job.salary)}<small>/月</small></dd></div><div><dt>经验要求</dt><dd>${staticEscapeText(job.experience)}</dd></div><div><dt>学历要求</dt><dd>${staticEscapeText(job.education)}</dd></div><div><dt>岗位等级</dt><dd>${staticEscapeText(job.level || '暂无数据')}</dd></div></dl><p>${staticEscapeText(job.summary)}</p>${staticJobGroupsEnabled() ? `<p class="portrait-group-context">所属岗位群：${staticEscapeText(groupName)}</p>` : ''}</section><section class="portrait-dialog-section"><div class="portrait-section-heading-row"><h3>岗位能力三维分析</h3><button type="button" class="portrait-graph-link" data-open-static-portrait-graph="${staticEscapeText(jobId)}">查看岗位能力图谱 <span aria-hidden="true">›</span></button></div><div class="portrait-ability-grid">${abilityCards}</div></section><section class="portrait-dialog-section"><h3>典型工作任务</h3><div class="portrait-task-grid">${staticPortraitTaskCardsHtml(job)}</div></section><section class="portrait-dialog-section" data-portrait-major-matching>${window.PortraitMajorMatching.render(job.name, 'all', jobId)}</section><section class="portrait-dialog-section" data-portrait-recommended-courses>${window.PortraitRecommendedCourses.render(jobId)}</section><section class="portrait-dialog-section" data-portrait-job-distribution>${window.PortraitJobDistribution.render(job.name)}</section><section class="portrait-dialog-section" data-portrait-hot-regions>${window.PortraitJobDistribution.renderHotRegions(job.name)}</section></div></section>`)
+          appendStaticDialog(`<section class="portrait-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="static-portrait-job-title"><header class="dialog-header portrait-dialog-header"><div class="portrait-title-row"><h2 id="static-portrait-job-title">${staticEscapeText(job.name)}</h2><p class="portrait-data-source">数据依据：岗位画像测算</p></div><button type="button" class="dialog-close" aria-label="关闭岗位详情" data-close-static-dialog>×</button></header><div class="portrait-detail-body"><section class="portrait-summary-block"><dl class="portrait-metrics-grid"><div class="portrait-salary-metric"><dt>薪资水平</dt><dd>${staticEscapeText(job.salary)}<small>/月</small></dd></div><div><dt>经验要求</dt><dd>${staticEscapeText(job.experience)}</dd></div><div><dt>学历要求</dt><dd>${staticEscapeText(job.education)}</dd></div><div><dt>岗位等级</dt><dd>${staticEscapeText(job.level || '暂无数据')}</dd></div></dl><p>${staticEscapeText(job.summary)}</p><div class="portrait-context-row">${staticJobGroupsEnabled() ? `<p class="portrait-group-context">所属岗位群：${staticEscapeText(groupName)}</p>` : '<span></span>'}<button type="button" class="portrait-raw-jd-link" data-open-static-portrait-raw-jobs="${staticEscapeText(jobId)}">查看原始招聘数据 <span aria-hidden="true">›</span></button></div></section><section class="portrait-dialog-section"><div class="portrait-section-heading-row"><h3>岗位能力三维分析</h3><button type="button" class="portrait-graph-link" data-open-static-portrait-graph="${staticEscapeText(jobId)}">查看岗位能力图谱 <span aria-hidden="true">›</span></button></div><div class="portrait-ability-grid">${abilityCards}</div></section><section class="portrait-dialog-section"><h3>典型工作任务</h3><div class="portrait-task-grid">${staticPortraitTaskCardsHtml(job)}</div></section><section class="portrait-dialog-section" data-portrait-major-matching>${window.PortraitMajorMatching.render(job.name, 'all', jobId)}</section><section class="portrait-dialog-section" data-portrait-recommended-courses>${window.PortraitRecommendedCourses.render(jobId)}</section><section class="portrait-dialog-section" data-portrait-job-distribution>${window.PortraitJobDistribution.render(job.name)}</section><section class="portrait-dialog-section" data-portrait-hot-regions>${window.PortraitJobDistribution.renderHotRegions(job.name)}</section></div></section>`)
+        }
+        let staticRawJobsState = { jobId: '', mode: 'compare', source: '全部' }
+        const showStaticPortraitRawJobsDialog = (jobId) => {
+          const job = getStaticPortraitDetail(jobId)
+          if (!job || !window.PortraitRawJobs) return
+          staticRawJobsState = { jobId, mode: 'compare', source: '全部' }
+          appendStaticDialog(window.PortraitRawJobs.renderPortraitRawJobsDialogHtml(job, staticRawJobsState), true, 'portrait-raw-jd-backdrop')
+        }
+        const updateStaticPortraitRawJobsDialog = (backdrop) => {
+          if (!backdrop || !window.PortraitRawJobs) return
+          const job = getStaticPortraitDetail(staticRawJobsState.jobId)
+          if (!job) return
+          const data = window.PortraitRawJobs.getPortraitRawJobsData(job)
+          backdrop.querySelectorAll('[data-raw-jd-mode]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.rawJdMode === staticRawJobsState.mode)
+          })
+          backdrop.querySelectorAll('[data-raw-jd-source]').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.rawJdSource === staticRawJobsState.source)
+          })
+          const list = backdrop.querySelector('[data-raw-jd-list]')
+          if (list) list.innerHTML = window.PortraitRawJobs.renderPortraitRawJobsBodyHtml(data, staticRawJobsState)
         }
         const showStaticCertificateDialog = (certificateId) => {
           const certificate = staticCertificateDetails[certificateId]
@@ -9685,6 +9725,23 @@ ${advice}`
           const staticPortraitGraph = target.closest('[data-open-static-portrait-graph]')
           if (staticPortraitGraph) {
             showStaticPortraitCompetencyDialog(staticPortraitGraph.dataset.openStaticPortraitGraph || 'job-bim-modeler')
+            return
+          }
+          const staticPortraitRawJobs = target.closest('[data-open-static-portrait-raw-jobs]')
+          if (staticPortraitRawJobs) {
+            showStaticPortraitRawJobsDialog(staticPortraitRawJobs.dataset.openStaticPortraitRawJobs || 'job-bim-modeler')
+            return
+          }
+          const rawJdModeBtn = target.closest('[data-raw-jd-mode]')
+          if (rawJdModeBtn) {
+            staticRawJobsState.mode = rawJdModeBtn.dataset.rawJdMode || 'compare'
+            updateStaticPortraitRawJobsDialog(rawJdModeBtn.closest('.portrait-raw-jd-backdrop'))
+            return
+          }
+          const rawJdSourceBtn = target.closest('[data-raw-jd-source]')
+          if (rawJdSourceBtn) {
+            staticRawJobsState.source = rawJdSourceBtn.dataset.rawJdSource || '全部'
+            updateStaticPortraitRawJobsDialog(rawJdSourceBtn.closest('.portrait-raw-jd-backdrop'))
             return
           }
           const staticCertificate = target.closest('[data-static-certificate]')

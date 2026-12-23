@@ -8,7 +8,33 @@
   const esc = (v = '') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
   const copy = v => JSON.parse(JSON.stringify(v))
   const load = () => { try { return JSON.parse(root.localStorage.getItem(KEY) || '{}') } catch { return {} } }
-  const defaults = { theme:'dark', layout:'future4', title:'', titleEn:'', description:'', descriptionEn:'', logo:'', crest:'', nav:[], modules:[{id:'overview',label:'专业全局概览',visible:true},{id:'teachers',label:'专业教师团队',visible:false}], dataSource:'construction', guideName:'智慧专业领航员', welcome:'你好！我是智慧专业领航员。我可以为你解答本专业的相关问题，欢迎随时向我提问～', questions:['本专业的人才培养目标是什么？','本专业核心课程有哪些？','本专业面向的就业方向与发展赛道有哪些？'] }
+  const DEFAULT_FUTURE_MODULES = [
+    { id: 'talent', label: '人才培养', visible: true },
+    { id: 'problem', label: '问题中心', visible: true },
+    { id: 'resource', label: '资源中心', visible: true },
+    { id: 'learning', label: '学习中心', visible: true },
+    { id: 'literacy', label: '素养中心', visible: true },
+    { id: 'industry', label: '产教中心', visible: true },
+    { id: 'sharing', label: '开放共享中心', visible: false },
+    { id: 'decision', label: '数据决策中心', visible: true },
+  ]
+  const defaults = { theme:'dark', layout:'future4', title:'', titleEn:'', description:'', descriptionEn:'', logo:'', crest:'', nav:[], modules:[{id:'overview',label:'专业全局概览',visible:true},{id:'teachers',label:'专业教师团队',visible:false}], futureModules:copy(DEFAULT_FUTURE_MODULES), dataSource:'construction', guideName:'智慧专业领航员', welcome:'你好！我是智慧专业领航员。我可以为你解答本专业的相关问题，欢迎随时向我提问～', questions:['本专业的人才培养目标是什么？','本专业核心课程有哪些？','本专业面向的就业方向与发展赛道有哪些？'], customTexts:{} }
+  function normalizeTextValue(value, multiline = false) {
+    const str = String(value ?? '').replace(/\r\n?/g, '\n')
+    if (multiline) return str.replace(/\n{3,}/g, '\n\n').trim().slice(0, 1200)
+    return str.replace(/\s+/g, ' ').trim().slice(0, 160)
+  }
+  function sanitizeCustomTexts(raw) {
+    const out = {}
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof k === 'string' && k.trim() && k.length <= 120 && typeof v === 'string') {
+        const trimmed = v.replace(/\r\n?/g, '\n').trim().slice(0, 2000)
+        if (trimmed) out[k] = trimmed
+      }
+    }
+    return out
+  }
   function normalize(value) {
     const raw=value && typeof value==='object' && !Array.isArray(value) ? value : {}
     const s=copy(defaults)
@@ -25,10 +51,88 @@
       else s.nav[legacyEngine] = { ...s.nav[legacyEngine], id: '专业引擎', label: '专业引擎' }
     }
     if(Array.isArray(raw.modules)) { s.modules=raw.modules.filter(n=>n && defaults.modules.some(m=>m.id===n.id)).map(n=>({...defaults.modules.find(m=>m.id===n.id),visible:n.visible!==false})); for(const m of defaults.modules) if(!s.modules.some(n=>n.id===m.id))s.modules.push({...m}) }
+    if(Array.isArray(raw.futureModules)) {
+      const seen=new Set()
+      s.futureModules=[]
+      for(const n of raw.futureModules) {
+        if(!n || typeof n.id!=='string' || seen.has(n.id)) continue
+        const def=defaults.futureModules.find(m=>m.id===n.id)
+        if(!def) continue
+        seen.add(n.id)
+        s.futureModules.push({...def,visible:n.visible!==false})
+      }
+      for(const m of defaults.futureModules) if(!seen.has(m.id)) s.futureModules.push({...m})
+    }
     if(Array.isArray(raw.questions)) s.questions=defaults.questions.map((q,i)=>typeof raw.questions[i]==='string' && raw.questions[i].trim()?raw.questions[i]:q)
+    s.customTexts = sanitizeCustomTexts(raw.customTexts)
     return s
   }
   function read() { return normalize(load()) }
+  function syncDomTexts(customTexts, skipEl = null) {
+    if (!root.document) return
+    const active = root.document.activeElement
+    root.document.querySelectorAll('[data-results-text-key]').forEach(el => {
+      if (el === skipEl || el === active) return
+      const key = el.dataset.resultsTextKey
+      const fallback = el.dataset.resultsTextDefault ?? ''
+      const next = customTexts && Object.prototype.hasOwnProperty.call(customTexts, key) && customTexts[key] ? customTexts[key] : fallback
+      if (el.textContent !== next) el.textContent = next
+    })
+  }
+  function syncKeyInDom(key, value, skipEl = null) {
+    if (!root.document) return
+    const active = root.document.activeElement
+    root.document.querySelectorAll('[data-results-text-key]').forEach(el => {
+      if (el.dataset.resultsTextKey !== key || el === skipEl || el === active) return
+      if (el.textContent !== value) el.textContent = value
+    })
+  }
+  function getText(key, fallback = '') {
+    if (!key || typeof key !== 'string') return fallback
+    const mounted = root.document?.querySelector?.('.results-portal-shell')?.resultsEditor?.state?.customTexts
+    const map = mounted && typeof mounted === 'object' ? mounted : read().customTexts
+    const val = map && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : ''
+    return typeof val === 'string' && val.trim() ? val : fallback
+  }
+  function setText(key, value, defaultValue = '', options = {}) {
+    if (!key || typeof key !== 'string' || !key.trim()) return false
+    const multiline = Boolean(options.multiline)
+    const cleanVal = normalizeTextValue(value, multiline)
+    const cleanDefault = normalizeTextValue(defaultValue, multiline)
+    const nextState = read()
+    const nextTexts = { ...(nextState.customTexts || {}) }
+    const isCustom = Boolean(cleanVal && cleanVal !== cleanDefault)
+    if (isCustom) nextTexts[key] = cleanVal
+    else delete nextTexts[key]
+    nextState.customTexts = nextTexts
+    try {
+      root.localStorage.setItem(KEY, JSON.stringify(nextState))
+    } catch {
+      return false
+    }
+    if (root.document) {
+      root.document.querySelectorAll('.results-portal-shell').forEach(shellEl => {
+        if (shellEl.resultsEditor?.state) shellEl.resultsEditor.state.customTexts = { ...nextTexts }
+      })
+    }
+    const effectiveValue = isCustom ? cleanVal : (defaultValue || cleanDefault)
+    syncKeyInDom(key, effectiveValue, options.skipEl || null)
+    try {
+      root.dispatchEvent(new CustomEvent('results-text-change', { detail: { key, value: effectiveValue, isCustom } }))
+    } catch {}
+    return true
+  }
+  function resetText(key, defaultValue = '', options = {}) {
+    return setText(key, '', defaultValue, options)
+  }
+  function editableAttrs(key, defaultText = '', options = {}) {
+    const multiline = Boolean(options.multiline)
+    const label = options.label || '编辑文本'
+    const editing = Boolean(options.editing)
+    const base = `data-results-text-key="${esc(key)}" data-results-text-default="${esc(defaultText)}"${multiline ? ' data-results-text-multiline="true"' : ''}`
+    if (!editing) return base
+    return `${base} contenteditable="true" spellcheck="false" role="textbox"${multiline ? ' aria-multiline="true"' : ''} aria-label="${esc(label)}" title="点击直接编辑文本" data-results-inline-editable="true"`
+  }
   const icon = (code) => `<span class="results-source-icon" aria-hidden="true">&#x${code};</span>`
   const control = (action,label,code='e888') => `<button type="button" class="results-edit-control" data-results-edit="${action}">${icon(code)}${label}</button>`
   function mount(shell) {
@@ -117,6 +221,7 @@
       shell.prepend(bar)
       const toolbar=document.createElement('div'); toolbar.className='results-editor-toolbar'; toolbar.innerHTML=control('navigation','导航设置')+control('style','风格与布局','e879')+control('modules','页面模块')
       shell.querySelector('.results-portal-topbar').append(toolbar)
+      mountInlineTextEditor(shell)
     }
     shell.addEventListener('click', event => {
       const button = event.target.closest('button')
@@ -181,6 +286,8 @@
           const exitLink = shell.querySelector('.results-user .results-exit')
           if (exitLink?.getAttribute('href')) flc.setAttribute('exit-href', exitLink.getAttribute('href'))
           shell.append(flc)
+        } else {
+          shell.querySelector('future-learning-center')?.applyFutureModules?.(s.futureModules)
         }
       } else if (existingFuture) {
         existingFuture.remove()
@@ -236,24 +343,28 @@
       overlay.innerHTML=`<section class="results-settings-dialog ${kind==='style'?'is-style':''}" role="dialog" aria-modal="true" aria-labelledby="results-dialog-title"><header><h2 id="results-dialog-title">${titles[kind]}</h2><button type="button" data-close aria-label="关闭设置">×</button></header><form><div class="results-settings-body"></div><p class="results-settings-error" role="alert"></p><footer><button type="button" data-close>取消</button><button type="submit">确定</button></footer></form></section>`
       const body=overlay.querySelector('.results-settings-body')
       const field=(name,label,multiline=false,required=false)=>`<label class="results-settings-field"><span>${required?'<em>*</em> ':''}${label}</span>${multiline?`<textarea name="${name}" ${required?'required':''}>${esc(draft[name])}</textarea>`:`<input name="${name}" value="${esc(draft[name])}" ${required?'required':''} maxlength="100">`}</label>`
+      const isFutureModules=()=>kind==='modules' && ['future','future2','future3','future4'].includes(draft.layout)
+      const getList=()=>kind==='navigation'?draft.nav:isFutureModules()?draft.futureModules:draft.modules
       if(kind==='style') {
         body.innerHTML=`<div class="results-layout-options">${[['launch','启航版','展示专业基本信息、智能助手、核心数据，可轻松、快速上手'],['explore','探索版','展示专业基本信息、专业特色结构等自定义内容，全面体现专业特色'],['future','未来学习中心','一体化智慧学习大门户，集成专业全景、问题中心、资源中心、学习中心、素养中心与产教中心'],['future2','未来学习中心2','3D 智慧校园空间门户，支持 360° 环绕鸟瞰、地标飞镜交互与八大中心全景串联'],['future3','未来学习中心3','光点星图智慧校园门户，支持滚轮漫游导览、3D 建筑飞镜交互与九大中心沉浸式串联'],['future4','未来学习中心4','光粒雕塑智慧门户，支持 3D 粒子形态随滚动演化、鼠标流体尾迹交互与九大中心全景联动']].map(([v,t,d])=>`<label><input type="radio" name="layout" value="${v}" ${draft.layout===v?'checked':''}><strong>${t}</strong><p>${d}</p></label>`).join('')}</div><label class="results-settings-field"><span>主题</span><select name="theme"><option value="dark" ${draft.theme==='dark'?'selected':''}>深色</option><option value="light" ${draft.theme==='light'?'selected':''}>浅色</option></select></label>${['logo','crest'].map((key,i)=>`<label class="results-settings-field"><span>${i?'学校logo（校徽）':'<em>*</em> 学校logo'}</span><span class="results-image-upload"><img alt="${i?'校徽':'学校标识'}预览" src="${esc(draft[key]||((home?.getAttribute('asset-base')||'./results-assets/')+(i?'school-crest.jpg':'school-logo.png')))}"><span>⟳ 上传图片</span><input type="file" accept="image/png,image/jpeg,image/webp" data-image="${key}" aria-label="上传${i?'校徽':'学校logo'}"></span></label>`).join('')}${field('title','页面标题',false,true)}${field('titleEn','页面标题（英文）')}${field('description','页面描述',true,true)}${field('descriptionEn','页面描述（英文）',true)}`
       } else if(kind==='description') body.innerHTML=field('description','页面描述',true,true)+field('descriptionEn','页面描述（英文）',true)
       else if(kind==='guide') body.innerHTML=field('guideName','智能体名称',false,true)+field('welcome','开场白',true,true)+draft.questions.map((q,i)=>`<label class="results-settings-field"><span>推荐问题 ${i+1}</span><input name="question${i}" value="${esc(q)}" required maxlength="100"></label>`).join('')
       else renderList()
       function renderList(){
-        const items=kind==='navigation'?draft.nav:draft.modules
-        body.innerHTML=`<div class="results-settings-list">${items.map((item,i)=>`<div class="results-settings-row" draggable="true" data-index="${i}"><button type="button" class="results-drag-handle" aria-label="拖拽排序${esc(item.label)}" title="拖拽排序，或按上下方向键调整">${icon('e8cf')}</button><strong>${esc(item.label)}</strong><button type="button" data-visibility="${i}" aria-label="${item.visible===false?'显示':'隐藏'}${esc(item.label)}" aria-pressed="${item.visible!==false}">${icon(item.visible===false?'e808':'e807')}</button>${kind==='navigation'?`<button type="button" data-rename="${i}" aria-label="编辑${esc(item.label)}">${icon('e7ff')}</button>`:''}</div>`).join('')}${kind==='navigation'?'<button type="button" class="results-add-navigation">＋ 新增导航模块</button>':''}</div>`
+        const futureList=isFutureModules()
+        const items=getList()
+        const hint=futureList?'<p class="results-settings-hint">选择成果页中展示的中心模块，关闭后将同步从门户场景与导航中隐藏。</p>':''
+        body.innerHTML=`${hint}<div class="results-settings-list">${items.map((item,i)=>`<div class="results-settings-row ${item.visible===false?'is-hidden':''}" draggable="true" data-index="${i}"><button type="button" class="results-drag-handle" aria-label="拖拽排序${esc(item.label)}" title="拖拽排序，或按上下方向键调整">${icon('e8cf')}</button><strong>${esc(item.label)}</strong><button type="button" ${futureList?'class="results-visibility-toggle" ':''}data-visibility="${i}" aria-label="${item.visible===false?'显示':'隐藏'}${esc(item.label)}" aria-pressed="${item.visible!==false}">${icon(item.visible===false?'e808':'e807')}${futureList?`<span>${item.visible===false?'隐藏':'显示'}</span>`:''}</button>${kind==='navigation'?`<button type="button" data-rename="${i}" aria-label="编辑${esc(item.label)}">${icon('e7ff')}</button>`:''}</div>`).join('')}${kind==='navigation'?'<button type="button" class="results-add-navigation">＋ 新增导航模块</button>':''}</div>`
       }
       let dragIndex=-1
       body.addEventListener('dragstart',e=>{dragIndex=Number(e.target.closest('[data-index]')?.dataset.index);e.dataTransfer?.setData('text/plain',String(dragIndex))})
       body.addEventListener('dragover',e=>{if(e.target.closest('[data-index]'))e.preventDefault()})
       body.addEventListener('drop',e=>{e.preventDefault();const row=e.target.closest('[data-index]'); if(row)move(dragIndex,Number(row.dataset.index))})
-      function move(from,to){const list=kind==='navigation'?draft.nav:draft.modules;if(from<0||to<0||to>=list.length||from===to)return;list.splice(to,0,list.splice(from,1)[0]);renderList();body.querySelector(`[data-index="${to}"] .results-drag-handle`)?.focus()}
+      function move(from,to){const list=getList();if(from<0||to<0||to>=list.length||from===to)return;list.splice(to,0,list.splice(from,1)[0]);renderList();body.querySelector(`[data-index="${to}"] .results-drag-handle`)?.focus()}
       body.addEventListener('keydown',e=>{if(e.target.matches('.results-drag-handle')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const i=Number(e.target.closest('[data-index]').dataset.index);move(i,i+(e.key==='ArrowUp'?-1:1))}})
       body.addEventListener('click',e=>{
         const visible=e.target.closest('[data-visibility]'), rename=e.target.closest('[data-rename]')
-        if(visible){ const list=kind==='navigation'?draft.nav:draft.modules; const item=list[Number(visible.dataset.visibility)]; item.visible=item.visible===false;renderList() }
+        if(visible){ const list=getList(); const item=list[Number(visible.dataset.visibility)]; item.visible=item.visible===false;renderList() }
         if(rename){const i=Number(rename.dataset.rename),row=rename.closest('.results-settings-row'),strong=row.querySelector('strong');const input=document.createElement('input');input.value=draft.nav[i].label;input.maxLength=20;input.setAttribute('aria-label','导航名称');strong.replaceWith(input);input.focus();input.select();input.oninput=()=>{draft.nav[i].label=input.value.trim()};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();renderList()}}}
         if(e.target.closest('.results-add-navigation')){draft.nav.push({id:`custom-${Date.now()}`,label:'新导航模块',visible:true});renderList();body.querySelector('[data-rename]:last-child')?.focus()}
       })
@@ -271,15 +382,205 @@
       overlay.querySelector('form').onsubmit=e=>{
         e.preventDefault();new FormData(e.target).forEach((value,key)=>{if(key.startsWith('question'))draft.questions[Number(key.slice(8))]=String(value).trim();else draft[key]=String(value).trim()})
         if(kind==='navigation' && (draft.nav.some(n=>!n.label)||!draft.nav.some(n=>n.visible!==false))){overlay.querySelector('[role=alert]').textContent='请填写导航名称，并至少保留一个可见导航';return}
+        if(isFutureModules() && !draft.futureModules.some(m=>m.visible!==false)){overlay.querySelector('[role=alert]').textContent='请至少保留一个显示的模块';return}
         if(save(draft))close();else overlay.querySelector('[role=alert]').textContent='保存失败，请检查浏览器存储空间或缩小上传图片后重试'
       }
       overlay.querySelector('[data-close]').focus()
     }
+    function mountInlineTextEditor(hostShell) {
+      if (hostShell._inlineTextBound) return
+      hostShell._inlineTextBound = true
+      let activeEl = null
+      let floatingBar = null
+      let rafPos = 0
+
+      function ensureBar() {
+        if (floatingBar) return floatingBar
+        floatingBar = document.createElement('div')
+        floatingBar.className = 'results-inline-edit-bar'
+        floatingBar.setAttribute('role', 'toolbar')
+        floatingBar.setAttribute('aria-label', '文本编辑操作')
+        floatingBar.hidden = true
+        floatingBar.innerHTML = `<span class="results-inline-edit-hint"></span><button type="button" class="results-inline-edit-reset" data-results-inline-reset>恢复默认</button>`
+        floatingBar.addEventListener('mousedown', e => {
+          e.preventDefault()
+          e.stopPropagation()
+        })
+        floatingBar.addEventListener('pointerdown', e => {
+          e.stopPropagation()
+        })
+        floatingBar.addEventListener('click', e => {
+          const resetBtn = e.target.closest('[data-results-inline-reset]')
+          if (!resetBtn || !activeEl) return
+          e.preventDefault()
+          e.stopPropagation()
+          const el = activeEl
+          const key = el.dataset.resultsTextKey
+          const defVal = el.dataset.resultsTextDefault ?? ''
+          const multiline = el.dataset.resultsTextMultiline === 'true'
+          el.textContent = defVal
+          el.dataset.resultsEditOrigin = defVal
+          if (key) resetText(key, defVal, { multiline, skipEl: el })
+          updateBarState(el)
+          positionBar(el)
+        })
+        document.body.append(floatingBar)
+        return floatingBar
+      }
+
+      function syncBarTheme() {
+        if (!floatingBar) return
+        floatingBar.dataset.theme = hostShell.dataset.theme === 'light' ? 'light' : 'dark'
+      }
+
+      function updateBarState(el) {
+        const bar = ensureBar()
+        syncBarTheme()
+        const multiline = el.dataset.resultsTextMultiline === 'true'
+        const hint = bar.querySelector('.results-inline-edit-hint')
+        if (hint) hint.textContent = multiline ? 'Enter 保存 · Shift+Enter 换行 · Esc 取消' : 'Enter 保存 · Esc 取消'
+        const resetBtn = bar.querySelector('[data-results-inline-reset]')
+        if (resetBtn) {
+          const cur = normalizeTextValue(el.textContent || '', multiline)
+          const defVal = normalizeTextValue(el.dataset.resultsTextDefault || '', multiline)
+          resetBtn.hidden = !defVal || cur === defVal
+        }
+      }
+
+      function positionBar(el) {
+        if (!floatingBar || !el?.isConnected) return
+        const rect = el.getBoundingClientRect()
+        if (!rect.width && !rect.height) {
+          floatingBar.hidden = true
+          return
+        }
+        floatingBar.hidden = false
+        const barW = floatingBar.offsetWidth || 220
+        const barH = floatingBar.offsetHeight || 28
+        const vw = root.innerWidth || 1280
+        const vh = root.innerHeight || 720
+        const left = Math.max(12, Math.min(rect.left, vw - barW - 12))
+        const placeBelow = rect.top < barH + 58
+        const top = placeBelow ? Math.min(rect.bottom + 8, vh - barH - 12) : Math.max(8, rect.top - barH - 8)
+        floatingBar.style.left = `${Math.round(left)}px`
+        floatingBar.style.top = `${Math.round(top)}px`
+      }
+
+      function schedulePosition() {
+        if (!activeEl) return
+        cancelAnimationFrame(rafPos)
+        rafPos = requestAnimationFrame(() => {
+          if (activeEl) positionBar(activeEl)
+        })
+      }
+
+      const stopBubble = e => {
+        if (e.target.closest?.('[data-results-inline-editable="true"]')) {
+          e.stopPropagation()
+        }
+      }
+      hostShell.addEventListener('pointerdown', stopBubble)
+      hostShell.addEventListener('mousedown', stopBubble)
+      hostShell.addEventListener('click', stopBubble)
+
+      hostShell.addEventListener('focusin', e => {
+        const el = e.target.closest?.('[data-results-inline-editable="true"]')
+        if (!el) return
+        activeEl = el
+        el.dataset.resultsEditOrigin = el.textContent || ''
+        delete el.dataset.resultsEditCancelled
+        el.classList.add('is-inline-editing')
+        updateBarState(el)
+        positionBar(el)
+        root.addEventListener('scroll', schedulePosition, true)
+        root.addEventListener('resize', schedulePosition)
+      })
+
+      hostShell.addEventListener('input', e => {
+        const el = e.target.closest?.('[data-results-inline-editable="true"]')
+        if (!el || el !== activeEl) return
+        updateBarState(el)
+        schedulePosition()
+      })
+
+      hostShell.addEventListener('paste', e => {
+        const el = e.target.closest?.('[data-results-inline-editable="true"]')
+        if (!el) return
+        e.preventDefault()
+        e.stopPropagation()
+        const multiline = el.dataset.resultsTextMultiline === 'true'
+        const rawText = e.clipboardData?.getData('text/plain') || ''
+        const clean = multiline ? rawText.replace(/\r\n?/g, '\n') : rawText.replace(/\s+/g, ' ')
+        if (typeof document.execCommand === 'function') {
+          try {
+            if (document.execCommand('insertText', false, clean)) return
+          } catch {}
+        }
+        const sel = root.getSelection?.()
+        if (sel && sel.rangeCount) {
+          const range = sel.getRangeAt(0)
+          range.deleteContents()
+          const node = document.createTextNode(clean)
+          range.insertNode(node)
+          range.setStartAfter(node)
+          range.collapse(true)
+          sel.removeAllRanges()
+          sel.addRange(range)
+        }
+      })
+
+      hostShell.addEventListener('keydown', e => {
+        const el = e.target.closest?.('[data-results-inline-editable="true"]')
+        if (!el) return
+        e.stopPropagation()
+        const multiline = el.dataset.resultsTextMultiline === 'true'
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          el.dataset.resultsEditCancelled = '1'
+          el.textContent = el.dataset.resultsEditOrigin ?? el.dataset.resultsTextDefault ?? ''
+          el.blur()
+          return
+        }
+        if (e.key === 'Enter') {
+          if (!multiline || !e.shiftKey || e.metaKey || e.ctrlKey) {
+            e.preventDefault()
+            el.blur()
+          }
+        }
+      })
+
+      hostShell.addEventListener('focusout', e => {
+        const el = e.target.closest?.('[data-results-inline-editable="true"]')
+        if (!el) return
+        el.classList.remove('is-inline-editing')
+        if (activeEl === el) {
+          activeEl = null
+          if (floatingBar) floatingBar.hidden = true
+          root.removeEventListener('scroll', schedulePosition, true)
+          root.removeEventListener('resize', schedulePosition)
+        }
+        if (el.dataset.resultsEditCancelled === '1') {
+          delete el.dataset.resultsEditCancelled
+          return
+        }
+        const key = el.dataset.resultsTextKey
+        const defVal = el.dataset.resultsTextDefault ?? ''
+        const multiline = el.dataset.resultsTextMultiline === 'true'
+        const normalized = normalizeTextValue(el.textContent || '', multiline)
+        if (!normalized) {
+          el.textContent = defVal
+          if (key) resetText(key, defVal, { multiline, skipEl: el })
+          return
+        }
+        if (el.textContent !== normalized) el.textContent = normalized
+        if (key) setText(key, normalized, defVal, { multiline, skipEl: el })
+      })
+    }
   }
-  root.ResultsPageEditor={mount,read,normalize,defaults,KEY}
+  root.ResultsPageEditor={mount,read,normalize,defaults,KEY,getText,setText,resetText,editableAttrs}
   if(!root.document)return
   const scan=()=>document.querySelectorAll('.results-portal-shell').forEach(shell=>{const c=mount(shell); const home=shell.querySelector('results-home');if(home?.config && !home.dataset.settingsApplied){home.dataset.settingsApplied='true';c.apply()}})
   new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.results-portal-shell,results-home,.results-home-layout')||n.querySelector?.('.results-portal-shell,results-home')))))scan()}).observe(document.documentElement,{childList:true,subtree:true})
-  root.addEventListener('storage',e=>{if(e.key===KEY)document.querySelectorAll('.results-portal-shell').forEach(s=>{s.resultsEditor.state=read();s.resultsEditor.apply()})})
+  root.addEventListener('storage',e=>{if(e.key===KEY){const next=read();document.querySelectorAll('.results-portal-shell').forEach(s=>{s.resultsEditor.state=next;s.resultsEditor.apply()});syncDomTexts(next.customTexts)}})
   root.addEventListener('DOMContentLoaded',scan);scan()
 })(globalThis)

@@ -43,7 +43,7 @@ test('spatial campus builds all 9 landmarks (central hub + 8 centers) with authe
     assert.ok(lm.metrics.length >= 2, `landmark ${lm.id} has metrics`)
   }
   const resource = landmarks.find(l => l.id === 'resource')
-  assert.equal(resource.subLinks.length, 4)
+  assert.equal(resource.subLinks.length, 5)
   const learning = landmarks.find(l => l.id === 'learning')
   assert.equal(learning.subLinks.length, 3)
   assert.doesNotMatch(spatialSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
@@ -65,7 +65,10 @@ test('3D spatial campus defines world coordinates for all 9 landmarks', () => {
 test('spatial campus includes recessed editorial major intro with non-intrusive controls', () => {
   assert.match(spatialSrc, /data-sp-editorial/)
   assert.match(spatialSrc, /flc-sp-intro/)
-  assert.match(spatialSrc, /flc-sp-metrics-whisper/)
+  assert.match(spatialSrc, /<p class="flc-sp-intro-kicker">\s*<span>专业介绍<\/span>\s*<\/p>/)
+  assert.doesNotMatch(spatialSrc, /school\.majorEn/)
+  assert.doesNotMatch(spatialSrc, /flc-sp-metrics-whisper/)
+  assert.doesNotMatch(spatialCss, /flc-sp-metrics-whisper/)
   assert.match(spatialSrc, /flc-sp-aside-note/)
   assert.match(spatialSrc, /data-sp-toggle-intro/)
   assert.match(spatialSrc, /syncZoomVisibility/)
@@ -75,17 +78,33 @@ test('spatial campus includes recessed editorial major intro with non-intrusive 
   assert.doesNotMatch(spatialCss, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
 })
 
-test('spatial campus provides staged 3D loading overlay with light/dark styling and clean copy', () => {
+test('spatial campus provides staged 3D construction loading overlay with welcome curtain reveal, light/dark styling, and clean copy', () => {
   assert.match(spatialSrc, /data-sp-loader/)
+  assert.match(spatialSrc, /flc-sp-site-diorama/)
+  assert.match(spatialSrc, /flc-sp-crane/)
+  assert.match(spatialSrc, /flc-sp-build-steps/)
+  assert.match(spatialSrc, /data-sp-loader-steps/)
+  assert.match(spatialSrc, /flc-sp-curtain-wing/)
+  assert.match(spatialSrc, /is-welcoming/)
+  assert.match(spatialSrc, /is-curtain-opening/)
   assert.match(spatialSrc, /updateLoadingProgress/)
+  assert.match(spatialSrc, /runWelcomeCurtainReveal/)
   assert.match(spatialSrc, /finishLoading/)
   assert.match(spatialSrc, /is-loading/)
+  assert.match(spatial3dSrc, /playRevealSweep/)
   assert.match(spatial3dSrc, /onProgress/)
   assert.match(spatial3dSrc, /onFirstFrame/)
   assert.match(spatial3dSrc, /nextPaintFrame/)
   assert.match(spatialCssSrc, /\.flc-sp-loader\b/)
   assert.match(spatialCssSrc, /\.results-portal-shell\[data-theme="light"\] \.flc-sp-loader/)
+  assert.match(spatialCssSrc, /\.flc-sp-curtain-wing\.is-left/)
+  assert.match(spatialCssSrc, /\.flc-sp-curtain-wing\.is-right/)
+  assert.match(spatialCssSrc, /\.flc-sp-loader\.is-welcoming/)
+  assert.match(spatialCssSrc, /\.flc-sp-loader\.is-curtain-opening/)
   assert.match(spatialCssSrc, /\.flc-sp-stage\.is-loading \.flc-sp-pins/)
+  assert.doesNotMatch(spatialCssSrc, /\.results-portal-shell\[data-theme="dark"\]/)
+  assert.doesNotMatch(spatialSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
+  assert.doesNotMatch(spatial3dSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
   assert.doesNotMatch(spatialCssSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
 })
 
@@ -322,4 +341,47 @@ test('spatial controller provides 3D/2D view mode switch defaulting to 3D with A
   assert.doesNotMatch(spatialSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
   assert.doesNotMatch(spatial3dSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
   assert.doesNotMatch(spatialCssSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
+})
+
+test('spatial menus expose distinct SVG icons across inspector, hub drawer, and sandbox quick pills', () => {
+  const ctx = vm.createContext({})
+  vm.runInContext(dataSrc, ctx)
+  vm.runInContext(spatialSrc, ctx)
+  const { SUBMENU_ICONS, buildLandmarks } = ctx.FutureLearningCenterSpatial
+  assert.ok(SUBMENU_ICONS && typeof SUBMENU_ICONS === 'object', 'SUBMENU_ICONS exported')
+
+  const landmarks = buildLandmarks(ctx.FutureLearningCenterData)
+  for (const lm of landmarks) {
+    if (lm.subLinks?.length) {
+      for (const sub of lm.subLinks) {
+        const key = sub.icon || sub.tab || sub.hubTab
+        assert.ok(SUBMENU_ICONS[key], `missing submenu icon for ${lm.id}.${key}`)
+        assert.match(SUBMENU_ICONS[key], /<svg\b/, `icon for ${lm.id}.${key} is SVG`)
+        assert.ok(sub.accent, `missing accent color for ${lm.id}.${key}`)
+      }
+    } else {
+      assert.ok(SUBMENU_ICONS[lm.id], `missing single-entry icon for ${lm.id}`)
+      assert.match(SUBMENU_ICONS[lm.id], /<svg\b/, `single-entry icon for ${lm.id} is SVG`)
+    }
+  }
+
+  assert.match(spatialSrc, /flc-sp-submenu-icon/)
+  assert.match(spatialSrc, /flc-sp-hub-tab-icon/)
+  assert.doesNotMatch(spatialSrc, /data-sp-search-input|flc-sp-search-wrap|flc-sp-search-panel/)
+
+  assert.match(spatialCssSrc, /\.flc-sp-submenu-icon\b/)
+  assert.match(spatialCssSrc, /\.flc-sp-submenu-copy\s*\{[^}]*flex:\s*1 1 0%;/)
+  assert.match(spatialCssSrc, /\.flc-sp-hub-tab-icon\b/)
+  assert.match(spatialCssSrc, /\.flc-sandbox-quick-icon\b/)
+  assert.doesNotMatch(spatialCssSrc, /\.flc-sp-search-wrap\b|\.flc-sp-search-box\b|\.flc-sp-search-panel\b/)
+
+  const { el: spatialEl } = createPortalInstance('spatial')
+  for (const [id, tab] of [['hub', 'home'], ['resource', 'resource-courseware'], ['learning', 'learning-knowledge'], ['decision', 'decision-overview']]) {
+    spatialEl.activeTab = tab
+    const footHtml = spatialEl.renderSandboxFootMarkup(id)
+    assert.match(footHtml, /class="flc-sandbox-quick-icon"/, `sandbox quick pills for ${id} include icon container`)
+    assert.match(footHtml, /<svg\b/, `sandbox quick pills for ${id} render inline SVG`)
+  }
+  assert.doesNotMatch(spatialSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
+  assert.doesNotMatch(centerSrc, /演示|模拟数据|示例数据|测试数据|无演示样本|\b[Dd]emo\b/)
 })

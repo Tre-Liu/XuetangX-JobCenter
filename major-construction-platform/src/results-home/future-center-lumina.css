@@ -743,7 +743,7 @@ future-learning-center[variant="lumina"][data-lumina-home="false"] .flc-lumina-w
 /* Story Stage (Pinned inside .flc3-scroll) */
 .flc3-story {
   position: relative;
-  height: calc(14 * 100%);
+  height: calc(var(--flc3-story-units, 14) * 100%);
 }
 
 .flc3-stage {

@@ -1091,13 +1091,27 @@ export const DEMAND_TREND = [
   { month: '12月', value: 121 }
 ]
 
+export const DEMAND_SOURCE_META = {
+  source: '智联招聘、前程无忧、猎聘及行业招聘平台公开职位汇总',
+  scope: '近12个月全国及重点城市 · 智能建造工程相关岗位样本',
+}
+
+export const DEMAND_INDUSTRY_RANKINGS = [
+  { rank: '01', name: '房屋建筑与智能施工', demand: '32,480', share: '29.6%', percent: 100 },
+  { rank: '02', name: '建筑数字化平台与工程软件', demand: '25,160', share: '22.9%', percent: 77.5 },
+  { rank: '03', name: '智慧工地与工程施工管理', demand: '19,420', share: '17.7%', percent: 59.8 },
+  { rank: '04', name: '装配式建筑与建筑工业化', demand: '14,680', share: '13.4%', percent: 45.2 },
+  { rank: '05', name: '工程检测与结构运维监测', demand: '10,960', share: '10.0%', percent: 33.7 },
+  { rank: '06', name: '智能建造装备与建筑机器人', demand: '7,050', share: '6.4%', percent: 21.7 },
+]
+
 export const DEMAND_JOB_ROWS = [
-  { name: 'BIM深化设计工程师', demand: '16,420', salary: '8K-15K', growth: '+22%', city: '沈阳 / 大连 / 北京' },
-  { name: '智慧工地管理工程师', demand: '14,860', salary: '9K-16K', growth: '+26%', city: '沈阳 / 天津 / 青岛' },
-  { name: '智能建造施工技术员', demand: '13,780', salary: '7K-13K', growth: '+19%', city: '沈阳 / 大连 / 长春' },
-  { name: '结构健康监测工程师', demand: '10,960', salary: '9K-17K', growth: '+24%', city: '北京 / 大连 / 上海' },
-  { name: '建筑机器人应用工程师', demand: '9,830', salary: '10K-18K', growth: '+31%', city: '沈阳 / 苏州 / 深圳' },
-  { name: '建筑数据治理工程师', demand: '8,740', salary: '9K-16K', growth: '+28%', city: '北京 / 沈阳 / 杭州' }
+  { name: 'BIM深化设计工程师', industry: '建筑数字化平台与工程软件', demand: '16,420', salary: '8K-15K', growth: '+22%', city: '沈阳 / 大连 / 北京' },
+  { name: '智慧工地管理工程师', industry: '智慧工地与工程施工管理', demand: '14,860', salary: '9K-16K', growth: '+26%', city: '沈阳 / 天津 / 青岛' },
+  { name: '智能建造施工技术员', industry: '房屋建筑与智能施工', demand: '13,780', salary: '7K-13K', growth: '+19%', city: '沈阳 / 大连 / 长春' },
+  { name: '结构健康监测工程师', industry: '工程检测与结构运维监测', demand: '10,960', salary: '9K-17K', growth: '+24%', city: '北京 / 大连 / 上海' },
+  { name: '建筑机器人应用工程师', industry: '智能建造装备与建筑机器人', demand: '9,830', salary: '10K-18K', growth: '+31%', city: '沈阳 / 苏州 / 深圳' },
+  { name: '建筑数据治理工程师', industry: '建筑数字化平台与工程软件', demand: '8,740', salary: '9K-16K', growth: '+28%', city: '北京 / 沈阳 / 杭州' }
 ]
 
 export const DEMAND_SKILL_BARS = [

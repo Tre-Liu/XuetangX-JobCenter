@@ -23,6 +23,12 @@
   const esc = (v = '') =>
     String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
+  const getSavedText = (key, fallback = '') =>
+    root.ResultsPageEditor?.getText ? root.ResultsPageEditor.getText(key, fallback) : fallback
+
+  const inlineAttrs = (key, fallback = '', options = {}) =>
+    root.ResultsPageEditor?.editableAttrs ? root.ResultsPageEditor.editableAttrs(key, fallback, options) : ''
+
   function hexRgb(h) {
     let s = String(h || '#8E9BFF').replace('#', '')
     if (s.length === 3) s = s.split('').map(x => x + x).join('')
@@ -112,7 +118,12 @@
     flag: '<svg viewBox="0 0 18 18"><path d="M4 16V3M4 3.5h8.5l-1.8 3 1.8 3H4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   }
 
-  function buildCentres(data) {
+  const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+  const cnCount = n => CN_NUM[n] || String(n)
+  const CANONICAL_ID = { quality: 'literacy', open: 'sharing', data: 'decision' }
+  const toCanonicalId = id => CANONICAL_ID[id] || id
+
+  function buildCentres(data, moduleOptions) {
     const school = data?.school || {}
     const major = school.major || '生物制造专业'
     const cwCount = (data?.interactiveCourseware || []).length
@@ -241,10 +252,42 @@
         ],
       },
     ]
-    list.forEach((c, i) => {
+    let result = list
+    if (moduleOptions) {
+      const modules = Array.isArray(moduleOptions.modules) ? moduleOptions.modules : null
+      const visibleIds = moduleOptions.visibleIds instanceof Set ? moduleOptions.visibleIds : null
+      const orderMap = new Map()
+      if (modules) {
+        modules.forEach((m, idx) => orderMap.set(m.id, idx))
+      }
+      result = list.filter(c => {
+        if (c.id === 'hub') return true
+        const cid = toCanonicalId(c.id)
+        if (visibleIds) return visibleIds.has(cid)
+        if (modules) {
+          const found = modules.find(m => m.id === cid)
+          return found ? found.visible !== false : true
+        }
+        return true
+      })
+      if (orderMap.size) {
+        result.sort((a, b) => {
+          if (a.id === 'hub') return -1
+          if (b.id === 'hub') return 1
+          const ia = orderMap.has(toCanonicalId(a.id)) ? orderMap.get(toCanonicalId(a.id)) : 99
+          const ib = orderMap.has(toCanonicalId(b.id)) ? orderMap.get(toCanonicalId(b.id)) : 99
+          return ia - ib
+        })
+      }
+    }
+    result.forEach((c, i) => {
       c.no = pad(i + 1)
+      c.defaultSay = c.say
+      c.defaultLine = c.line
+      c.say = getSavedText(`particle:centre:${c.id}:say`, c.defaultSay)
+      c.line = getSavedText(`particle:centre:${c.id}:line`, c.defaultLine)
     })
-    return list
+    return result
   }
 
   function buildHubData(data, assetBase) {
@@ -835,11 +878,15 @@ void main(){
     const isEditing = Boolean(shell?.classList.contains('results-editing'))
     const exitHref = flc.getAttribute('exit-href') || './'
 
-    const CENTRES = buildCentres(data)
+    const flcModules = typeof flc.getFutureModules === 'function' ? flc.getFutureModules() : null
+    const flcVisibleIds = typeof flc.getVisibleFutureModuleIdSet === 'function' ? flc.getVisibleFutureModuleIdSet() : null
+    const CENTRES = buildCentres(data, flcModules || flcVisibleIds ? { modules: flcModules, visibleIds: flcVisibleIds } : null)
     const BY = Object.fromEntries(CENTRES.map(c => [c.id, c]))
     const MODS = CENTRES.reduce((n, c) => n + c.mods.length, 0)
     const LIVE = CENTRES.reduce((n, c) => n + c.mods.filter(m => m.liveTab).length, 0)
     const HUB = buildHubData(data, assetBase)
+    const COUNT_CN = cnCount(CENTRES.length)
+    const DEFAULT_START = BY.learning || CENTRES.find(c => c.id !== 'hub') || CENTRES[0]
 
     const reduced = Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
     const TOUCH = Boolean(root.matchMedia?.('(hover: none)')?.matches)
@@ -870,13 +917,13 @@ void main(){
           <button class="flc4-menu-btn" type="button" aria-expanded="false" data-flc4-menu>菜单<span><i></i><i></i></span></button>
           ${
             isEditing
-              ? `<button type="button" class="flc4-edit-btn" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>`
+              ? `<button type="button" class="flc4-edit-btn" data-results-edit="modules"><span class="results-source-icon" aria-hidden="true">&#xe888;</span>页面模块</button><button type="button" class="flc4-edit-btn" data-results-edit="style"><span class="results-source-icon" aria-hidden="true">&#xe879;</span>风格与布局</button>`
               : `<a href="${esc(exitHref)}" class="flc4-icon-btn results-source-icon" aria-label="返回专业工作台" title="返回专业工作台">&#xe7fa;</a>`
           }
         </div>
       </header>
 
-      <nav class="flc4-menu" aria-label="九大中心" data-flc4-menu-panel></nav>
+      <nav class="flc4-menu" aria-label="${COUNT_CN}大中心" data-flc4-menu-panel></nav>
 
       <div class="flc4-help" role="dialog" aria-label="问问学伴" data-flc4-help>
         <div class="flc4-help__h">
@@ -2099,7 +2146,7 @@ void main(){
           <div class="flc4-ph__foot">
             <p class="flc4-mono flc4-rise">${esc(school.name || '内蒙古大学')} · ${esc(school.major || '生物制造专业')}</p>
             <p class="flc4-ph__t flc4-rise">学有所图，行至<em>未来</em>。</p>
-            <p class="flc4-ph__s flc4-rise">九大中心，一张图看懂专业、学好课程、连通产业。</p>
+            <p class="flc4-ph__s flc4-rise" ${inlineAttrs('particle:hero:desc', `${COUNT_CN}大中心，一张图看懂专业、学好课程、连通产业。`, { editing: isEditing, multiline: true, label: '编辑门户副标题' })}>${esc(getSavedText('particle:hero:desc', `${COUNT_CN}大中心，一张图看懂专业、学好课程、连通产业。`))}</p>
           </div>
         </section>
         ${CENTRES.map((c, i) => {
@@ -2110,8 +2157,8 @@ void main(){
             `<p class="flc4-ps__cap flc4-mono"><i></i>${esc(th.name || '')}${th.line ? ` · ${esc(th.line)}` : ''}</p>`,
             `<p class="flc4-kick flc4-mono"><i></i>${c.no} / ${pad(n)} · ${GN[c.group]}</p>
              <h2 class="flc4-ps__t">${esc(c.name)}</h2>
-             <p class="flc4-ps__say">${emph(esc(c.say))}</p>
-             <p class="flc4-b">${esc(c.line)}</p>
+             <p class="flc4-ps__say" ${inlineAttrs(`particle:centre:${c.id}:say`, c.defaultSay, { editing: isEditing, label: `编辑${c.name}导语` })}>${c.say === c.defaultSay ? emph(esc(c.say)) : esc(c.say)}</p>
+             <p class="flc4-b" ${inlineAttrs(`particle:centre:${c.id}:line`, c.defaultLine, { editing: isEditing, multiline: true, label: `编辑${c.name}简介` })}>${esc(c.line)}</p>
              ${modRows(c)}
              <div class="flc4-ps__actions">
                <button class="flc4-go" type="button" data-flc4-go="${c.id}">了解${esc(c.name)}<span>→</span></button>
@@ -2122,10 +2169,10 @@ void main(){
         <section class="flc4-pe" data-flc4-stop="end">
           <div class="flc4-pe__orb" data-flc4-slot></div>
           <div class="flc4-pe__c" data-flc4-rv>
-            <h2 class="flc4-h2">九个中心，汇成<em>一个起点</em>。</h2>
+            <h2 class="flc4-h2">${COUNT_CN}个中心，汇成<em>一个起点</em>。</h2>
             <p class="flc4-b">点击任意中心模块，或从这里开启专业学习之旅。</p>
             <div class="flc4-fin__w">${esc(school.name || '内蒙古大学')} · 未来学习中心<i class="flc4-gdot" data-flc4-gdot></i></div>
-            <div class="flc4-pills"><button class="flc4-pill flc4-pill--fill" type="button" data-flc4-live="learning-knowledge" data-flc4-cid="learning">开始学习</button><button class="flc4-pill" type="button" data-flc4-menu-open>浏览九大中心</button></div>
+            <div class="flc4-pills"><button class="flc4-pill flc4-pill--fill" type="button" data-flc4-live="${esc(DEFAULT_START.liveTab)}" data-flc4-cid="${esc(DEFAULT_START.id)}">开始学习</button><button class="flc4-pill" type="button" data-flc4-menu-open>浏览${COUNT_CN}大中心</button></div>
           </div>
         </section>
         ${footerHTML()}`
@@ -3222,8 +3269,8 @@ void main(){
         <div class="flc4-cx__copy" data-flc4-cx-copy>
           <p class="flc4-kick flc4-mono"><i></i>${c.no} · ${GN[c.group]}</p>
           <h1 class="flc4-cx__t">${esc(c.name)}</h1>
-          <p class="flc4-cx__say">${emph(esc(c.say))}</p>
-          <p class="flc4-b">${esc(c.line)}</p>
+          <p class="flc4-cx__say" ${inlineAttrs(`particle:centre:${c.id}:say`, c.defaultSay, { editing: isEditing, label: `编辑${c.name}导语` })}>${c.say === c.defaultSay ? emph(esc(c.say)) : esc(c.say)}</p>
+          <p class="flc4-b" ${inlineAttrs(`particle:centre:${c.id}:line`, c.defaultLine, { editing: isEditing, multiline: true, label: `编辑${c.name}简介` })}>${esc(c.line)}</p>
           <div class="flc4-pills">
             <button class="flc4-pill flc4-pill--fill" type="button" data-flc4-live="${esc(c.liveTab)}" data-flc4-cid="${c.id}">进入${esc(c.name)}工作台</button>
             <button class="flc4-pill" type="button" data-flc4-mods-go>浏览 ${n} 个模块</button>
@@ -3303,7 +3350,7 @@ void main(){
 
     function renderMenu() {
       $('[data-flc4-menu-panel]').innerHTML = `
-        <div class="flc4-menu__h flc4-mono"><span>九大中心</span><span>${MODS} 个模块 · ${LIVE} 个已联通</span></div>
+        <div class="flc4-menu__h flc4-mono"><span>${COUNT_CN}大中心</span><span>${MODS} 个模块 · ${LIVE} 个已联通</span></div>
         <div class="flc4-menu__g">${CENTRES.map(
           c =>
             `<button type="button" class="flc4-menu__a" data-flc4-go="${c.id}"${VIEW === 'centre' && CS.id === c.id ? ' aria-current="page"' : ''}><span class="flc4-mono"><i style="--c:var(--g-${c.group})"></i>${c.no} · ${(THEMES[c.id] || {}).name || GN[c.group]}</span><strong>${esc(c.name)}</strong></button>`
@@ -3322,9 +3369,14 @@ void main(){
     }
 
     const QA = [
-      ['九大中心分别是做什么的？', () => '九个中心，各管一件事：<br>' + CENTRES.map(c => `<button type="button" data-flc4-go="${c.id}">${esc(c.name)}</button>：${esc(c.line.split('，')[0])}`).join('；<br>') + '。'],
-      ['我该从哪里开始学？', () => `建议先进入 <button type="button" data-flc4-live="learning-knowledge" data-flc4-cid="learning">学习中心 · 知识领域图谱</button> 定位知识脉络，再到 <button type="button" data-flc4-live="decision-learning-path" data-flc4-cid="data">数据决策中心 · 个性化学习路径</button> 查看下一步规划。`],
-      ['知识图谱在哪里看？', () => `在 <button type="button" data-flc4-go="learning">学习中心</button>：知识领域图谱、共建课程群图谱和能力图谱均已联通，点击模块可直接进入。`],
+      [`${COUNT_CN}大中心分别是做什么的？`, () => `${COUNT_CN}个中心，各管一件事：<br>` + CENTRES.map(c => `<button type="button" data-flc4-go="${c.id}">${esc(c.name)}</button>：${esc(c.line.split('，')[0])}`).join('；<br>') + '。'],
+      ['我该从哪里开始学？', () => {
+        const parts = []
+        if (BY.learning) parts.push(`建议先进入 <button type="button" data-flc4-live="learning-knowledge" data-flc4-cid="learning">学习中心 · 知识领域图谱</button> 定位知识脉络`)
+        if (BY.data) parts.push(`${parts.length ? '再到' : '建议先进入'} <button type="button" data-flc4-live="decision-learning-path" data-flc4-cid="data">数据决策中心 · 个性化学习路径</button> 查看下一步规划`)
+        return parts.length ? `${parts.join('，')}。` : `建议从 <button type="button" data-flc4-go="${DEFAULT_START.id}">${esc(DEFAULT_START.name)}</button> 开始浏览。`
+      }],
+      ...(BY.learning ? [['知识图谱在哪里看？', () => `在 <button type="button" data-flc4-go="learning">学习中心</button>：知识领域图谱、共建课程群图谱和能力图谱均已联通，点击模块可直接进入。`]] : []),
       ['如何切换深色和浅色模式？', () => '点击右上角半圆主题按钮，或直接按键盘 <b>T</b> 键，即可在深色星尘模式与浅色青瓷钴蓝模式之间实时切换。'],
       ['粒子造型可以交互吗？', () => '可以：移动鼠标会在粒子云中划出流体尾迹，按住任意中心的 3D 粒子造型拖动即可自由旋转观察，悬停模块列表会触发光波涟漪。'],
     ]
@@ -3655,7 +3707,7 @@ void main(){
       const r = el.getBoundingClientRect()
       const x = e.clientX - r.left
       const y = e.clientY - r.top
-      if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest?.(UI_SEL) || !onShape(x, y)) return
+      if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest?.(UI_SEL) || e.target.closest?.('[contenteditable="true"]') || !onShape(x, y)) return
       const d = PX.drag
       d.on = true
       d.lx = e.clientX
@@ -3743,7 +3795,7 @@ void main(){
         return
       }
       if (target.closest('[data-flc4-start]')) {
-        if (VIEW === 'home') flc.enterParticleTab?.('learning-knowledge', 'learning')
+        if (VIEW === 'home') flc.enterParticleTab?.(DEFAULT_START.liveTab, DEFAULT_START.id)
         else go(nextOf(CS.id).id)
         return
       }
@@ -3767,6 +3819,7 @@ void main(){
     }
     const onKeyDown = e => {
       if (paused) return
+      if (e.target.closest?.('[contenteditable="true"]')) return
       if (e.key === 'Escape') {
         setMenu(false)
         setHelp(false)
@@ -3781,6 +3834,22 @@ void main(){
       }
     }
 
+    const onTextChange = e => {
+      const key = e?.detail?.key
+      const value = e?.detail?.value
+      if (!key || typeof value !== 'string') return
+      const m = /^particle:centre:([^:]+):(say|line)$/.exec(key)
+      if (!m) return
+      const c = BY[m[1]]
+      if (!c) return
+      c[m[2]] = value
+      if (m[2] === 'line') {
+        el.querySelectorAll(`.flc4-nx button[data-flc4-go="${c.id}"] .flc4-b`).forEach(p => {
+          p.textContent = value
+        })
+      }
+    }
+
     el.addEventListener('pointermove', onPointerMove, { passive: true })
     el.addEventListener('pointerleave', onPointerLeave)
     el.addEventListener('pointerdown', onPointerDown)
@@ -3790,6 +3859,7 @@ void main(){
     el.addEventListener('click', onClick)
     $('[data-flc4-help-form]').addEventListener('submit', onSubmit)
     root.addEventListener('keydown', onKeyDown)
+    root.addEventListener('results-text-change', onTextChange)
 
     const ro = new ResizeObserver(() => measure())
     ro.observe(el)
@@ -3853,6 +3923,7 @@ void main(){
         if (themeObserver) themeObserver.disconnect()
         root.removeEventListener('pointerup', onPointerUp)
         root.removeEventListener('keydown', onKeyDown)
+        root.removeEventListener('results-text-change', onTextChange)
         el.remove()
       },
     }

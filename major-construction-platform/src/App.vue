@@ -74,6 +74,7 @@ import './data/portrait-recommended-courses.js'
 import './utils/portrait-recommended-courses.js'
 import './data/portrait-distribution-map.js'
 import './utils/portrait-job-distribution.js'
+import './utils/portrait-raw-jobs.js'
 import { namedRegionFeatures } from './utils/region-geo.js'
 import {
   AI_JOB_CENTER_SUMMARY,
@@ -89,9 +90,11 @@ import {
   getJobDetail,
 } from './mock/job-center'
 import {
+  DEMAND_INDUSTRY_RANKINGS,
   DEMAND_JOB_ROWS,
   DEMAND_KPIS,
   DEMAND_SKILL_BARS,
+  DEMAND_SOURCE_META,
   DEMAND_TREND,
   FORECAST_DIRECTIONS,
   FORECAST_NEW_JOBS,
@@ -649,10 +652,14 @@ const decisionReportContext = computed<DecisionReportContext>(() => ({
 const decisionReportPages = new Set<DecisionPageKey>(['overview', 'plan-analysis', 'course-diagnosis', 'ai-course', 'runtime-monitor'])
 const useDecisionReports = computed(() => Boolean(customElements.get('decision-reports')) && decisionReportPages.has(activeDecisionPage.value))
 const decisionAttainmentPlans = computed<DecisionAttainmentPlan[]>(() => talentPlanCreated.value ? [{
+  majorName: cmsProfessionalName.value,
   version: '2026版本',
   requirementCount: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.length : 0,
   requirementCodes: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.map(requirement => requirement.code) : [],
+  requirements: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements : [],
   courseCount: talentPlanModules.value.courses ? talentCourses.length : 0,
+  courses: talentPlanModules.value.courses ? talentCourses : [],
+  hasWeights: talentPlanModules.value.courseRequirementMatrix,
 }] : [])
 const activeTalentSectionMode = computed(() =>
   resolveTalentPlanSectionMode(
@@ -1782,6 +1789,9 @@ const panoramaContext = computed(() => ({
 const activeDetailTab = ref('basic')
 const selectedPortraitJobId = ref('')
 const portraitCompetencyDialogJobId = ref('')
+const portraitRawJobsDialogOpen = ref(false)
+const portraitRawJobsMode = ref<'compare' | 'raw'>('compare')
+const portraitRawJobsSource = ref('全部')
 const portraitCompetencyContainer = ref<HTMLElement | null>(null)
 let portraitCompetencyFocusOrigin: HTMLElement | null = null
 const selectedCertificateId = ref('')
@@ -4273,7 +4283,29 @@ const handlePortraitCompetencyGraphClick = (event: MouseEvent) => {
       ?.focus({ preventScroll: true })
   })
 }
+const openPortraitRawJobsDialog = () => {
+  portraitRawJobsMode.value = 'compare'
+  portraitRawJobsSource.value = '全部'
+  portraitRawJobsDialogOpen.value = true
+}
+const closePortraitRawJobsDialog = () => {
+  portraitRawJobsDialogOpen.value = false
+}
+const portraitRawJobsPayload = computed(() => {
+  const detail = selectedPortraitJobDetail.value
+  const api = (globalThis as { PortraitRawJobs?: { getPortraitRawJobsData: (job: unknown) => { meta: { period: string; scope: string; sources: string }; sources: string[]; samples: Array<{ sampleId: string; title: string; company: string; city: string; salary: string; experience: string; education: string; source: string; publishDate: string; rawResponsibilities: string[]; rawRequirements: string[]; aiSummary: string; aiMappedAbilities: string[] }> } } }).PortraitRawJobs
+  if (!detail || !api) return null
+  return api.getPortraitRawJobsData(detail)
+})
+const filteredPortraitRawJobs = computed(() => {
+  const payload = portraitRawJobsPayload.value
+  if (!payload) return []
+  return portraitRawJobsSource.value === '全部'
+    ? payload.samples
+    : payload.samples.filter((item) => item.source === portraitRawJobsSource.value)
+})
 const closePortraitJobDialog = () => {
+  portraitRawJobsDialogOpen.value = false
   portraitCompetencyDialogJobId.value = ''
   selectedPortraitJobId.value = ''
   selectedCertificateId.value = ''
@@ -10662,6 +10694,11 @@ onBeforeUnmount(() => {
                   </article>
                 </section>
 
+                <div class="demand-source-meta" aria-label="招聘信息来源与数据统计范围">
+                  <div><strong>招聘信息来源：</strong><span>{{ DEMAND_SOURCE_META.source }}</span></div>
+                  <div><strong>数据统计范围：</strong><span>{{ DEMAND_SOURCE_META.scope }}</span></div>
+                </div>
+
                 <div class="research-two-col">
                   <section class="research-card">
                     <div class="research-card-head">
@@ -10698,15 +10735,39 @@ onBeforeUnmount(() => {
                   </section>
                 </div>
 
+                <section class="research-card demand-industry-rank-card">
+                  <div class="research-card-head">
+                    <h3>本专业对应行业需求排名</h3>
+                    <span>按本专业对应行业招聘需求量排序</span>
+                  </div>
+                  <div class="demand-industry-rank-list" role="img" aria-label="本专业对应行业需求排名图">
+                    <div
+                      v-for="(item, index) in DEMAND_INDUSTRY_RANKINGS"
+                      :key="item.name"
+                      class="demand-industry-rank-row"
+                      :class="{ 'top-rank': index < 3 }"
+                    >
+                      <span class="demand-rank-badge" :class="{ 'top-rank': index < 3 }">{{ item.rank }}</span>
+                      <span class="demand-industry-name">{{ item.name }}</span>
+                      <span class="demand-industry-bar-track">
+                        <i class="demand-industry-bar-fill" :style="{ '--bar-width': `${item.percent}%` }"></i>
+                      </span>
+                      <em class="demand-industry-value">{{ item.demand }} 岗 · {{ item.share }}</em>
+                    </div>
+                  </div>
+                </section>
+
                 <section class="research-card">
                   <div class="research-card-head">
                     <h3>热门岗位招聘明细</h3>
-                    <span>按需求增长排序</span>
+                    <span>按招聘需求量排行</span>
                   </div>
                   <table class="research-table">
                     <thead>
                       <tr>
+                        <th>排名</th>
                         <th>岗位名称</th>
+                        <th>所属行业</th>
                         <th>招聘需求</th>
                         <th>薪资区间</th>
                         <th>增长趋势</th>
@@ -10714,8 +10775,14 @@ onBeforeUnmount(() => {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="row in DEMAND_JOB_ROWS" :key="row.name">
+                      <tr v-for="(row, index) in DEMAND_JOB_ROWS" :key="row.name">
+                        <td>
+                          <span class="demand-rank-badge" :class="{ 'top-rank': index < 3 }">
+                            {{ String(index + 1).padStart(2, '0') }}
+                          </span>
+                        </td>
                         <td>{{ row.name }}</td>
+                        <td>{{ row.industry }}</td>
                         <td>{{ row.demand }}</td>
                         <td>{{ row.salary }}</td>
                         <td><strong>{{ row.growth }}</strong></td>
@@ -12897,7 +12964,7 @@ onBeforeUnmount(() => {
       class="dialog-backdrop"
       @click.self="closePortraitJobDialog"
     >
-      <section class="portrait-detail-dialog" :inert="portraitCompetencyDialogJobId ? true : undefined" :aria-hidden="portraitCompetencyDialogJobId ? 'true' : undefined" role="dialog" aria-modal="true" aria-labelledby="portrait-job-title">
+      <section class="portrait-detail-dialog" :inert="(portraitCompetencyDialogJobId || portraitRawJobsDialogOpen) ? true : undefined" :aria-hidden="(portraitCompetencyDialogJobId || portraitRawJobsDialogOpen) ? 'true' : undefined" role="dialog" aria-modal="true" aria-labelledby="portrait-job-title">
         <header class="dialog-header portrait-dialog-header">
           <div class="portrait-title-row">
             <h2 id="portrait-job-title">{{ selectedPortraitJobDetail.name }}</h2>
@@ -12927,7 +12994,11 @@ onBeforeUnmount(() => {
               </div>
             </dl>
             <p>{{ selectedPortraitJobDetail.summary }}</p>
-            <p v-if="jobGroupsEnabled" class="portrait-group-context">所属岗位群：{{ selectedPortraitJobGroup }}</p>
+            <div class="portrait-context-row">
+              <p v-if="jobGroupsEnabled" class="portrait-group-context">所属岗位群：{{ selectedPortraitJobGroup }}</p>
+              <span v-else></span>
+              <button type="button" class="portrait-raw-jd-link" @click="openPortraitRawJobsDialog">查看原始招聘数据 <span aria-hidden="true">›</span></button>
+            </div>
           </section>
 
           <section class="portrait-dialog-section">
@@ -12967,6 +13038,86 @@ onBeforeUnmount(() => {
           <section class="portrait-dialog-section" data-portrait-job-distribution @click="portraitJobDistribution.handleClick($event)" v-html="portraitJobDistribution.render(selectedPortraitJobDetail.name)"></section>
 
           <section class="portrait-dialog-section" data-portrait-hot-regions v-html="portraitJobDistribution.renderHotRegions(selectedPortraitJobDetail.name)"></section>
+        </div>
+      </section>
+    </div>
+
+    <div v-if="portraitRawJobsDialogOpen && selectedPortraitJobDetail && portraitRawJobsPayload" class="dialog-backdrop nested-dialog portrait-raw-jd-backdrop" @click.self="closePortraitRawJobsDialog" @keydown.esc.stop.prevent="closePortraitRawJobsDialog">
+      <section class="portrait-raw-jd-dialog" role="dialog" aria-modal="true" aria-labelledby="portrait-raw-jd-title">
+        <header class="dialog-header portrait-raw-jd-header">
+          <div>
+            <h2 id="portrait-raw-jd-title">{{ selectedPortraitJobDetail.name }} · 原始招聘数据抽查</h2>
+            <p class="portrait-raw-jd-sub">区分展示招聘原文信息与 AI 归纳内容，支持按样本条目回溯核验。</p>
+          </div>
+          <button type="button" class="dialog-close" aria-label="关闭原始招聘数据" @click="closePortraitRawJobsDialog">×</button>
+        </header>
+        <div class="portrait-raw-jd-meta">
+          <span><strong>数据周期：</strong>{{ portraitRawJobsPayload.meta.period }}</span>
+          <span><strong>样本范围：</strong>{{ portraitRawJobsPayload.meta.scope }}</span>
+          <span><strong>招聘信息来源：</strong>{{ portraitRawJobsPayload.meta.sources }}</span>
+          <span><strong>抽查条数：</strong>{{ portraitRawJobsPayload.samples.length }} 条</span>
+        </div>
+        <div class="portrait-raw-jd-toolbar">
+          <div class="raw-jd-mode-group" role="group" aria-label="内容展示模式">
+            <button type="button" :class="{ active: portraitRawJobsMode === 'compare' }" @click="portraitRawJobsMode = 'compare'">对照视图（原文 + AI 归纳）</button>
+            <button type="button" :class="{ active: portraitRawJobsMode === 'raw' }" @click="portraitRawJobsMode = 'raw'">仅看招聘原文</button>
+          </div>
+          <div class="raw-jd-source-group" role="group" aria-label="招聘来源筛选">
+            <button
+              v-for="src in portraitRawJobsPayload.sources"
+              :key="src"
+              type="button"
+              :class="{ active: portraitRawJobsSource === src }"
+              @click="portraitRawJobsSource = src"
+            >{{ src }}</button>
+          </div>
+        </div>
+        <div class="portrait-raw-jd-body">
+          <article v-for="item in filteredPortraitRawJobs" :key="item.sampleId" class="raw-jd-card">
+            <header class="raw-jd-card-head">
+              <div class="raw-jd-card-title">
+                <span class="raw-jd-id">{{ item.sampleId }}</span>
+                <h4>{{ item.title }}</h4>
+                <span class="raw-jd-source">{{ item.source }}</span>
+              </div>
+              <div class="raw-jd-card-meta">
+                <span>{{ item.company }}</span>
+                <span>{{ item.city }}</span>
+                <strong>{{ item.salary }}</strong>
+                <span>{{ item.experience }}</span>
+                <span>{{ item.education }}</span>
+                <time>发布：{{ item.publishDate }}</time>
+              </div>
+            </header>
+            <div class="raw-jd-split" :class="{ 'raw-only': portraitRawJobsMode === 'raw' }">
+              <section class="raw-jd-pane pane-raw">
+                <div class="raw-jd-pane-head">
+                  <span class="raw-jd-badge raw">招聘原文</span>
+                  <small>未改写原始职位描述摘录</small>
+                </div>
+                <h5>岗位职责</h5>
+                <ul>
+                  <li v-for="line in item.rawResponsibilities" :key="line">{{ line }}</li>
+                </ul>
+                <h5>任职要求</h5>
+                <ul>
+                  <li v-for="line in item.rawRequirements" :key="line">{{ line }}</li>
+                </ul>
+              </section>
+              <section v-if="portraitRawJobsMode === 'compare'" class="raw-jd-pane pane-ai">
+                <div class="raw-jd-pane-head">
+                  <span class="raw-jd-badge ai">AI 归纳</span>
+                  <small>映射至当前岗位画像维度</small>
+                </div>
+                <p class="raw-jd-ai-summary">{{ item.aiSummary }}</p>
+                <h5>抽取能力与任务标签</h5>
+                <div class="raw-jd-tags">
+                  <span v-for="tag in item.aiMappedAbilities" :key="tag">{{ tag }}</span>
+                </div>
+              </section>
+            </div>
+          </article>
+          <p v-if="!filteredPortraitRawJobs.length" class="raw-jd-empty">当前来源渠道暂无抽查记录，请切换“全部”查看。</p>
         </div>
       </section>
     </div>

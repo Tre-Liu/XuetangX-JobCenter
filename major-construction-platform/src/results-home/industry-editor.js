@@ -143,7 +143,14 @@
     })
     overlay.querySelector('form').onsubmit=e=>{
       e.preventDefault();const data=new FormData(e.target)
-      if(kind==='description')draft.overviews[chainId]={...saved,title:String(data.get('title')).trim(),description:String(data.get('description')).trim()}
+      if(kind==='description'){
+        const defaults=root.ResultsIndustryModel.defaultOverview(panel.chain)
+        const nextTitle=String(data.get('title')).trim()
+        const nextDesc=String(data.get('description')).trim()
+        draft.overviews[chainId]={...saved,title:nextTitle,description:nextDesc}
+        root.ResultsPageEditor?.setText?.(`industry:${chainId}:title`,nextTitle,defaults.title)
+        root.ResultsPageEditor?.setText?.(`industry:${chainId}:desc`,nextDesc,defaults.description,{multiline:true})
+      }
       if(kind==='data'){
         const metrics=Array.from(body.querySelectorAll('.im-metric-edit-list fieldset'),(_,i)=>({label:String(data.get(`label${i}`)).trim(),value:Number(data.get(`value${i}`)),unit:String(data.get(`unit${i}`)).trim()}))
         if(metrics.length>4){error.textContent='最多添加 4 个统计项';return}
@@ -162,5 +169,14 @@
     }
     ;(body.querySelector('input,textarea,select')||overlay.querySelector('[data-close]')).focus()
   }
-  root.ResultsIndustryEditor={read,open}
+  function saveOverviewField(panel,chainId,field,value){
+    if(!panel?.model||!chainId||!['title','description'].includes(field))return false
+    const draft=JSON.parse(JSON.stringify(panel.settings||{}))
+    draft.overviews ||= {}
+    draft.overviews[chainId]={...(draft.overviews[chainId]||{}),[field]:value}
+    try{root.localStorage.setItem(scope(panel.model),JSON.stringify(draft))}catch{return false}
+    panel.settings=draft
+    return true
+  }
+  root.ResultsIndustryEditor={read,open,saveOverviewField}
 })(globalThis)

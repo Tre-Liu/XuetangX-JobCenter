@@ -57,8 +57,12 @@
 .results-settings-overlay[data-theme=dark] .results-settings-error,
 .results-settings-overlay[data-theme=dark] .results-settings-field em { color:#ff7b82; }
 .results-settings-overlay[data-theme=dark] .results-settings-list { background:#101425; }
+.results-settings-overlay[data-theme=dark] .results-settings-hint { color:var(--dialog-muted); }
 .results-settings-overlay[data-theme=dark] .results-settings-row { background:#1b2036;color:#d4daed; }
+.results-settings-overlay[data-theme=dark] .results-settings-row.is-hidden strong { color:#6f7894; }
 .results-settings-overlay[data-theme=dark] .results-settings-row button { color:#a0acd0; }
+.results-settings-overlay[data-theme=dark] .results-settings-row button.results-visibility-toggle { border-color:#34569e;background:#1a2b52;color:#8cb2ff; }
+.results-settings-overlay[data-theme=dark] .results-settings-row button.results-visibility-toggle[aria-pressed=false] { border-color:#2e344d;background:#161a2c;color:#737c99; }
 .results-settings-overlay[data-theme=dark] .results-add-navigation { background:#1a274c;color:#81a9ff;border-color:#344b82; }
 .results-settings-overlay[data-theme=dark] .results-layout-options label { background:#1b2036;border-color:#303854;color:#c4c9db; }
 .results-settings-overlay[data-theme=dark] .results-layout-options label:has(input:checked) { background:#1a274c;border-color:#477dff; }

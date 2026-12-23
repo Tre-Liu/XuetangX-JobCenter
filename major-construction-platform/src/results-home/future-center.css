@@ -2393,7 +2393,7 @@ course-group-graph .flc-cg-canvas-wrap {
   margin-bottom: 14px;
 }
 .flc-cw-section-head h2 {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 21px;
   font-weight: 700;
 }
@@ -2536,7 +2536,6 @@ course-group-graph .flc-cg-canvas-wrap {
   flex-wrap: wrap;
 }
 .flc-tb-head-copy { min-width: 0; }
-.flc-tb-head-copy .flc-eyebrow { margin-bottom: 4px; font-size: 11.5px; }
 .flc-tb-head-copy h1 {
   margin: 0 0 4px;
   font-size: 24px;
@@ -4642,10 +4641,11 @@ course-group-graph .flc-cg-canvas-wrap {
 }
 
 .flc-role-drawer-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 44px minmax(180px, 1fr) minmax(200px, 230px) minmax(280px, 440px) auto;
   align-items: center;
-  gap: 18px;
-  padding: 14px 20px 14px 22px;
+  gap: 22px;
+  padding: 16px 18px 16px 22px;
   cursor: pointer;
   user-select: none;
   outline: none;
@@ -4658,117 +4658,206 @@ course-group-graph .flc-cg-canvas-wrap {
   box-shadow: inset 0 0 0 2px var(--flc-accent);
 }
 
-.flc-role-drawer-index {
-  flex: 0 0 46px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding-right: 14px;
-  border-right: 1px solid var(--flc-border);
-}
 .flc-role-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.05;
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--flc-muted);
-  transition: color 0.18s ease;
+  color: color-mix(in srgb, var(--role-accent, #94a3b8) 80%, var(--flc-text));
+  background: color-mix(in srgb, var(--role-accent, #94a3b8) 12%, transparent);
+  transition: color 0.18s ease, background 0.18s ease;
 }
 .flc-role-drawer.is-open .flc-role-no {
-  color: color-mix(in srgb, var(--role-accent, #94a3b8) 88%, var(--flc-text));
-}
-.flc-role-stage-code {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--flc-muted);
-  opacity: 0.85;
+  color: #fff;
+  background: var(--role-accent, #64748b);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--role-accent, #64748b) 35%, transparent);
 }
 
 .flc-role-drawer-identity {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
-.flc-role-drawer-title-row {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.flc-role-drawer-title-row h3 {
+.flc-role-drawer-identity h3 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 16.5px;
+  font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--flc-text);
 }
-.flc-role-drawer-stage {
-  font-size: 12px;
-  font-weight: 500;
-  color: color-mix(in srgb, var(--role-accent, #94a3b8) 76%, var(--flc-muted));
-}
-.flc-role-drawer-req {
-  font-size: 11.5px;
-  color: var(--flc-muted);
-  opacity: 0.82;
-}
-.flc-role-drawer-req::before {
-  content: '·';
-  margin-right: 10px;
-  opacity: 0.55;
-}
 .flc-role-drawer-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--flc-muted);
+  opacity: 0.78;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.flc-role-drawer-right {
-  flex: 0 0 auto;
+/* Ability metric: emphasised count + K/S/Q composition */
+.flc-ksq-bar {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  gap: 2px;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--flc-text) 7%, transparent);
 }
-.flc-role-drawer-stats {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--flc-muted);
+.flc-ksq-bar i { display: block; min-width: 4px; }
+.flc-ksq-bar .is-k { background: #5b8def; }
+.flc-ksq-bar .is-s { background: #2fae86; }
+.flc-ksq-bar .is-q { background: #9b6ee0; }
+
+.flc-role-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0 22px;
+  border-left: 1px solid var(--flc-border);
+  border-right: 1px solid var(--flc-border);
+}
+.flc-role-metric-num {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.flc-role-metric-num strong {
+  font-size: 28px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 85%, var(--flc-text));
 }
-.flc-role-drawer-stats b {
+.flc-role-metric-num span {
+  font-size: 12px;
   font-weight: 600;
   color: var(--flc-text);
 }
-.flc-role-drawer-stats i {
-  width: 1px;
-  height: 11px;
-  background: var(--flc-border-strong);
+.flc-role-metric-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--flc-muted);
+}
+.flc-role-metric-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.flc-role-metric-legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+.flc-role-metric-legend b {
+  font-weight: 700;
+  color: var(--flc-text);
+  font-variant-numeric: tabular-nums;
+}
+.flc-role-metric-legend .is-k i { background: #5b8def; }
+.flc-role-metric-legend .is-s i { background: #2fae86; }
+.flc-role-metric-legend .is-q i { background: #9b6ee0; }
+
+/* Role -> course relation */
+.flc-role-course-link {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.flc-role-course-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--flc-text);
+}
+.flc-role-course-head b {
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 85%, var(--flc-text));
+}
+.flc-role-course-head em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--flc-muted);
+  opacity: 0.8;
+}
+.flc-role-course-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.flc-role-course-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 4px 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--role-accent, #64748b) 28%, var(--flc-border));
+  background: color-mix(in srgb, var(--role-accent, #64748b) 7%, transparent);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--flc-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flc-role-course-pill b {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fff;
+  background: color-mix(in srgb, var(--role-accent, #64748b) 82%, #0f172a);
+}
+.flc-role-course-pill.is-active {
+  border-color: var(--role-accent, var(--flc-accent));
+  background: color-mix(in srgb, var(--role-accent, #38bdf8) 18%, transparent);
+}
+
+.flc-role-drawer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .flc-role-graph-link {
   border: 0;
   background: transparent;
   padding: 5px 8px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--flc-muted);
+  opacity: 0.8;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
 }
 .flc-role-graph-link:hover {
+  opacity: 1;
   color: var(--flc-text);
   background: var(--flc-surface-2);
 }
@@ -4809,66 +4898,38 @@ course-group-graph .flc-cg-canvas-wrap {
 .flc-role-context-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
+  gap: 8px 14px;
   flex-wrap: wrap;
-  padding: 10px 22px;
+  padding: 9px 22px;
   border-top: 1px solid var(--flc-border);
-  border-bottom: 1px solid var(--flc-border);
-  background: color-mix(in srgb, var(--flc-bg) 52%, var(--flc-surface));
-}
-.flc-role-ctx-block {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
+  font-size: 11.5px;
+  color: var(--flc-muted);
 }
 .flc-role-ctx-label {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.03em;
   color: var(--flc-muted);
+  opacity: 0.8;
 }
 .flc-role-ctx-items {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: 4px 16px;
 }
 .flc-role-ctx-wt {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
-  color: var(--flc-text);
+  font-size: 11.5px;
+  color: var(--flc-muted);
 }
 .flc-role-ctx-wt b {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 600;
-  color: color-mix(in srgb, var(--role-accent, #94a3b8) 82%, var(--flc-text));
-}
-.flc-role-ctx-course {
-  border: 1px solid var(--flc-border);
-  background: transparent;
-  padding: 3px 8px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--flc-text);
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-.flc-role-ctx-course:hover {
-  border-color: color-mix(in srgb, var(--role-accent, #94a3b8) 60%, var(--flc-border));
-  background: var(--flc-surface);
-}
-.flc-role-ctx-course.is-active {
-  border-color: var(--role-accent, var(--flc-accent));
-  background: color-mix(in srgb, var(--role-accent, #38bdf8) 18%, var(--flc-surface));
-  color: var(--flc-text);
+  color: var(--flc-muted);
 }
 .flc-role-drawer-empty {
   margin: 0;
@@ -4877,20 +4938,19 @@ course-group-graph .flc-cg-canvas-wrap {
   color: var(--flc-muted);
 }
 
-/* Compact 3-Column Task Cards inside Role Drawer */
+/* Compact task cards: course-led, ability-focused */
 .flc-task-grid.flc-task-grid-compact {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  padding: 16px 20px 20px 22px;
+  padding: 4px 20px 20px 22px;
 }
 .flc-role-drawer .flc-task-card {
   padding: 14px 15px 12px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--flc-surface) 92%, var(--flc-bg));
   border: 1px solid var(--flc-border);
-  border-top: 1px solid var(--flc-border);
-  gap: 9px;
+  gap: 8px;
   box-shadow: none;
   transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
 }
@@ -4901,56 +4961,43 @@ course-group-graph .flc-cg-canvas-wrap {
   background: var(--flc-surface);
   box-shadow: 0 6px 20px rgba(2, 8, 22, 0.16);
 }
-.flc-role-drawer .flc-task-card-top {
+.flc-task-card-course {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
 }
-.flc-task-card-id {
+.flc-task-course-icon {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 85%, var(--flc-text));
+  background: color-mix(in srgb, var(--role-accent, #2563eb) 13%, transparent);
 }
-.flc-role-drawer .flc-task-code {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 11.5px;
+.flc-task-card-course b {
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.02em;
-  color: color-mix(in srgb, var(--role-accent, #94a3b8) 82%, var(--flc-text));
-}
-.flc-task-mode {
-  font-size: 11px;
-  color: var(--flc-muted);
-}
-.flc-task-mode::before {
-  content: '·';
-  margin-right: 5px;
-  opacity: 0.5;
-}
-.flc-task-course-meta {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--flc-muted);
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 70%, var(--flc-text));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.flc-task-course-meta em {
-  margin-left: 4px;
+.flc-task-card-course em {
+  flex-shrink: 0;
   font-style: normal;
-  font-size: 10.5px;
-  opacity: 0.72;
+  font-size: 11px;
+  color: var(--flc-muted);
+  opacity: 0.75;
 }
 .flc-role-drawer .flc-task-title {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 650;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--flc-text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -4961,11 +5008,10 @@ course-group-graph .flc-cg-canvas-wrap {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding-left: 8px;
-  border-left: 2px solid color-mix(in srgb, var(--role-accent, #64748b) 55%, transparent);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.4;
   color: var(--flc-muted);
+  opacity: 0.75;
   min-width: 0;
 }
 .flc-task-source-line b {
@@ -4973,74 +5019,50 @@ course-group-graph .flc-cg-canvas-wrap {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--flc-text);
-  opacity: 0.82;
 }
 .flc-task-source-line span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.flc-task-question-line {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--flc-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.flc-task-kp-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 5px;
-  overflow: hidden;
-  margin-top: auto;
-  padding-top: 2px;
-}
-.flc-task-kp-tag {
-  border: 0;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--flc-text) 6%, transparent);
-  color: var(--flc-muted);
-  font-size: 10.5px;
-  line-height: 1.45;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 132px;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-.flc-task-kp-tag:hover,
-.flc-task-kp-tag.is-active {
-  background: color-mix(in srgb, var(--role-accent, #38bdf8) 20%, transparent);
-  color: var(--flc-text);
-}
-.flc-task-kp-more {
-  flex-shrink: 0;
-  font-size: 10.5px;
-  color: var(--flc-muted);
-  opacity: 0.72;
-  padding: 0 2px;
-}
 .flc-role-drawer .flc-task-foot {
-  margin-top: 2px;
-  padding-top: 9px;
-  border-top: 1px solid var(--flc-border);
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--flc-border);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
 }
+.flc-task-ability-sum {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+.flc-task-ability-sum strong {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 85%, var(--flc-text));
+}
+.flc-task-ability-sum small {
+  font-size: 11px;
+  color: var(--flc-muted);
+}
+.flc-task-ability-mix {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.flc-task-ability-mix .flc-ksq-bar { height: 4px; }
 .flc-task-ability-inline {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--flc-muted);
 }
 .flc-task-ability-inline > span {
@@ -5053,19 +5075,9 @@ course-group-graph .flc-cg-canvas-wrap {
   height: 5px;
   border-radius: 50%;
 }
-.flc-task-ability-inline .is-k i { background: #7ba8ed; }
-.flc-task-ability-inline .is-s i { background: #60bc9d; }
-.flc-task-ability-inline .is-q i { background: #b38ae3; }
-.flc-task-more-link {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: color-mix(in srgb, var(--role-accent, #94a3b8) 78%, var(--flc-text));
-  white-space: nowrap;
-  transition: transform 0.16s ease, color 0.16s ease;
-}
-.flc-role-drawer .flc-task-card:hover .flc-task-more-link {
-  transform: translateX(3px);
-}
+.flc-task-ability-inline .is-k i { background: #5b8def; }
+.flc-task-ability-inline .is-s i { background: #2fae86; }
+.flc-task-ability-inline .is-q i { background: #9b6ee0; }
 
 /* Light theme refinement for drawers & compact task cards */
 .results-portal-shell[data-theme="light"] .flc-role-drawer {
@@ -5077,28 +5089,26 @@ course-group-graph .flc-cg-canvas-wrap {
   border-color: color-mix(in srgb, var(--role-accent, #475569) 38%, #cbd5e1);
 }
 .results-portal-shell[data-theme="light"] .flc-role-context-bar {
-  background: #f8fafc;
+  background: transparent;
 }
 .results-portal-shell[data-theme="light"] .flc-role-drawer .flc-task-card {
-  background: #ffffff;
+  background: #fbfcfe;
   border-color: #e5eaf2;
 }
 .results-portal-shell[data-theme="light"] .flc-role-drawer .flc-task-card:hover {
-  background: #fbfdff;
+  background: #ffffff;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
 }
-.results-portal-shell[data-theme="light"] .flc-role-drawer.is-open .flc-role-no,
-.results-portal-shell[data-theme="light"] .flc-role-drawer-stage,
-.results-portal-shell[data-theme="light"] .flc-role-ctx-wt b,
-.results-portal-shell[data-theme="light"] .flc-role-drawer .flc-task-code,
-.results-portal-shell[data-theme="light"] .flc-task-more-link {
-  color: color-mix(in srgb, var(--role-accent, #2563eb) 68%, #0f172a);
+.results-portal-shell[data-theme="light"] .flc-role-metric-num strong,
+.results-portal-shell[data-theme="light"] .flc-role-course-head b,
+.results-portal-shell[data-theme="light"] .flc-task-ability-sum strong,
+.results-portal-shell[data-theme="light"] .flc-task-card-course b {
+  color: color-mix(in srgb, var(--role-accent, #2563eb) 72%, #0f172a);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .flc-role-drawer-body,
-  .flc-role-drawer-chevron,
-  .flc-task-more-link {
+  .flc-role-drawer-chevron {
     transition: none;
   }
 }
@@ -5879,8 +5889,10 @@ course-group-graph .flc-cg-canvas-wrap {
   .flc-cw-hero-stage { border-left: 0; border-top: 1px solid rgba(122, 205, 255, 0.2); min-height: 300px; }
   .flc-task-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flc-task-grid.flc-task-grid-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .flc-role-drawer-bar { flex-wrap: wrap; }
-  .flc-role-drawer-right { width: 100%; justify-content: flex-end; padding-top: 6px; border-top: 1px dashed var(--flc-border); }
+  .flc-role-drawer-bar { grid-template-columns: 44px minmax(0, 1fr) auto; row-gap: 12px; }
+  .flc-role-metric { grid-column: 2 / 3; grid-row: 2; padding: 0; border: 0; }
+  .flc-role-course-link { grid-column: 2 / 4; grid-row: 3; }
+  .flc-role-drawer-right { grid-column: 3; grid-row: 1; }
   .flc-showcase-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flc-decision-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flc-intro-layout { grid-template-columns: 1fr; gap: 24px; align-content: center; }
@@ -6219,7 +6231,7 @@ course-group-graph .flc-cg-canvas-wrap {
 /* Keyword cloud */
 .results-portal-shell future-learning-center .flc-industry-stage.flc-industry-stage results-industry-model .im-cloud button { color: var(--word-color); font-weight: 600; }
 
-/* Problem Center (问题中心): header + KPIs fixed, graph fills remaining height. */
+/* Problem Center (问题中心): header fixed, graph fills remaining height. */
 .flc-body-problem {
   overflow: hidden;
   overscroll-behavior: none;
@@ -6235,8 +6247,7 @@ course-group-graph .flc-cg-canvas-wrap {
   flex-direction: column;
   overflow: hidden;
 }
-.flc-problem-wrap > .flc-problem-head,
-.flc-problem-wrap > .flc-problem-kpis { flex-shrink: 0; }
+.flc-problem-wrap > .flc-problem-head { flex-shrink: 0; }
 .flc-problem-head {
   display: block;
   margin-bottom: 14px;
@@ -6247,54 +6258,6 @@ course-group-graph .flc-cg-canvas-wrap {
 .flc-problem-head p {
   max-width: none;
   line-height: 1.7;
-}
-.flc-problem-kpis {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.flc-problem-kpi {
-  padding: 9px 16px;
-  border-radius: 12px;
-  background: var(--flc-card-bg);
-  border: 1px solid var(--flc-border);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "label value" "note value";
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 1px;
-}
-.flc-problem-kpi span {
-  grid-area: label;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--flc-text);
-}
-.flc-problem-kpi strong {
-  grid-area: value;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--flc-text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.flc-problem-kpi strong em {
-  font-style: normal;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--flc-muted);
-  margin-left: 2px;
-}
-.flc-problem-kpi small {
-  grid-area: note;
-  font-size: 12px;
-  color: var(--flc-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .flc-problem-graph-card {
   display: flex;
@@ -6315,7 +6278,6 @@ course-group-graph .flc-cg-canvas-wrap {
 }
 @media (max-width: 720px) {
   .flc-problem-wrap { padding: 20px 16px 24px; }
-  .flc-problem-kpis { grid-template-columns: 1fr; }
 }
 
 /* ===== 人才培养：方案要点 + 原文阅读 ===== */
@@ -6344,7 +6306,6 @@ course-group-graph .flc-cg-canvas-wrap {
   gap: 24px;
 }
 .flc-tp-head-copy { min-width: 0; }
-.flc-tp-head .flc-eyebrow { margin-bottom: 6px; font-size: 12px; }
 .flc-tp-head h1 {
   margin: 0 0 6px;
   font-size: 26px;
@@ -6425,7 +6386,7 @@ course-group-graph .flc-cg-canvas-wrap {
 }
 .flc-tp-keys {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 22px 8px 20px;
   border-bottom: 1px solid var(--flc-border);
 }
@@ -6762,12 +6723,6 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
   --lit-brass: #bd925b;
   height: 100%;
 }
-.flc-lit-eyebrow {
-  color: #f0a4aa;
-}
-.results-portal-shell[data-theme="light"] .flc-lit-eyebrow {
-  color: var(--lit-crimson);
-}
 
 /* Screen 1: Full-Viewport Graph Stage */
 .flc-lit-screen-hero {
@@ -6785,7 +6740,7 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
   width: 100%;
 }
 .flc-lit-hero-head h1 {
-  margin: 4px 0 6px;
+  margin: 0 0 6px;
   font-size: 26px;
   font-weight: 700;
   color: var(--flc-text);
@@ -6857,7 +6812,7 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
 .flc-lit-syn-head,
 .flc-lit-exp-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
   flex-wrap: wrap;
@@ -6865,7 +6820,7 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
 }
 .flc-lit-syn-head h2,
 .flc-lit-exp-head h2 {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 22px;
   font-weight: 700;
   color: var(--flc-text);
@@ -6919,11 +6874,8 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
 .flc-lit-briefing {
   padding: 24px 30px;
   border-radius: 16px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--lit-crimson) 4.5%, transparent), transparent 46%),
-    var(--flc-card-bg);
+  background: var(--flc-card-bg);
   border: 1px solid var(--flc-border);
-  border-left: 3.5px solid var(--lit-crimson);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -6934,43 +6886,6 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
   line-height: 1.92;
   color: var(--flc-text);
   text-align: justify;
-}
-.flc-lit-briefing strong {
-  font-weight: 700;
-  color: var(--flc-text);
-}
-.flc-lit-inline-beam {
-  color: color-mix(in srgb, var(--beam-color, var(--lit-crimson)) 45%, #ffffff);
-}
-.results-portal-shell[data-theme="light"] .flc-lit-inline-beam {
-  color: var(--beam-color, var(--lit-crimson));
-}
-.flc-lit-inline-pillar {
-  display: inline;
-  padding: 1px 6px 2px;
-  margin: 0 2px;
-  border: none;
-  border-radius: 5px;
-  border-bottom: 1.5px solid color-mix(in srgb, var(--beam-color, var(--lit-crimson)) 42%, transparent);
-  background: color-mix(in srgb, var(--beam-color, var(--lit-crimson)) 9%, transparent);
-  color: var(--flc-text);
-  font: inherit;
-  font-size: 13.5px;
-  line-height: 1.5;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-.flc-lit-inline-pillar:hover {
-  background: color-mix(in srgb, var(--beam-color, var(--lit-crimson)) 18%, transparent);
-  border-bottom-color: var(--beam-color, var(--lit-crimson));
-}
-.flc-lit-inline-pillar b {
-  font-size: 12px;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--beam-color, var(--lit-crimson)) 45%, #ffffff);
-}
-.results-portal-shell[data-theme="light"] .flc-lit-inline-pillar b {
-  color: var(--beam-color, var(--lit-crimson));
 }
 
 /* Chapter 2 Header Actions */
@@ -8040,11 +7955,6 @@ future-learning-center .flc-tp-canvas { background-color: #0a1124; }
   flex-wrap: wrap;
 }
 .flc-cr-head-copy { min-width: 0; }
-.flc-cr-head-copy .flc-eyebrow {
-  margin-bottom: 4px;
-  font-size: 11px;
-  letter-spacing: 0.14em;
-}
 .flc-cr-head-copy h1 {
   margin: 0 0 4px;
   font-size: 24px;

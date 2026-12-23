@@ -775,6 +775,110 @@
   color: #14a66f;
 }
 
+.demand-source-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  border: 1px solid #e1e8f5;
+  border-radius: 8px;
+  background: #f7faff;
+  color: #4f5e78;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.demand-source-meta strong {
+  color: #1f2f52;
+  font-weight: 700;
+}
+
+.demand-industry-rank-card {
+  margin-top: 18px;
+  margin-bottom: 18px;
+}
+
+.demand-industry-rank-list {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+
+.demand-industry-rank-row {
+  display: grid;
+  grid-template-columns: 36px minmax(150px, 210px) minmax(0, 1fr) 136px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.demand-industry-name {
+  color: #263247;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.demand-industry-bar-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf3ff;
+}
+
+.demand-industry-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--bar-width);
+  border-radius: inherit;
+  background: linear-gradient(90deg, #9cc3ff, #3b82f6);
+}
+
+.demand-industry-rank-row.top-rank .demand-industry-bar-fill {
+  background: linear-gradient(90deg, #6366f1, #2f70ff);
+}
+
+.demand-industry-value {
+  color: #57657d;
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.demand-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #f1f5fb;
+  color: #637089;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.demand-rank-badge.top-rank {
+  background: #eef3ff;
+  color: #2f5ff5;
+}
+
+@media (max-width: 900px) {
+  .demand-industry-rank-row {
+    grid-template-columns: 32px minmax(110px, 148px) minmax(0, 1fr) 118px;
+    gap: 8px;
+  }
+}
+
 .forecast-kpi-grid article {
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(246, 250, 255, 0.98)),
