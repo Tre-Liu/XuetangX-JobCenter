@@ -5857,9 +5857,20 @@ ${advice}`
 
         function staticMatrixEmptyHtml() {
           const isGoalMatrix = staticTalentMatrixTab === 'goalRequirement'
-          const matrixBody = isGoalMatrix && staticTalentModuleAvailable('goalRequirementMatrix')
-            ? `<div class="talent-section-body full"><div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${staticMatrixGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${staticMatrixRows.map((row) => `<tr><th><strong>${row.label}</strong><span>${row.title}</span></th>${staticMatrixGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-            : `<div class="empty-state talent-matrix-empty-state">${staticTalentIllustrationHtml()}<p>${isGoalMatrix ? '请添加培养目标和毕业要求<br>然后设置支撑体系' : '请添加课程和毕业要求<br>然后设置支撑体系'}</p></div>`
+          const synced = window.TalentPlanLevels?.getSyncedContent?.() || null
+          const syncBanner = synced ? `<div class="talent-sync-banner" role="status"><span>✓ 已由「人培智能修制定」同步更新 · ${staticEscapeText(synced.versionName || '')} › ${staticEscapeText(synced.levelName || '')}</span></div>` : ''
+          const mRows = synced?.goalMatrixRows?.length ? synced.goalMatrixRows : staticMatrixRows
+          const mGoals = synced?.goals?.length ? Array.from({ length: synced.goals.length }, (_, i) => i + 1) : staticMatrixGoals
+          const cSupport = synced?.courseSupportMatrix || []
+          const cCov = synced?.coverageSummary || null
+          let matrixBody = ''
+          if (isGoalMatrix && staticTalentModuleAvailable('goalRequirementMatrix')) {
+            matrixBody = `<div class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${mGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${mRows.map((row) => `<tr><th><strong>${staticEscapeText(row.label)}</strong><span>${staticEscapeText(row.title)}</span></th>${mGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+          } else if (!isGoalMatrix && cSupport.length) {
+            matrixBody = `<div class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>课程与岗位核心能力支撑矩阵</strong><span>${cCov ? `核心能力覆盖率 ${cCov.projectedPct}%（${cCov.covered}/${cCov.total} 项 · 已确认 ${cCov.confirmedRelations} 条支撑关系）` : ''}</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>课程名称 \\ 核心岗位</th>${(cCov?.jobs || []).map((job) => `<th>${staticEscapeText(job.name)}</th>`).join('')}</tr></thead><tbody>${cSupport.map((row) => `<tr><th><strong>${staticEscapeText(row.name)}</strong><span>${staticEscapeText(row.code)} · ${row.credits}学分</span></th>${(row.cells || []).map((cell) => `<td>${cell.level ? `<span class="matrix-level-badge lvl-${cell.level.toLowerCase()}">${staticEscapeText(cell.level)}（${cell.count}项）</span>` : '<span class="matrix-level-empty">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+          } else {
+            matrixBody = `<div class="empty-state talent-matrix-empty-state">${staticTalentIllustrationHtml()}<p>${isGoalMatrix ? '请添加培养目标和毕业要求<br>然后设置支撑体系' : '请添加课程和毕业要求<br>然后设置支撑体系'}</p></div>`
+          }
           return `<section class="talent-empty-matrix-page"><header class="talent-matrix-empty-header"><div><button type="button" class="${isGoalMatrix ? 'active' : ''}" data-static-talent-matrix-tab="goalRequirement">培养目标与毕业要求支撑矩阵</button><button type="button" class="${isGoalMatrix ? '' : 'active'}" data-static-talent-matrix-tab="courseRequirement">课程与毕业要求支撑矩阵</button></div><button type="button" data-open-talent-import>✦ 智能导入</button></header>${matrixBody}</section>`
         }
 
@@ -5938,10 +5949,27 @@ ${advice}`
           appendStaticDialog(staticGraduationOptimizeDialogHtml(), false, 'graduation-optimize-backdrop', true)
         }
         const talentPlanDemoBody = (section = '培养目标') => {
-          if (section === '培养目标') return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>培养目标</h2><button class="edit-link">✎ 编辑</button></header><section class="talent-section-body narrow"><h3>培养目标概述</h3><p class="talent-overview">${staticTalentGoalOverview}</p><h3>培养目标</h3><div class="goal-list">${staticTalentGoals.map((goal, index) => `<div class="goal-row"><strong>目标${index + 1}</strong><span>${goal}</span></div>`).join('')}</div></section></div>`
-          if (section === '毕业要求') return staticGraduationRequirementEditing ? staticGraduationEditorHtml() : `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>毕业要求</h2><div class="graduation-view-actions"><button type="button" class="graduation-optimize-button" data-open-graduation-optimizer>智能优化</button><button type="button" class="graduation-import-button" data-open-talent-import>✦ 智能导入</button><button class="edit-link" data-edit-graduation-requirements>✎ 编辑</button></div></header><section class="talent-section-body narrow">${staticGraduationOptimizeSuccess ? `<p class="graduation-optimize-success" role="status">${staticEscapeText(staticGraduationOptimizeSuccess)}</p>` : ''}<h3>毕业要求概述</h3><p class="talent-overview">${staticSavedGraduationOverview}</p><h3>毕业要求</h3><div class="requirement-list">${staticSavedGraduationRequirements.map((item) => `<article class="requirement-group"><div class="requirement-main"><strong>${item.code}</strong><span>${item.text}</span></div>${item.children.map((child, index) => `<div class="requirement-child"><strong>${item.code}.${index + 1}</strong><span>${child}</span></div>`).join('')}</article>`).join('')}</div></section></div>`
+          const synced = window.TalentPlanLevels?.getSyncedContent?.() || null
+          const syncBanner = synced ? `<div class="talent-sync-banner" role="status"><span>✓ 已由「人培智能修制定」同步更新 · ${staticEscapeText(synced.versionName || '')} › ${staticEscapeText(synced.levelName || '')}</span>${synced.planName ? `<small>${staticEscapeText(synced.planName)}</small>` : ''}</div>` : ''
+          if (section === '培养目标') {
+            const ov = synced?.goalsOverview || staticTalentGoalOverview
+            const gs = synced?.goals?.length ? synced.goals : staticTalentGoals
+            return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>培养目标</h2><button class="edit-link">✎ 编辑</button></header><section class="talent-section-body narrow">${syncBanner}<h3>培养目标概述</h3><p class="talent-overview">${staticEscapeText(ov)}</p><h3>培养目标</h3><div class="goal-list">${gs.map((goal, index) => `<div class="goal-row"><strong>目标${index + 1}</strong><span>${staticEscapeText(goal)}</span></div>`).join('')}</div></section></div>`
+          }
+          if (section === '毕业要求') {
+            const rOv = synced?.requirementsOverview || staticSavedGraduationOverview
+            const rItems = synced?.requirements?.length ? synced.requirements : staticSavedGraduationRequirements
+            return staticGraduationRequirementEditing ? staticGraduationEditorHtml() : `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>毕业要求</h2><div class="graduation-view-actions"><button type="button" class="graduation-optimize-button" data-open-graduation-optimizer>智能优化</button><button type="button" class="graduation-import-button" data-open-talent-import>✦ 智能导入</button><button class="edit-link" data-edit-graduation-requirements>✎ 编辑</button></div></header><section class="talent-section-body narrow">${syncBanner}${staticGraduationOptimizeSuccess ? `<p class="graduation-optimize-success" role="status">${staticEscapeText(staticGraduationOptimizeSuccess)}</p>` : ''}<h3>毕业要求概述</h3><p class="talent-overview">${staticEscapeText(rOv)}</p><h3>毕业要求</h3><div class="requirement-list">${rItems.map((item) => `<article class="requirement-group"><div class="requirement-main"><strong>${staticEscapeText(item.code)}</strong><span>${staticEscapeText(item.text)}</span></div>${(item.children || []).map((child, index) => `<div class="requirement-child"><strong>${staticEscapeText(item.code)}.${index + 1}</strong><span>${staticEscapeText(child)}</span></div>`).join('')}</article>`).join('')}</div></section></div>`
+          }
           if (section === '课程管理') return window.TalentPlanLevels.courseHtml()
-          if (section === '支撑矩阵') return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>支撑矩阵</h2><button class="edit-link">✎ 编辑</button></header><section class="talent-section-body full"><div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${staticMatrixGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${staticMatrixRows.map((row) => `<tr><th><strong>${row.label}</strong><span>${row.title}</span></th>${staticMatrixGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></section></div>`
+          if (section === '支撑矩阵') {
+            const mRows = synced?.goalMatrixRows?.length ? synced.goalMatrixRows : staticMatrixRows
+            const mGoals = synced?.goals?.length ? Array.from({ length: synced.goals.length }, (_, i) => i + 1) : staticMatrixGoals
+            const cSupport = synced?.courseSupportMatrix || []
+            const cCov = synced?.coverageSummary || null
+            const courseMatrixHtml = cSupport.length ? `<div class="matrix-title" style="margin-top:24px"><strong>课程与岗位核心能力支撑矩阵</strong><span>${cCov ? `核心能力覆盖率 ${cCov.projectedPct}%（${cCov.covered}/${cCov.total} 项 · 已确认 ${cCov.confirmedRelations} 条支撑关系）` : ''}</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>课程名称 \\ 核心岗位</th>${(cCov?.jobs || []).map((job) => `<th>${staticEscapeText(job.name)}</th>`).join('')}</tr></thead><tbody>${cSupport.map((row) => `<tr><th><strong>${staticEscapeText(row.name)}</strong><span>${staticEscapeText(row.code)} · ${row.credits}学分</span></th>${(row.cells || []).map((cell) => `<td>${cell.level ? `<span class="matrix-level-badge lvl-${cell.level.toLowerCase()}">${staticEscapeText(cell.level)}（${cell.count}项）</span>` : '<span class="matrix-level-empty">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''
+            return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>支撑矩阵</h2><button class="edit-link">✎ 编辑</button></header><section class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${mGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${mRows.map((row) => `<tr><th><strong>${staticEscapeText(row.label)}</strong><span>${staticEscapeText(row.title)}</span></th>${mGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${courseMatrixHtml}</section></div>`
+          }
           return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>学生管理</h2></header><section class="talent-section-body full"><h3>2026级全部学生(0)</h3><div class="talent-toolbar compact-toolbar"><div class="search-control"><span>⌕</span><input placeholder="搜索学生姓名/学号" readonly><button>搜索</button></div></div><table class="talent-table student-table"><thead><tr><th>学生姓名</th><th>学号</th><th>入学年份</th><th>所属院系</th><th>所修专业</th><th>已修学分/应修学分/总学分</th></tr></thead><tbody><tr><td colspan="6" class="empty-cell">暂无数据</td></tr></tbody></table><div class="pagination"><button>‹</button><button class="active">1</button><button>›</button><span>◎</span><span>跳至</span><input value="1" readonly><span>页</span></div></section></div>`
         }
         const talentPlanDemoHtml = (section = '培养目标') => staticTalentShell(section, talentPlanDemoBody(section))
@@ -6605,9 +6633,16 @@ ${advice}`
         app.addEventListener('talent-compare-add-reference', (event) => {
           const plan = event.detail?.plan
           if (!plan) return
-          try { localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify({ type: 'benchmark', plan })) } catch {}
+          const payload = { type: 'benchmark', plan, handoffId: 'hf-' + Date.now().toString(36) }
+          try { localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify(payload)) } catch {}
           renderTalentSubsystem('ai')
-          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: { type: 'benchmark', plan } })))
+          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: payload })))
+        })
+        window.addEventListener?.('talent-plan-levels-changed', () => {
+          const activeBtn = app.querySelector('.talent-build-group .talent-menu-button.selected')
+          if (activeBtn && !app.querySelector('talent-plan-workbench')) {
+            renderTalent(activeBtn.textContent.trim() || '培养目标')
+          }
         })
         app.addEventListener('talent-plan-navigate', (event) => {
           const { view, section } = event.detail || {}

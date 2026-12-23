@@ -13,6 +13,7 @@
    this.screen=this.getAttribute('mode')==='results'?'results':'home'
    this.queries={};this.panel='assistant';this.chapter='goals';this.editorView='diff';this.step2Panels={courses:true,goals:false,jobs:false}
    this.suggestion=null;this.notice='';this.error='';this.highlightedEvidence='';this.rightPaneCollapsed=false;this.showKeptChapters=false
+   this.consumedHandoffIds=new Set();this.diffOverwriteConfirm=null
    const initializedNotes=M.initializeRevisionNotes(this.state)
    const initializedActivity=M.initializeActivityPresets?M.initializeActivityPresets(this.state):false
    if(initializedNotes||initializedActivity){
@@ -79,6 +80,11 @@
 
   applyHandoff(payload,options={}){
    if(!payload)return
+   const hid=payload.handoffId
+   this.consumedHandoffIds=this.consumedHandoffIds||new Set()
+   if(hid&&this.consumedHandoffIds.has(hid))return
+   if(hid)this.consumedHandoffIds.add(hid)
+   try{this.storage?.removeItem(HANDOFF_KEY)}catch{/* ignore */}
    const d=this.ensureStep1Draft()
    if(payload.type==='benchmark' && payload.plan){
     const p=payload.plan
@@ -88,24 +94,80 @@
      id=id||M.uid('bm')
      d.customBenchmarks=[...(d.customBenchmarks||[]),{id,name:p.name||`${p.school}人才培养方案`,school:p.school||'标杆院校',major:p.major||d.major,year:p.year||'2025',type:p.type||'本科',summary:p.summary||'从方案调研/比对带入的参考方案',custom:true}]
     }
-    d.benchmarkIds=[...new Set([...(d.benchmarkIds||[]),id])]
+    const cur=d.benchmarkIds||[]
+    if(!cur.includes(id)){
+     const max=M.MAX_BENCHMARKS||3
+     if(cur.length>=max){
+      d.benchmarkIds=[...cur.slice(0,max-1),id]
+      this.notice=`已将「${p.school||''} · ${p.major||p.name}」替换加入 Step 1「其他人培」（上限 ${max} 份）`
+     }else{
+      d.benchmarkIds=[...cur,id]
+      this.notice=`已将「${p.school||''} · ${p.major||p.name}」加入 Step 1「其他人培」参考依据`
+     }
+    }else{
+     this.notice=`「${p.school||''} · ${p.major||p.name}」已在 Step 1「其他人培」依据列表中`
+    }
     this.log('带入他校参考方案',`${p.school||''} · ${p.name||id}`,{type:'associate',module:'汇聚依据'})
-    this.notice=`已将「${p.school||''} · ${p.major||p.name}」加入 Step 1「其他人培」参考依据`
    }else if(payload.type==='industry-jobs'){
     const rawIds=Array.isArray(payload.jobIds)?payload.jobIds:[]
-    const rawNames=Array.isArray(payload.jobNames)?payload.jobNames:[]
-    const matchedIds=[]
-    for(const id of rawIds)if(D.jobs.some(j=>j.id===id))matchedIds.push(id)
-    for(const name of rawNames){
-     const hit=D.jobs.find(j=>j.name.includes(name)||name.includes(j.name)||(j.group&&j.group.includes(name)))
-     if(hit)matchedIds.push(hit.id)
+    const rawJobs=Array.isArray(payload.jobs)?payload.jobs:[]
+    const rawNames=Array.isArray(payload.jobNames)?payload.jobNames:rawJobs.map(j=>j.name).filter(Boolean)
+    const matchedIds=[],injectedNames=[]
+    const fuzzyTokens=['BIM','装配','施工','监测','检测','机器人','测量','测绘','工地','运维','造价','安全','物联网','数据','设计','算法','平台']
+    const findMatch=name=>{
+     if(!name)return null
+     const pool=M.allJobs(d)
+     const exact=pool.find(j=>j.name===name||j.name.includes(name)||name.includes(j.name))
+     if(exact)return exact
+     const hitToken=fuzzyTokens.find(t=>name.includes(t))
+     if(hitToken){
+      const byToken=pool.find(j=>`${j.name} ${j.group||''} ${j.occupation||''}`.includes(hitToken))
+      if(byToken)return byToken
+     }
+     return null
     }
-    const finalIds=matchedIds.length?matchedIds:M.recommendedJobIds(d)
-    d.jobIds=[...new Set([...(d.jobIds||[]),...finalIds])]
-    M.syncBlueprintRelations(d)
-    const names=D.jobs.filter(j=>finalIds.includes(j.id)).map(j=>j.name).slice(0,3).join('、')
-    this.log('带入热门岗位依据',names,{type:'associate',module:'汇聚依据'})
-    this.notice=`已将「${names}」等 ${finalIds.length} 个热门岗位带入 Step 1「产业数据」依据卡`
+    for(const id of rawIds)if(M.allJobs(d).some(j=>j.id===id))matchedIds.push(id)
+    const items=rawJobs.length?rawJobs:rawNames.map(name=>({name}))
+    for(const item of items.slice(0,6)){
+     const hit=findMatch(item.name)
+     if(hit){
+      if(!matchedIds.includes(hit.id))matchedIds.push(hit.id)
+     }else if(item.name){
+      const cid='custom-job-'+item.name.replace(/\s+/g,'').slice(0,16)
+      d.customJobs=d.customJobs||[]
+      let existingCustom=d.customJobs.find(x=>x.id===cid||x.name===item.name)
+      if(!existingCustom){
+       const rawAbs=Array.isArray(item.abilities)&&item.abilities.length?item.abilities:[
+        {id:`${cid}-ab-1`,name:`${item.name}核心方案设计`,category:'技能',definition:`完成${item.name}关键技术方案设计与评审`},
+        {id:`${cid}-ab-2`,name:`${item.name}数据分析与工具应用`,category:'技能',definition:`熟练运用数字工具开展${item.name}实践任务`},
+        {id:`${cid}-ab-3`,name:`${item.name}工程实施与协作`,category:'技能',definition:`在多专业团队中协同完成工程交付与优化`},
+        {id:`${cid}-ab-4`,name:`${item.name}行业规范与质量标准`,category:'知识',definition:`掌握${item.industrySegment||item.industryChain||'产业'}相关规范与标准`}
+       ]
+       existingCustom={
+        id:cid,
+        name:item.name,
+        group:item.industryChain||'热门岗位分析带入岗位',
+        occupation:item.industrySegment||item.stage||'区域热门岗位',
+        occupationCode:'HOT-JOB',
+        source:'产教模型 · 热门岗位分析',
+        evidence:item.stage||'热门岗位分析推荐',
+        tasks:[{name:`${item.name}核心业务实施`,description:`对接${item.industryChain||'区域产业'}热门岗位要求开展专业实践`,abilities:rawAbs.map(a=>a.name)}],
+        abilities:rawAbs.map((a,idx)=>({id:a.id||`${cid}-ab-${idx+1}`,name:a.name,category:a.type||a.category||'技能',definition:a.description||a.definition||''})),
+        custom:true
+       }
+       d.customJobs.push(existingCustom)
+      }
+      if(!matchedIds.includes(existingCustom.id))matchedIds.push(existingCustom.id)
+      injectedNames.push(existingCustom.name)
+     }
+    }
+    if(matchedIds.length){
+     d.jobIds=[...new Set([...(d.jobIds||[]),...matchedIds])]
+     M.syncBlueprintRelations(d)
+     const allNames=M.allJobs(d).filter(j=>matchedIds.includes(j.id)).map(j=>j.name)
+     this.log('带入热门岗位依据',allNames.join('、'),{type:'associate',module:'汇聚依据'})
+     this.notice=`已将热门岗位「${allNames.slice(0,3).join('、')}${allNames.length>3?` 等 ${allNames.length} 个岗位`:''}」带入 Step 1「产业数据」依据卡${injectedNames.length?'（含动态注入岗位）':''}`
+    }
    }
    this.save()
    if(!options.skipRender)this.render()
@@ -134,12 +196,19 @@
    catch{this.error='本机存储空间不足，当前内容仍在页面中。请导出数据档案后保留。';this.renderNotice();return false}
   }
 
-  renderNotice(){const status=this.querySelector('[data-tp-status]');if(status){status.innerHTML=M.esc(this.error||this.notice);status.className='tp-notice '+(this.error?'error':'');status.hidden=!(this.error||this.notice)}}
+  renderNotice(){
+   const status=this.querySelector('[data-tp-status]');if(!status)return
+   const msg=this.error||this.notice
+   status.innerHTML=msg?`<span>${M.esc(msg)}</span><button type="button" class="tp-notice-close" data-tp="dismiss-notice" aria-label="关闭提示">×</button>`:''
+   status.className='tp-notice '+(this.error?'error':'')
+   status.hidden=!msg
+  }
 
   renderFooter(d){
    if(d.step===3)return ''
    const ev=M.evidenceSummary(d)
    const cov=M.computeCoverage(d)
+   const blankMode=M.isBlankMode(d)
    if(d.step===1){
     return `<footer class="tp-flow-footer tp-flow-footer-v2">
      <div class="tp-footer-summary">
@@ -157,13 +226,14 @@
    }
    return `<footer class="tp-flow-footer tp-flow-footer-v2">
     <div class="tp-footer-summary">
-     <strong>蓝图就绪：</strong>
-     <span class="tp-sum-chip industry">岗课能力覆盖率 ${cov.baselinePct}% → ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total}）</span>
-     <span class="tp-sum-chip">已确认 ${cov.confirmedRelations} 条支撑关系</span>
+     <strong>${blankMode?'规划蓝图就绪：':'修订蓝图就绪：'}</strong>
+     ${cov.total>0
+      ? `<span class="tp-sum-chip industry">岗课能力覆盖率 ${cov.baselinePct}% → ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total}）</span><span class="tp-sum-chip">已确认 ${cov.confirmedRelations} 条支撑关系</span>`
+      : `<span class="tp-sum-chip standard">按所选标准与标杆体系生成 · 未挂载产业岗位</span>`}
     </div>
     <div class="tp-actions">
      ${V.button('prev','← 返回调整依据')}
-     ${V.button('generate-step3','按确认蓝图，生成带溯源修订稿 →','primary',this.busy?'disabled':'')}
+     ${V.button('generate-step3',blankMode?'按规划蓝图，生成带溯源初稿 →':'按确认蓝图，生成带溯源修订稿 →','primary',this.busy?'disabled':'')}
     </div>
    </footer>`
   }
@@ -186,9 +256,9 @@
      ${this.renderFooter(d)}
     </div>`
    }else{this.screen='home';body=V.home(this)}
-   this.innerHTML=`<div class="tp-notice" data-tp-status role="status" aria-live="polite" hidden></div>${body}${V.infoDrawer(this)}${V.parseAuditDrawer(this)}${V.jobsDrawer(this)}${V.coursesDrawer(this)}${V.matrixModal(this)}${V.regenConfirmModal(this)}${V.publishModal(this)}${V.drawer(this)}${V.relationDialog(this)}${V.courseDialog(this)}${V.chapterDialog(this)}${V.recordDialog(this)}${this.busy&&this.generating?`<div class="tp-generation-overlay" role="status"><div><i class="tp-spinner"></i><h3>正在生成带溯源修订稿</h3><p>${M.esc(this.progress||'依据三类参考资料逐章生成修订痕迹')}</p><div class="tp-card-progress"><span style="width:${this.generationProgress||15}%"></span></div></div></div>`:''}`
+   this.innerHTML=`<div class="tp-notice" data-tp-status role="status" aria-live="polite" hidden></div>${body}${V.infoDrawer(this)}${V.parseAuditDrawer(this)}${V.jobsDrawer(this)}${V.coursesDrawer(this)}${V.matrixModal(this)}${V.regenConfirmModal(this)}${V.diffOverwriteModal(this)}${V.publishModal(this)}${V.drawer(this)}${V.relationDialog(this)}${V.courseDialog(this)}${V.chapterDialog(this)}${V.recordDialog(this)}${this.busy&&this.generating?`<div class="tp-generation-overlay" role="status"><div><i class="tp-spinner"></i><h3>正在生成带溯源修订稿</h3><p>${M.esc(this.progress||'依据三类参考资料逐章生成修订痕迹')}</p><div class="tp-card-progress"><span style="width:${this.generationProgress||15}%"></span></div></div></div>`:''}`
    this.renderNotice()
-   if(this.infoDrawer||this.parseAuditDrawer||this.jobsDrawer||this.coursesDrawer||this.matrixModal||this.regenConfirmModal||this.publishModal||this.drawer||this.relation||this.newCourse||this.managingChapters||this.recordDialog){
+   if(this.infoDrawer||this.parseAuditDrawer||this.jobsDrawer||this.coursesDrawer||this.matrixModal||this.regenConfirmModal||this.diffOverwriteConfirm||this.publishModal||this.drawer||this.relation||this.newCourse||this.managingChapters||this.recordDialog){
     this.querySelector('[role="dialog"]')?.focus()
    }
   }
@@ -196,7 +266,7 @@
   show(text,error=false){this.error=error?text:'';this.notice=error?'':text;this.renderNotice()}
   closeAllOverlays(){
    this.infoDrawer=false;this.parseAuditDrawer=false;this.jobsDrawer=false;this.coursesDrawer=false
-   this.matrixModal=false;this.regenConfirmModal=false;this.publishModal=null
+   this.matrixModal=false;this.regenConfirmModal=false;this.diffOverwriteConfirm=null;this.publishModal=null
    this.drawer=null;this.relation=null;this.newCourse=null
   }
   closeRecords(){
@@ -232,7 +302,14 @@
    this.log('创建培养方案',sourceMode==='blank'?'从空白 / 国标新建':'开始新一轮人培修制定',{type:'create'})
    this.save();this.render()
   }
-  start(mode){this.startRound(mode==='standard'||mode==='blank'?'blank':'existing')}
+  start(mode){
+   this.flushChapterActivity();this.rememberCurrent()
+   this.state.draft=M.createDraft(mode)
+   this.screen='flow';this.viewResult=null;this.editorView='diff';this.panel='assistant';this.chapter='goals'
+   this.error='';this.notice='';this.queries={}
+   this.log('创建培养方案',mode==='standard'?'新制定方案':'修订已有方案',{type:'create'})
+   this.save();this.render()
+  }
   loadExisting(){this.startRound('existing')}
   invalidate(){if(!this.draft)return;M.syncBlueprintRelations(this.draft);this.suggestion=null}
   navigate(view,extra={}){this.dispatchEvent(new CustomEvent('talent-plan-navigate',{bubbles:true,detail:{view,...extra}}))}
@@ -249,8 +326,14 @@
 
    if(b.dataset.tpStep){
     const step=Number(b.dataset.tpStep);if(![1,2,3].includes(step))return
-    if(step===2&&d.step===1){const err=M.validateStep(d,1);if(err){this.show(err,true);return}M.syncBlueprintRelations(d)}
-    if(step===3&&!d.generated){this.show('请先在 Step 2 确认修订蓝图并生成修订稿',true);return}
+    if(step>1){
+     const err1=M.validateStep(d,1);if(err1){this.show(err1,true);return}
+    }
+    if(step===2)M.syncBlueprintRelations(d)
+    if(step===3){
+     const err2=M.validateStep(d,2);if(err2){this.show(err2,true);return}
+     if(!d.generated){this.show('请先在 Step 2 确认修订蓝图并生成修订稿',true);return}
+    }
     this.revisionOperation=null;this.flushChapterActivity();d.step=step;d.maxStep=Math.max(d.maxStep||1,step);this.save();this.render();return
    }
    if(b.dataset.chapter){
@@ -264,6 +347,7 @@
    if(b.dataset.panel){this.panel=b.dataset.panel;this.render();return}
 
    switch(action){
+    case 'dismiss-notice':this.error='';this.notice='';this.renderNotice();return
     case 'start-round':case 'new-upload':case 'load-existing':this.startRound('existing');return
     case 'start-blank':case 'new-standard':this.startRound('blank');return
     case 'home':this.revisionOperation=null;this.suggestion=null;this.flushChapterActivity();if(this.screen==='flow')this.log('保存方案草稿');this.screen='home';this.viewResult=null;this.closeAllOverlays();this.save();this.render();this.navigate('workbench');return
@@ -276,6 +360,8 @@
     case 'source-mode':{
      const nextMode=b.dataset.mode;if(!['existing','upload','blank'].includes(nextMode)||d.sourceMode===nextMode)return
      d.sourceMode=nextMode;d.mode=nextMode==='blank'?'standard':nextMode
+     // Invalidate previous generated chapters/diffs so old source never leaks into Step 2/3
+     d.generated=false;d.maxStep=1;d.chapters={};d.chapterHtml={};d.baseline={};d.chapterDiffs={};d.editedChapterIds=[];d.lockedChapterIds=[];d.richEditedChapterIds=[]
      if(nextMode==='existing'){
       d.source=M.buildExistingSource()
       d.courseIds=D.courses.map(c=>c.id)
@@ -324,6 +410,7 @@
     case 'remove-custom-std':{
      d.customStandards=(d.customStandards||[]).filter(x=>x.id!==b.dataset.id)
      d.standardIds=(d.standardIds||[]).filter(id=>id!==b.dataset.id)
+     d.standardId=d.standardIds[0]||''
      this.save();this.render();return
     }
     case 'remove-custom-bm':{
@@ -360,34 +447,34 @@
     }
     case 'toggle-kept-chapters':this.showKeptChapters=!this.showKeptChapters;this.render();return
     case 'toggle-right-pane':this.rightPaneCollapsed=!this.rightPaneCollapsed;this.render();return
-    case 'accept-diff':case 'revert-diff':{
-     const items=d.chapterDiffs?.[this.chapter]||[],item=items.find(x=>x.id===b.dataset.id)
-     if(!item)return
-     item.status=action==='accept-diff'?'accepted':'reverted'
-     d.chapters[this.chapter]=M.composeChapterFromDiffs(d,this.chapter)
-     delete d.chapterHtml[this.chapter]
-     d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]
-     this.log(action==='accept-diff'?'采纳单条修订':'还原单条原稿',item.title,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title})
-     this.save();this.render();return
+    case 'accept-diff':case 'revert-diff':case 'accept-all-chapter-diffs':{
+     const hasRichEdit=(d.richEditedChapterIds||[]).includes(this.chapter)||!!d.chapterHtml?.[this.chapter]
+     if(hasRichEdit){
+      const chapterTitle=M.chapterDefs(d).find(c=>c.id===this.chapter)?.title||this.chapter
+      this.diffOverwriteConfirm={action,diffId:b.dataset.id||'',chapterTitle}
+      this.render();return
+     }
+     this.applyDiffAction(action,b.dataset.id||'');return
     }
-    case 'accept-all-chapter-diffs':{
-     const items=d.chapterDiffs?.[this.chapter]||[]
-     if(!items.length)return
-     items.forEach(item=>{item.status='accepted'})
-     d.chapters[this.chapter]=M.composeChapterFromDiffs(d,this.chapter)
-     delete d.chapterHtml[this.chapter]
-     d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]
-     this.log('全部采纳本章推荐',`共采纳 ${items.length} 处修订`,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title})
-     this.notice=`已全部采纳本章 ${items.length} 处推荐修订，并自动锁定本章`
-     this.save();this.render();return
+    case 'confirm-diff-overwrite':{
+     const pendingConfirm=this.diffOverwriteConfirm;this.diffOverwriteConfirm=null
+     if(pendingConfirm)this.applyDiffAction(pendingConfirm.action,pendingConfirm.diffId)
+     return
     }
     case 'locate-evidence':{
      const key=`${b.dataset.kind}:${b.dataset.refId}`
+     const docScroll=this.querySelector('.tp-document-scroll')?.scrollTop||0
      this.rightPaneCollapsed=false;this.panel='refs';this.highlightedEvidence=key
      this.render()
      requestAnimationFrame(()=>{
+      const docEl=this.querySelector('.tp-document-scroll')
+      if(docEl)docEl.scrollTop=docScroll
+      const pane=this.querySelector('.tp-assistant-content')
       const el=this.querySelector(`[data-evidence-id="${CSS.escape(key)}"]`)
-      el?.scrollIntoView({behavior:'smooth',block:'center'})
+      if(pane&&el){
+       const targetTop=el.offsetTop-pane.offsetTop-24
+       pane.scrollTo({top:Math.max(0,targetTop),behavior:'smooth'})
+      }
      })
      return
     }
@@ -397,10 +484,10 @@
     }
     case 'dismiss-suggestion':this.suggestion=null;this.render();return
     case 'insert-job-cite':{
-     const job=D.jobs.find(j=>j.id===b.dataset.id);if(!job)return
-     const note=`【产业数据依据｜${job.name}】典型任务：${job.tasks.slice(0,2).map(t=>t.name).join('、')}；核心能力：${M.jobCoreAbilities(job).slice(0,4).map(a=>a.name).join('、')}。`
+     const job=M.allJobs(d).find(j=>j.id===b.dataset.id);if(!job)return
+     const note=`【产业数据依据｜${job.name}】典型任务：${(job.tasks||[]).slice(0,2).map(t=>t.name).join('、')||'核心岗位实践'}；核心能力：${M.jobCoreAbilities(job).slice(0,4).map(a=>a.name).join('、')}。`
      d.chapters[this.chapter]=[d.chapters[this.chapter]||'',note].filter(Boolean).join('\n\n')
-     d.chapterDiffs[this.chapter]=[...(d.chapterDiffs[this.chapter]||[]),{id:M.uid('diff'),title:`引用产业岗位依据：${job.name}`,before:'',after:note,status:'accepted',isNewOnly:true,sources:[{kind:'industry',label:job.name.slice(0,9),refId:job.id,excerpt:note}]}]
+     d.chapterDiffs[this.chapter]=[...(d.chapterDiffs[this.chapter]||[]),{id:M.uid('diff'),title:`引用产业岗位依据：${job.name}`,before:'',after:note,status:'accepted',isNewOnly:true,sources:[{kind:'industry',label:M.jobShortLabel(job),refId:job.id,excerpt:note}]}]
      this.markEdited();this.notice=`已将「${job.name}」依据引用到本章`;this.save();this.render();return
     }
     case 'insert-bm-cite':{
@@ -417,20 +504,40 @@
      this.publishModal={versionName:curVer?.name||`${d.year||'2026'}版本`,levelId:curLvl?.id||curVer?.levels?.[0]?.id||'',saveSnapshot:true,syncResults:true}
      this.render();return
     }
+    case 'toggle-edit':{
+     this.saveRich()
+     this.editing=!this.editing
+     this.editorView=this.editing?'rich':'diff'
+     if(!this.editing)this.flushChapterActivity()
+     this.save();this.render();return
+    }
+    case 'publish':{
+     if(!d.generated){this.show('请先生成方案正文',true);return}
+     if(!M.chapterDefs(d).every(c=>(d.chapters[c.id]||'').trim())){this.show('部分章节正文为空，请补充后再保存至建设成果',true);return}
+     this.flushChapterActivity();if(!this.save())return
+     const current=this.draft,result=M.snapshot(current);result.history=[];this.state.results.push(result)
+     Object.assign(M.ensureRecord(this.state,result.id),{sourcePlanId:current.id,relation:'archive'})
+     this.log('保存至建设成果','创建独立归档版本',{type:'archive',after:{归档版本:result.id}})
+     this.log('创建归档版本','来自培养方案：'+current.name,{planId:result.id,type:'archive',object:result.name,before:{来源方案:current.id},after:{归档版本:result.id}})
+     if(!this.save()){this.state.results.pop();delete this.state.planRecords[result.id];this.pendingActivity=(this.pendingActivity||[]).filter(a=>a.planId!==result.id&&a.fields.action!=='保存至建设成果');return}
+     this.revisionOperation=null;this.suggestion=null;this.screen='results';this.viewResult=null;this.render();this.show('已保存独立版本，后续修订不会修改本次归档内容');this.navigate('results');return
+    }
     case 'confirm-publish':{
      const pm=this.publishModal;if(!pm)return
-     this.flushChapterActivity()
+     this.flushChapterActivity();if(!this.save())return
+     const current=this.draft
      const ver=root.TalentPlanLevels?.currentVersion?.()
      const lvl=ver?.levels?.find(l=>l.id===pm.levelId)||root.TalentPlanLevels?.currentLevel?.()||{id:pm.levelId,name:'普通班'}
      const syncedTarget=`${pm.versionName} › ${lvl.name}`
      if(pm.saveSnapshot){
-      const result=M.snapshot(d);result.history=[];result.syncedTarget=pm.syncResults?syncedTarget:''
+      const result=M.snapshot(current);result.history=[];result.syncedTarget=pm.syncResults?syncedTarget:''
       this.state.results.push(result)
-      Object.assign(M.ensureRecord(this.state,result.id),{sourcePlanId:d.id,relation:'archive'})
+      Object.assign(M.ensureRecord(this.state,result.id),{sourcePlanId:current.id,relation:'archive'})
       this.log('发布并归档方案版本',`归档快照并同步至「${syncedTarget}」`,{type:'archive',after:{归档版本:result.id,目标班型:syncedTarget}})
+      this.log('创建归档版本','来自培养方案：'+current.name,{planId:result.id,type:'archive',object:result.name,before:{来源方案:current.id},after:{归档版本:result.id}})
      }
      if(pm.syncResults){
-      const payload=M.buildPublishPayload(d,{versionName:pm.versionName,levelId:lvl.id,levelName:lvl.name})
+      const payload=M.buildPublishPayload(current,{versionName:pm.versionName,levelId:lvl.id,levelName:lvl.name})
       root.TalentPlanLevels?.syncPublishedPlan?.(payload)
       this.dispatchEvent(new CustomEvent('talent-plan-sync',{bubbles:true,composed:true,detail:payload}))
      }
@@ -515,7 +622,7 @@
      }
      this.viewResult=null;this.screen='home';this.notice=isExisting?'已移除现有方案入口':'方案已删除';this.render();return
     }
-    case 'remove-job':{const job=D.jobs.find(j=>j.id===b.dataset.id);if(!d.jobIds.includes(b.dataset.id))return;d.jobIds=d.jobIds.filter(id=>id!==b.dataset.id);M.syncBlueprintRelations(d);this.log('移除关联岗位',job?.name||b.dataset.id);break}
+    case 'remove-job':{const job=M.allJobs(d).find(j=>j.id===b.dataset.id);if(!d.jobIds.includes(b.dataset.id))return;d.jobIds=d.jobIds.filter(id=>id!==b.dataset.id);M.syncBlueprintRelations(d);this.log('移除关联岗位',job?.name||b.dataset.id);break}
     case 'job-detail':this.drawer={jobId:b.dataset.id};this.render();return
     case 'course-detail':this.drawer={courseId:b.dataset.id};this.render();return
     case 'close-overlay':this.closeAllOverlays();this.render();this.returnFocus?.focus();return
@@ -536,7 +643,7 @@
     case 'diagnose':this.diagnose();return
     case 'apply-suggestion':return this.runRevision('apply',()=>this.applyChapterSuggestion())
     case 'view-result':this.viewResult=this.state.results.find(r=>r.id===b.dataset.id);this.screen='result';this.editorView='diff';this.chapter='goals';this.render();return
-    case 'revise-result':{const source=this.viewResult;this.rememberCurrent();this.state.draft={...M.copy(source),id:M.uid('plan'),mode:'existing',sourceMode:'existing',step:3,maxStep:3,generated:true,baseline:M.copy(source.chapters),history:[]};Object.assign(M.ensureRecord(this.state,this.state.draft.id),{sourcePlanId:source.id,relation:'revision'});this.viewResult=null;this.screen='flow';this.log('基于归档版本继续修订',source.name,{type:'resume'});this.save();this.render();return}
+    case 'revise-result':{const source=this.viewResult;this.rememberCurrent();this.state.draft={...M.copy(source),id:M.uid('plan'),mode:'existing',sourceMode:'existing',step:3,maxStep:3,generated:true,baseline:M.copy(source.chapters),history:[]};Object.assign(M.ensureRecord(this.state,this.state.draft.id),{sourcePlanId:source.id,relation:'revision'});this.viewResult=null;this.screen='flow';this.log('基于归档版本继续修订',source.name,{type:'resume',before:{来源版本:source.id},after:{新草稿:this.draft.id}});this.save();this.render();return}
     case 'export-docx':case 'export-html':case 'export-compare-report':case 'export-archive':{
      try{
       const exportActor=M.copy(this.identity)
@@ -554,26 +661,61 @@
    this.save();this.render()
   }
 
+  applyDiffAction(action,diffId){
+   const d=this.draft;if(!d)return
+   const items=d.chapterDiffs?.[this.chapter]||[]
+   if(action==='accept-all-chapter-diffs'){
+    if(!items.length)return
+    items.forEach(item=>{item.status='accepted'})
+    d.chapters[this.chapter]=M.composeChapterFromDiffs(d,this.chapter)
+    delete d.chapterHtml[this.chapter]
+    d.richEditedChapterIds=(d.richEditedChapterIds||[]).filter(id=>id!==this.chapter)
+    d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]
+    this.log('全部采纳本章推荐',`共采纳 ${items.length} 处修订`,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title})
+    this.notice=`已全部采纳本章 ${items.length} 处推荐修订，并自动锁定本章`
+   }else{
+    const item=items.find(x=>x.id===diffId);if(!item)return
+    item.status=action==='accept-diff'?'accepted':'reverted'
+    d.chapters[this.chapter]=M.composeChapterFromDiffs(d,this.chapter)
+    delete d.chapterHtml[this.chapter]
+    d.richEditedChapterIds=(d.richEditedChapterIds||[]).filter(id=>id!==this.chapter)
+    d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]
+    this.log(action==='accept-diff'?'采纳单条修订':'还原单条原稿',item.title,{object:M.chapterDefs(d).find(c=>c.id===this.chapter)?.title})
+   }
+   this.save();this.render()
+  }
   invalidateGeneratedOnly(){if(this.draft?.generated)this.draft.generated=false}
-  markEdited(){const d=this.draft;d.editedChapterIds=[...new Set([...(d.editedChapterIds||[]),this.chapter])];d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]}
+  markEdited(fromRich=false){
+   const d=this.draft
+   d.editedChapterIds=[...new Set([...(d.editedChapterIds||[]),this.chapter])]
+   d.lockedChapterIds=[...new Set([...(d.lockedChapterIds||[]),this.chapter])]
+   if(fromRich)d.richEditedChapterIds=[...new Set([...(d.richEditedChapterIds||[]),this.chapter])]
+  }
 
   async uploadEvidenceFile(file,kind){
    if(this.busy)return
+   const d=this.draft
+   if(kind==='benchmark'&&(d.benchmarkIds||[]).length>=(M.MAX_BENCHMARKS||3)){
+    this.show(`其他人培参考已达 ${M.MAX_BENCHMARKS||3} 份上限，请先取消勾选一份后再上传`,true)
+    return
+   }
    this.busy=true;this.render()
    try{
     const parsed=await F.read(file)
     if(!this.isConnected)return
-    const d=this.draft
     if(kind==='standard'){
-     const item={id:M.uid('cstd'),title:file.name.replace(/\.[^.]+$/,''),shortTag:file.name.replace(/\.[^.]+$/,'').slice(0,10),source:file.name,section:'本地上传标准',code:'校标',level:d.level,year:d.year||'2026',kind:'上传标准',text:parsed.text.slice(0,260),custom:true,uploadedAt:new Date().toISOString()}
+     const cleanName=file.name.replace(/\.[^.]+$/,'')
+     const item={id:M.uid('cstd'),title:cleanName,shortTag:cleanName.slice(0,14),source:file.name,section:'本地上传标准',code:'校标',level:d.level,year:d.year||'2026',kind:'上传标准',text:parsed.text.slice(0,260),custom:true,uploadedAt:new Date().toISOString()}
      d.customStandards=[...(d.customStandards||[]),item]
      d.standardIds=[...new Set([...(d.standardIds||[]),item.id])]
+     d.standardId=d.standardIds[0]||''
      this.log('上传校标/教学标准',file.name)
      this.notice=`已上传并挂载标准文件「${item.title}」`
     }else{
-     const item={id:M.uid('cbm'),name:file.name.replace(/\.[^.]+$/,''),school:file.name.replace(/\.[^.]+$/,'').slice(0,12),major:d.major,year:d.year||'2025',type:M.undergraduate(d)?'本科':'高职专科',summary:parsed.text.replace(/\s+/g,' ').slice(0,90),text:parsed.text.slice(0,600),custom:true,uploadedAt:new Date().toISOString()}
+     const cleanName=file.name.replace(/\.[^.]+$/,'')
+     const item={id:M.uid('cbm'),name:cleanName,school:cleanName.slice(0,24),major:d.major,year:d.year||'2025',type:M.undergraduate(d)?'本科':'高职专科',summary:parsed.text.replace(/\s+/g,' ').slice(0,90),text:parsed.text.slice(0,600),custom:true,uploadedAt:new Date().toISOString()}
      d.customBenchmarks=[...(d.customBenchmarks||[]),item]
-     d.benchmarkIds=[...new Set([...(d.benchmarkIds||[]),item.id])]
+     d.benchmarkIds=[...new Set([...(d.benchmarkIds||[]),item.id])].slice(0,M.MAX_BENCHMARKS||3)
      this.log('上传他校人培方案',file.name)
      this.notice=`已上传并挂载他校人培「${item.name}」`
     }
@@ -599,12 +741,18 @@
    if(el.dataset.stdCheck){
     const id=el.dataset.stdCheck
     d.standardIds=el.checked?[...new Set([...(d.standardIds||[]),id])]:(d.standardIds||[]).filter(x=>x!==id)
-    if(d.standardIds.length)d.standardId=d.standardIds[0]
+    d.standardId=d.standardIds[0]||''
     this.save();this.render();return
    }
    if(el.dataset.bmCheck){
     const id=el.dataset.bmCheck
-    d.benchmarkIds=el.checked?[...new Set([...(d.benchmarkIds||[]),id])]:(d.benchmarkIds||[]).filter(x=>x!==id)
+    const cur=d.benchmarkIds||[]
+    if(el.checked&&!cur.includes(id)&&cur.length>=(M.MAX_BENCHMARKS||3)){
+     el.checked=false
+     this.show(`其他人培参考最多选择 ${M.MAX_BENCHMARKS||3} 份，请先取消一份再换选`,true)
+     this.render();return
+    }
+    d.benchmarkIds=el.checked?[...new Set([...cur,id])]:cur.filter(x=>x!==id)
     this.save();this.render();return
    }
    if(el.dataset.toggleCourseSug){
@@ -639,9 +787,16 @@
      d.region=el.value
     }else if(['name','year','level','years','direction','templateId'].includes(key)){if(String(d[key])===el.value)return;d[key]=key==='years'?Number(el.value):el.value}else return
     if(key==='level'){
-     if(!M.majorOptions(d).some(m=>m.code===d.code&&m.name===d.major)){d.major=M.majorOptions(d)[0]?.name||'智能建造工程';d.code=M.majorOptions(d)[0]?.code||'240302'}
+     const prevMajor=d.major||''
+     const options=M.majorOptions(d)
+     const exact=options.find(m=>m.code===d.code&&m.name===prevMajor)||options.find(m=>m.name===prevMajor)
+     const core=prevMajor.replace(/(?:工程技术|工程|技术|专业)$/,'')
+     const similar=!exact&&core.length>=4?options.find(m=>m.name===core||m.name.includes(core)||(m.name.length>=4&&core.includes(m.name))):null
+     if(exact){d.major=exact.name;d.code=exact.code}
+     else if(similar){d.major=similar.name;d.code=similar.code;this.notice=`已按新学历层次自动匹配相近专业：${similar.name}（${similar.code}）`}
+     else{d.major='';d.code='';this.notice='当前学历层次下无同名专业，请在「专业名称」中重新选择'}
      d.templateId=M.undergraduate(d)?'undergraduate-school':'vocational-2025'
-     d.standardIds=M.recommendedStandardIds(d);d.standardId=d.standardIds[0]
+     d.standardIds=M.recommendedStandardIds(d);d.standardId=d.standardIds[0]||''
      if(M.undergraduate(d))delete d.chapters.occupation
     }
     if(key==='level'||key==='templateId'){delete d.chapterOutline;d.removedChapters=[]}
@@ -655,7 +810,7 @@
     const selected=d.jobIds.includes(el.dataset.job);if(selected===el.checked)return
     d.jobIds=el.checked?[...new Set([...d.jobIds,el.dataset.job])]:d.jobIds.filter(id=>id!==el.dataset.job)
     M.syncBlueprintRelations(d)
-    this.log(el.checked?'关联产业岗位':'移除关联岗位',D.jobs.find(j=>j.id===el.dataset.job)?.name||el.dataset.job)
+    this.log(el.checked?'关联产业岗位':'移除关联岗位',M.allJobs(d).find(j=>j.id===el.dataset.job)?.name||el.dataset.job)
    }else if(el.dataset.course && el.type==='checkbox'){
     const selected=d.courseIds.includes(el.dataset.course);if(selected===el.checked)return
     d.courseIds=el.checked?[...new Set([...d.courseIds,el.dataset.course])]:d.courseIds.filter(id=>id!==el.dataset.course)
@@ -679,7 +834,7 @@
    if(el.matches('[data-editor]')){
     this.trackChapterChange()
     if(el.isContentEditable)R.setChapter(this.draft,this.chapter,el.innerHTML);else this.draft.chapters[this.chapter]=el.value
-    this.pendingTextSave=true;this.markEdited();clearTimeout(this.saveTimer)
+    this.pendingTextSave=true;this.markEdited(true);clearTimeout(this.saveTimer)
     this.saveTimer=setTimeout(()=>{const ok=this.save();const status=this.querySelector('[data-save-status]');if(status)status.textContent=ok?'已自动保存并锁定本章 · '+V.stamp(new Date().toISOString()):this.error},350);return
    }
    if(el.matches('[data-prompt]'))this.prompt=el.value
@@ -697,7 +852,7 @@
   }
   saveRich(){
    const editor=this.querySelector('[data-editor][contenteditable]');if(!editor||!this.draft)return
-   this.trackChapterChange();R.setChapter(this.draft,this.chapter,editor.innerHTML);this.markEdited();this.pendingTextSave=true
+   this.trackChapterChange();R.setChapter(this.draft,this.chapter,editor.innerHTML);this.markEdited(true);this.pendingTextSave=true
   }
   formatRich(command,value=null){
    if(this.editorView!=='rich'||this.revisionOperation?.phase==='apply')return
@@ -815,7 +970,7 @@
    const stds=M.selectedStandards(d),jobs=M.selectedJobs(d),bms=M.selectedBenchmarks(d)
    const sources=[
     stds[0]?{kind:'standard',label:stds[0].shortTag||stds[0].code||'标准',refId:stds[0].id,excerpt:stds[0].text}:null,
-    jobs[0]?{kind:'industry',label:jobs[0].name.slice(0,9),refId:jobs[0].id,excerpt:jobs[0].occupation}:null,
+    jobs[0]?{kind:'industry',label:M.jobShortLabel(jobs[0]),refId:jobs[0].id,excerpt:jobs[0].occupation}:null,
     bms[0]?{kind:'benchmark',label:`${bms[0].school}${bms[0].year||''}`,refId:bms[0].id,excerpt:bms[0].summary}:null
    ].filter(Boolean)
    d.chapterDiffs=d.chapterDiffs||{}
@@ -848,7 +1003,7 @@
    if(event.key==='Escape'&&this.recordDialog){event.preventDefault();this.closeRecords();return}
    if(event.key==='Escape'&&this.managingChapters){event.preventDefault();this.managingChapters=false;this.render();return}
    if(event.key==='Escape'&&this.querySelector('[data-rich-table-overlay]')){event.preventDefault();this.querySelector('[data-rich-table-overlay]').remove();this.restoreSelection();return}
-   if(event.key==='Escape'&&(this.infoDrawer||this.parseAuditDrawer||this.jobsDrawer||this.coursesDrawer||this.matrixModal||this.regenConfirmModal||this.publishModal||this.drawer||this.relation||this.newCourse)){
+   if(event.key==='Escape'&&(this.infoDrawer||this.parseAuditDrawer||this.jobsDrawer||this.coursesDrawer||this.matrixModal||this.regenConfirmModal||this.diffOverwriteConfirm||this.publishModal||this.drawer||this.relation||this.newCourse)){
     this.closeAllOverlays();this.render();this.returnFocus?.focus();return
    }
   }

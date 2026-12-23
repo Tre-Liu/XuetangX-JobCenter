@@ -19,7 +19,7 @@ test('AI assistant launchers are available in Vue and static fallback', () => {
 })
 
 test('Vue renders hot-job analysis as an inline research page', () => {
-  assert.match(appVue, /currentJobResearchTab === 'analysis'[\s\S]*<HotJobAnalysisPage\s*\/>/)
+  assert.match(appVue, /currentJobResearchTab === 'analysis'[\s\S]*<HotJobAnalysisPage\b[^>]*\/>/)
   assert.match(hotJobAnalysisPage, /class="hot-job-analysis-page"/)
   assert.doesNotMatch(appVue, /class="dialog-backdrop ai-analysis-backdrop"/)
   assert.doesNotMatch(hotJobAnalysisPage, /aria-modal="true"|ai-analysis-close/)

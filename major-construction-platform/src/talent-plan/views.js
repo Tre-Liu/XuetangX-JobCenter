@@ -28,7 +28,7 @@
  }).join('')}</nav>`
 
  const evidencePills = d => {
-  const stds = (d.standardIds||[]).length || (d.standardId ? 1 : 0)
+  const stds = Array.isArray(d.standardIds) ? d.standardIds.length : (d.standardId ? 1 : 0)
   const jobs = (d.jobIds||[]).length
   const bms = (d.benchmarkIds||[]).length
   return `<div class="tp-ev-lights" aria-label="已挂载三大依据状态">
@@ -178,14 +178,14 @@
 
   return `<div class="tp-stage tp-step1">
    <div class="tp-identity-bar" role="region" aria-label="方案身份胶囊条">
-    <div class="tp-identity-summary">
+    <div class="tp-identity-summary" title="${e(`${d.name} · ${d.code} · ${d.level} · ${d.year}级 ${d.years}年制 · ${d.region} · ${template(d).name}(${defs.length}章)`)}">
      <span class="tp-id-badge">方案身份</span>
      <strong>${e(d.name)}</strong>
-     <span class="tp-id-sep">·</span><span>${e(d.code)}</span>
+     <span class="tp-id-sep">·</span><span>${e(d.code||'未选专业')}</span>
      <span class="tp-id-sep">·</span><span>${e(d.level)}</span>
      <span class="tp-id-sep">·</span><span>${e(d.year)}级 ${d.years}年制</span>
      <span class="tp-id-sep">·</span><span>${e(d.region)}</span>
-     <span class="tp-id-sep">·</span><span>${e(template(d).name)}(${defs.length}章)</span>
+     <span class="tp-id-framework"><span class="tp-id-sep">·</span><span>${e(template(d).name)}(${defs.length}章)</span></span>
     </div>
     <div class="tp-identity-actions">
      ${button('open-info-drawer',icon('sliders',14)+' 调整基础信息','sm')}
@@ -263,20 +263,20 @@
     <!-- 📊 产业数据卡 -->
     <section class="tp-ev-card industry" aria-label="产业数据依据">
      <header>
-      <div class="tp-ev-card-title"><span class="tp-ev-icon">📊</span><div><h4>产业数据</h4><small>直连产教模型 · 区域高需岗位群</small></div></div>
+      <div class="tp-ev-card-title"><span class="tp-ev-icon">📊</span><div><h4>产业数据</h4><small>产教模型 · 区域高需岗</small></div></div>
       <span class="tp-ev-count">已选 ${jobs.length} 岗 · ${coreAbilityCount} 项能力</span>
      </header>
      <div class="tp-ev-list">
       ${jobs.length ? jobs.map(j=>`<div class="tp-ev-job-row">
        <button type="button" class="tp-ev-job-main" data-tp="job-detail" data-id="${e(j.id)}" title="点击查看典型工作任务与核心能力">
         <strong>${e(j.name)}</strong>
-        <small>${e(j.group||j.occupation)} · ${j.tasks.length} 项任务 · 6 项核心能力焦点</small>
+        <small>${e(j.group||j.occupation)} · ${(j.tasks||[]).length} 项任务 · ${M.jobCoreAbilities(j).length} 项核心能力</small>
        </button>
        ${button('remove-job','×','icon sm',`data-id="${e(j.id)}" aria-label="移除${e(j.name)}"`)}
       </div>`).join('') : `<div class="tp-ev-empty">暂未选择产业岗位，点击下方按钮从产教模型刷新或展开挑选</div>`}
      </div>
      <footer>
-      ${button('open-jobs-drawer',`展开调整岗位 (${D.jobs.length})`,'sm tp-ev-action-btn')}
+      ${button('open-jobs-drawer',`展开调整岗位 (${M.allJobs(d).length})`,'sm tp-ev-action-btn')}
       ${button('refresh-industry-jobs',icon('refresh',13)+' 从产教模型刷新','sm link')}
      </footer>
     </section>
@@ -284,21 +284,26 @@
     <!-- 🏛️ 其他人培卡 -->
     <section class="tp-ev-card benchmark" aria-label="其他人培依据">
      <header>
-      <div class="tp-ev-card-title"><span class="tp-ev-icon">🏛️</span><div><h4>其他人培</h4><small>直连方案调研/比对标杆库</small></div></div>
-      <span class="tp-ev-count">已选 ${selBmIds.size} 份</span>
+      <div class="tp-ev-card-title"><span class="tp-ev-icon">🏛️</span><div><h4>其他人培</h4><small>方案调研/比对标杆库</small></div></div>
+      <span class="tp-ev-count">已选 ${selBmIds.size}/${M.MAX_BENCHMARKS||3} 份</span>
      </header>
+     ${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'<div class="tp-ev-limit-tip" role="status">已达 3 份上限，可先取消一份再换选</div>':''}
      <div class="tp-ev-list">
-      ${benchmarks.map(b=>`<label class="tp-ev-item ${selBmIds.has(b.id)?'selected':''}">
-       <input type="checkbox" data-bm-check="${e(b.id)}" ${selBmIds.has(b.id)?'checked':''}>
-       <div class="tp-ev-item-body">
-        <strong>${e(b.school)} · ${e(b.major)}</strong>
-        <small>${e(b.year||'2025')}版 · ${e(b.type)} · ${e((b.summary||'').slice(0,32))}</small>
-       </div>
-       ${b.custom ? button('remove-custom-bm','×','icon sm',`data-id="${e(b.id)}" aria-label="移除${e(b.name)}"`) : ''}
-      </label>`).join('')}
+      ${benchmarks.map(b=>{
+       const checked = selBmIds.has(b.id)
+       const limitLocked = !checked && selBmIds.size >= (M.MAX_BENCHMARKS || 3)
+       return `<label class="tp-ev-item ${checked?'selected':''} ${limitLocked?'is-limit-locked':''}">
+        <input type="checkbox" data-bm-check="${e(b.id)}" ${checked?'checked':''} ${limitLocked?'disabled':''}>
+        <div class="tp-ev-item-body">
+         <strong>${e(b.school)} · ${e(b.major)}</strong>
+         <small>${e(b.year||'2025')}版 · ${e(b.type)} · ${e((b.summary||'').slice(0,32))}</small>
+        </div>
+        ${b.custom ? button('remove-custom-bm','×','icon sm',`data-id="${e(b.id)}" aria-label="移除${e(b.name)}"`) : ''}
+       </label>`
+      }).join('')}
      </div>
      <footer>
-      <label class="tp-btn sm tp-ev-action-btn">＋ 上传他校人培<input type="file" accept=".pdf,.docx,.txt" data-upload-benchmark hidden></label>
+      <label class="tp-btn sm tp-ev-action-btn ${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'is-disabled':''}" title="${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'已达 3 份上限，请先取消一份再上传':'上传本地他校人培方案'}">＋ 上传他校人培<input type="file" accept=".pdf,.docx,.txt" data-upload-benchmark hidden></label>
      </footer>
     </section>
    </div>
@@ -371,7 +376,7 @@
      <span class="tp-acc-chevron">${openPanels.courses?'▾':'▸'}</span>
     </button>
     ${openPanels.courses ? `<div class="tp-accordion-body">
-     <div class="tp-coverage-card" data-coverage-bar>
+     ${cov.total > 0 ? `<div class="tp-coverage-card" data-coverage-bar>
       <div class="tp-coverage-top">
        <div>
         <span class="tp-cov-label">岗课核心能力覆盖率${blankMode?'（规划预览）':'（采纳对比）'}</span>
@@ -387,7 +392,15 @@
        <div class="tp-cov-projected" style="width:${cov.projectedPct}%"></div>
        ${!blankMode ? `<div class="tp-cov-baseline" style="width:${cov.baselinePct}%"></div>` : ''}
       </div>
-     </div>
+     </div>` : `<div class="tp-coverage-card tp-coverage-no-jobs" data-coverage-bar>
+      <div class="tp-coverage-top">
+       <div>
+        <span class="tp-cov-label">标准与标杆驱动模式（未挂载产业岗位）</span>
+        <div class="tp-cov-numbers"><span>当前按所选标准文件与标杆院校体系生成课程建议；如需开启岗课能力覆盖率核算，可补充关联岗位。</span></div>
+       </div>
+       ${button('open-jobs-drawer','＋ 补充核心岗位','primary-outline sm')}
+      </div>
+     </div>`}
 
      ${renderCourseGroup(blankMode ? '规划核心专业课程' : '建议新增课程', 'add', addItems)}
      ${renderCourseGroup(blankMode ? '规划特色与实践模块' : '建议升级替换课程', 'upgrade', upgItems)}
@@ -424,7 +437,7 @@
    <!-- 面板 3：已关联岗位与核心能力焦点 -->
    <section class="tp-accordion ${openPanels.jobs?'open':''}">
     <button type="button" class="tp-accordion-trigger" data-tp="toggle-panel" data-panel-key="jobs" aria-expanded="${!!openPanels.jobs}">
-     <div><strong>3. 已关联岗位与核心能力焦点</strong><small>${cov.perJob.length} 个核心岗位 · 覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力</small></div>
+     <div><strong>3. 已关联岗位与核心能力焦点</strong><small>${cov.total > 0 ? `${cov.perJob.length} 个核心岗位 · 覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力` : '暂未挂载产业岗位（点击展开补充）'}</small></div>
      <span class="tp-acc-chevron">${openPanels.jobs?'▾':'▸'}</span>
     </button>
     ${openPanels.jobs ? `<div class="tp-accordion-body">
@@ -526,8 +539,8 @@
   const keptChapters = defs.filter(x => !keyChapters.some(k => k.id === x.id))
   const showKept = !!s.showKeptChapters || keptChapters.some(x => x.id === c.id)
 
-  // View mode: 'diff' | 'compare' | 'rich'
-  let viewMode = s.editorView || 'diff'
+  // View mode: 'diff' | 'compare' | 'rich' (supports legacy editing/compare flags for tests)
+  let viewMode = s.editorView || (s.editing ? 'rich' : s.compare ? 'compare' : 'diff')
   if (blankMode && viewMode === 'compare') viewMode = 'diff'
   if (readonly && viewMode === 'rich') viewMode = 'diff'
 
@@ -547,15 +560,17 @@
 
   return `<div class="tp-editor ${readonly?'readonly':''} ${s.rightPaneCollapsed?'right-collapsed':''}">
    <div class="tp-editor-top" ${inert}>
-    <div>
-     <span class="tp-eyebrow">${icon('file',14)} ${readonly?'建设成果 · 归档版本':'Step 3 · 溯源精修与同步发布'}</span>
-     <h2>${e(d.name)}</h2>
-     <p>${e(d.level)} · ${defs.length} 章 · 岗课核心能力覆盖率 <b>${cov.projectedPct}%</b>（${cov.projectedCovered}/${cov.total}） · 已采纳 ${acceptedDiffCount}/${allDiffItems.length} 处修订</p>
+    <div class="tp-editor-top-info">
+     <div class="tp-editor-top-title">
+      <span class="tp-eyebrow-pill">${readonly?'归档版本':'Step 3'}</span>
+      <h2>${e(d.name)}</h2>
+     </div>
+     <p>${e(d.level)} · ${defs.length} 章 · ${cov.total>0?`岗课覆盖率 <b>${cov.projectedPct}%</b>（${cov.projectedCovered}/${cov.total}）`:'标准与标杆体系驱动'} · 已采纳 ${acceptedDiffCount}/${allDiffItems.length} 处</p>
     </div>
     <div class="tp-actions">
-     ${button('export-docx','导出 Word (.docx)','sm')}
-     ${button('export-compare-report','导出修订对比报告','sm')}
-     ${!readonly ? button('open-publish-modal','发布并同步至建设成果','primary') : button('revise-result','基于本版修订','primary')}
+     ${button('export-docx','导出 Word','sm')}
+     ${button('export-compare-report','导出对比报告','sm')}
+     ${!readonly ? button('open-publish-modal','发布并同步至建设成果','primary sm') : button('revise-result','基于本版修订','primary sm')}
     </div>
    </div>
 
@@ -570,7 +585,7 @@
      </button>`).join('')}
      ${keptChapters.length ? `
       <button type="button" class="tp-chap-fold-toggle" data-tp="toggle-kept-chapters" aria-expanded="${showKept}">
-       <span>常规沿用章节 (${keptChapters.length})</span><i>${showKept?'▾':'▸'}</i>
+       <span>常规沿用章节 (${keptChapters.length})</span><span class="tp-fold-arrow" aria-hidden="true">${showKept?'▾':'▸'}</span>
       </button>
       ${showKept ? `<div class="tp-chap-kept-list">${keptChapters.map(x=>`<button type="button" data-chapter="${e(x.id)}" class="tp-chap-btn is-kept ${c.id===x.id?'selected':''}" aria-current="${c.id===x.id?'page':'false'}"><span class="tp-chap-title">${e(x.title)}</span></button>`).join('')}</div>` : ''}
      ` : ''}
@@ -582,15 +597,15 @@
       <div class="tp-doc-title">
        ${badge('第 '+(defs.indexOf(c)+1)+' 章','blue')}
        <h3>${e(c.title)}</h3>
-       ${lockedSet.has(c.id)?'<span class="tp-locked-pill">🔒 已人工精修锁定</span>':''}
+       ${lockedSet.has(c.id)?'<span class="tp-locked-pill">🔒 已精修</span>':''}
       </div>
       <div class="tp-view-switch" role="tablist" aria-label="视图切换">
        <button type="button" role="tab" aria-selected="${viewMode==='diff'}" class="${viewMode==='diff'?'active':''}" data-tp="editor-view" data-view="diff">修订痕迹</button>
        ${!blankMode ? `<button type="button" role="tab" aria-selected="${viewMode==='compare'}" class="${viewMode==='compare'?'active':''}" data-tp="editor-view" data-view="compare">原稿对照</button>` : ''}
-       ${!readonly ? `<button type="button" role="tab" aria-selected="${viewMode==='rich'}" class="${viewMode==='rich'?'active':''}" data-tp="editor-view" data-view="rich">净稿编辑（富文本）</button>` : ''}
+       ${!readonly ? `<button type="button" role="tab" aria-selected="${viewMode==='rich'}" class="${viewMode==='rich'?'active':''}" data-tp="editor-view" data-view="rich">净稿编辑</button>` : ''}
       </div>
       <div class="tp-actions">
-       ${!readonly && diffs.length ? button('accept-all-chapter-diffs','✓ 全部采纳本章推荐','primary-outline sm') : ''}
+       ${!readonly && viewMode==='diff' && diffs.length ? button('accept-all-chapter-diffs','✓ 全部采纳','primary-outline sm') : ''}
        ${!readonly ? button('toggle-right-pane',icon('panelRight',15)+(s.rightPaneCollapsed?' 展开助手':''),'sm','title="收起或展开右侧智能体与依据库"') : ''}
       </div>
      </header>
@@ -608,6 +623,7 @@
        <div class="tp-editor-status" data-save-status>修改自动保存至本机，并自动锁定本章防止重算覆盖</div>
       ` : `
        <div class="tp-diff-canvas">
+        ${(d.richEditedChapterIds||[]).includes(c.id) ? `<div class="tp-rich-edit-guard" role="status">⚠️ 本章已在「净稿编辑」中存在人工精修正文；如在下方执行采纳或还原操作，系统会弹出二次确认防止误覆盖。</div>` : ''}
         <div class="tp-chapter-rule">${icon('shield',16)}<div><strong>本章依据提示</strong><p>${e(M.chapterRules(d,c.id)[0])}</p></div></div>
         ${diffs.length ? diffs.map(item=>`<article class="tp-diff-card status-${e(item.status||'pending')}" data-diff-id="${e(item.id)}">
          <header>
@@ -713,15 +729,16 @@
   if (!s.jobsDrawer || !s.state.draft) return ''
   const d = s.state.draft
   const q = (s.queries.jobs || '').toLowerCase()
-  const list = D.jobs.filter(j => (!q || [j.name, j.group, j.occupation].join(' ').toLowerCase().includes(q)) && (!s.jobGroup || j.group === s.jobGroup))
+  const pool = M.allJobs(d)
+  const list = pool.filter(j => (!q || [j.name, j.group, j.occupation].join(' ').toLowerCase().includes(q)) && (!s.jobGroup || j.group === s.jobGroup))
   return `<div class="tp-overlay" data-overlay><section class="tp-drawer tp-drawer-wide" role="dialog" aria-modal="true" aria-label="调整关联产业岗位" tabindex="-1">
-   <header><div>${badge('📊 产教模型岗位库','green')}<h2>展开调整产业岗位（已选 ${d.jobIds.length}/${D.jobs.length}）</h2></div>${button('close-overlay','×','icon','aria-label="关闭"')}</header>
+   <header><div>${badge('📊 产教模型岗位库','green')}<h2>展开调整产业岗位（已选 ${d.jobIds.length}/${pool.length}）</h2></div>${button('close-overlay','×','icon','aria-label="关闭"')}</header>
    <div class="tp-drawer-body">
-    <div class="tp-toolbar">${search('jobs',s.queries.jobs||'','搜索岗位名称或职业')}<select data-filter="jobGroup" aria-label="按岗位群筛选"><option value="">全部岗位群</option>${[...new Set(D.jobs.map(j=>j.group))].filter(Boolean).map(g=>`<option ${s.jobGroup===g?'selected':''}>${e(g)}</option>`).join('')}</select></div>
+    <div class="tp-toolbar">${search('jobs',s.queries.jobs||'','搜索岗位名称或职业')}<select data-filter="jobGroup" aria-label="按岗位群筛选"><option value="">全部岗位群</option>${[...new Set(pool.map(j=>j.group))].filter(Boolean).map(g=>`<option ${s.jobGroup===g?'selected':''}>${e(g)}</option>`).join('')}</select></div>
     <div class="tp-drawer-job-list">
      ${list.map(j=>`<label class="tp-drawer-job-row ${d.jobIds.includes(j.id)?'selected':''}">
       <input type="checkbox" data-job="${e(j.id)}" ${d.jobIds.includes(j.id)?'checked':''}>
-      <div><strong>${e(j.name)}</strong><small>${e(j.group||j.occupation)} · ${j.tasks.length} 项典型任务 · ${j.abilities.length} 项岗位能力</small></div>
+      <div><strong>${e(j.name)}${j.custom?' <em class="tp-custom-job-tag">热门带入</em>':''}</strong><small>${e(j.group||j.occupation)} · ${(j.tasks||[]).length} 项典型任务 · ${(j.abilities||[]).length} 项岗位能力</small></div>
       ${button('job-detail','查看能力','link sm',`data-id="${e(j.id)}"`)}
      </label>`).join('') || empty('未找到匹配岗位')}
     </div>
@@ -835,6 +852,26 @@
   </section></div>`
  }
 
+ const diffOverwriteModal = s => {
+  const c = s.diffOverwriteConfirm
+  if (!c) return ''
+  const label = c.action === 'accept-all-chapter-diffs' ? '全部采纳本章推荐' : c.action === 'revert-diff' ? '还原单条原稿' : '采纳单条修订'
+  return `<div class="tp-overlay"><section class="tp-dialog tp-dialog-sm" role="dialog" aria-modal="true" aria-labelledby="tp-overwrite-title" tabindex="-1">
+   <header><div><span class="tp-eyebrow">净稿保护确认</span><h2 id="tp-overwrite-title">确认覆盖净稿人工修改？</h2></div>${button('close-overlay','×','icon','aria-label="关闭"')}</header>
+   <div class="tp-dialog-scroll tp-regen-body">
+    <p>检测到「<strong>${e(c.chapterTitle)}</strong>」已在「净稿编辑」中存在人工精修正文。</p>
+    <p class="tp-muted">继续执行「<b>${e(label)}</b>」将依据修订痕迹重新合成并替换当前净稿内容。如需保留手改文字，请点取消并回到「净稿编辑」。</p>
+   </div>
+   <footer>
+    <span>防止误覆盖手改正文</span>
+    <div>
+     ${button('close-overlay','取消')}
+     ${button('confirm-diff-overwrite','确认替换本章正文','primary')}
+    </div>
+   </footer>
+  </section></div>`
+ }
+
  const publishModal = s => {
   if (!s.publishModal || !s.state.draft) return ''
   const d = s.state.draft
@@ -843,16 +880,17 @@
   const curVer = levelsApi?.currentVersion?.() || { id: 'v2026', name: '2026版本', levels: [{ id: 'v2026-general', name: '普通班' }, { id: 'v2026-apprentice', name: '现代学徒制班' }] }
   const levelOptions = curVer.levels || []
   const cov = M.computeCoverage(d)
+  const formatLevelOpt = l => (l.type && l.type !== l.name) ? `${l.name}（${l.type}）` : l.name
   return `<div class="tp-overlay"><section class="tp-dialog tp-publish-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-publish-title" tabindex="-1">
    <header><div><span class="tp-eyebrow">发布与成果回写闭环</span><h2 id="tp-publish-title">发布并同步至建设成果</h2></div>${button('close-overlay','×','icon','aria-label="关闭"')}</header>
    <div class="tp-dialog-scroll tp-publish-body">
     <div class="tp-publish-summary">
      <strong>${e(d.name)}</strong>
-     <span>${e(d.level)} · 岗课核心能力覆盖率 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）· 已确认 ${cov.confirmedRelations} 条支撑关系</span>
+     <span>${e(d.level)} · ${cov.total>0?`岗课核心能力覆盖率 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）· 已确认 ${cov.confirmedRelations} 条支撑关系`:'标准与标杆体系驱动修订方案'}</span>
     </div>
     <div class="tp-grid-2">
      <label class="tp-field"><span>目标方案版本名</span><input type="text" data-publish-field="versionName" value="${e(pm.versionName)}" placeholder="如：2026版本"></label>
-     <label class="tp-field"><span>目标培养班型</span><select data-publish-field="levelId" aria-label="目标培养班型">${levelOptions.map(l=>`<option value="${e(l.id)}" ${pm.levelId===l.id?'selected':''}>${e(l.name)}（${e(l.type||l.name)}）</option>`).join('')}</select></label>
+     <label class="tp-field"><span>目标培养班型</span><select data-publish-field="levelId" aria-label="目标培养班型">${levelOptions.map(l=>`<option value="${e(l.id)}" ${pm.levelId===l.id?'selected':''}>${e(formatLevelOpt(l))}</option>`).join('')}</select></label>
     </div>
     <div class="tp-publish-checks">
      <label><input type="checkbox" data-publish-check="saveSnapshot" ${pm.saveSnapshot?'checked':''}><div><strong>保存归档文档快照</strong><small>保留不可变归档版本，支持随时追溯、对比与二次修订</small></div></label>
@@ -875,7 +913,8 @@
  }
 
  const drawer=s=>{
-  const j=D.jobs.find(j=>j.id===s.drawer?.jobId),course=M.courseCatalog(s.viewResult||s.state.draft||{}).find(c=>c.id===s.drawer?.courseId)
+  const d=s.viewResult||s.state.draft||{}
+  const j=M.allJobs(d).find(j=>j.id===s.drawer?.jobId),course=M.courseCatalog(d).find(c=>c.id===s.drawer?.courseId)
   if(!j&&!course)return ''
   return `<div class="tp-overlay" data-overlay><section class="tp-drawer" role="dialog" aria-modal="true" aria-label="${e(j?j.name:course.name)}详情" tabindex="-1"><header><div>${badge(j?'📊 专业岗位库':'教务课程库',j?'green':'blue')}<h2>${e(j?j.name:course.name)}</h2></div>${button('close-overlay','×','icon','aria-label="关闭详情"')}</header><div class="tp-drawer-body">${j?`<div class="tp-info">${e(j.occupation)} · ${e(j.occupationCode)}<br>来源：${e(j.source)} · ${e(j.evidence)}</div><h3>核心能力焦点 <span>${M.jobCoreAbilities(j).length}项</span></h3><div class="tp-tags">${M.jobCoreAbilities(j).map(a=>`<span class="green" title="${e(a.definition)}">${e(a.name)}</span>`).join('')}</div><h3>典型工作任务 <span>${j.tasks.length}项</span></h3>${j.tasks.map(t=>`<article class="tp-task-detail"><h4>${e(t.name)}</h4><p>${e(t.description)}</p><div class="tp-tags">${t.abilities.slice(0,8).map(a=>`<span>${e(a)}</span>`).join('')}</div></article>`).join('')}`:`<dl class="tp-description">${[['录入来源',course.source||'教务课程库'],['课程代码',course.code],['开课单位',course.college],['课程类型',course.type],['学分',course.credits],['开课学期',course.semester]].map(([k,v])=>`<div><dt>${k}</dt><dd>${e(v)}</dd></div>`).join('')}</dl>`}</div></section></div>`
  }
@@ -922,7 +961,7 @@
  const review = step2
 
  root.TalentPlanViews={
-  recordDialog,chapterDialog,infoDrawer,parseAuditDrawer,jobsDrawer,coursesDrawer,matrixModal,regenConfirmModal,publishModal,
+  recordDialog,chapterDialog,infoDrawer,parseAuditDrawer,jobsDrawer,coursesDrawer,matrixModal,regenConfirmModal,diffOverwriteModal,publishModal,
   icon,button,badge,header,stepper,home,setup,step2,jobs,courses,matrix,review,editor,revisionAssistant,results,drawer,courseDialog,relationDialog,stamp
  }
 })(globalThis)

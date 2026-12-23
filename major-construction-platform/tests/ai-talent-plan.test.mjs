@@ -23,9 +23,11 @@ test('file validation rejects unsupported, empty and over-limit files',()=>{
 })
 test('draft cannot advance without a source, a job or a course',()=>{
  const d=M.createDraft('upload'); assert.ok(M.validateStep(d,1))
- d.source={text:'源正文',chapters:{},recognized:0};assert.equal(M.validateStep(d,1),'')
- assert.ok(M.validateStep(d,2)); d.jobIds=[D.jobs[0].id];assert.equal(M.validateStep(d,2),'')
- assert.ok(M.validateStep(d,3))
+ d.source={text:'源正文',chapters:{},recognized:0}; assert.equal(M.validateStep(d,1),'')
+ d.standardIds=[]; d.standardId=''; d.jobIds=[]; d.benchmarkIds=[]
+ assert.ok(M.validateStep(d,1), '0 evidence must block Step 1')
+ assert.ok(M.validateStep(d,2), '0 evidence must block Step 2')
+ d.jobIds=[D.jobs[0].id]; assert.equal(M.validateStep(d,1),''); assert.equal(M.validateStep(d,2),'')
 })
 test('matching creates candidates only; no candidate counts as confirmed coverage',()=>{
  const d=draft();d.relations=M.match(d)

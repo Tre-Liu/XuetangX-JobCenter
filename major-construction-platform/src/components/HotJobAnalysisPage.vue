@@ -10,7 +10,17 @@ import { aiHotJobAnalysisAdvice } from '../mock/decision-center'
 type AiAnalysisTabKey = 'goals' | 'requirements' | 'courses'
 
 const emit = defineEmits<{
-  bringToTalentPlan: [payload: { jobNames: string[]; title: string }]
+  bringToTalentPlan: [payload: {
+    jobNames: string[]
+    jobs: Array<{
+      name: string
+      stage?: string
+      industryChain?: string
+      industrySegment?: string
+      abilities?: Array<{ id?: string; name: string; type?: string; description?: string }>
+    }>
+    title: string
+  }]
 }>()
 
 const activeAiAnalysis = aiHotJobAnalysisAdvice
@@ -40,14 +50,15 @@ const reanalyzeAiHotJobs = () => {
   aiTalentPlanAvailable.value = true
 }
 const bringHotJobsToTalentPlan = () => {
-  const jobNames = activeAiAnalysis.hotJobs.map(job => job.name)
-  try {
-    window.localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify({
-      type: 'industry-jobs',
-      jobNames
-    }))
-  } catch { /* ignore */ }
-  emit('bringToTalentPlan', { jobNames, title: activeAiAnalysis.title })
+  const jobs = activeAiAnalysis.hotJobs.map(job => ({
+    name: job.name,
+    stage: job.stage,
+    industryChain: job.industryChain,
+    industrySegment: job.industrySegment,
+    abilities: (job.abilities || []).map(a => ({ id: a.id, name: a.name, type: a.type, description: a.description }))
+  }))
+  const jobNames = jobs.map(job => job.name)
+  emit('bringToTalentPlan', { jobNames, jobs, title: activeAiAnalysis.title })
 }
 const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => values
   .map((value, index) => {
@@ -73,7 +84,6 @@ const buildAiRadarPoints = (values: number[], radius = 105, center = 150) => val
         <h2>{{ activeAiAnalysis.title }}</h2>
         <div>
           <span>基于 {{ activeAiAnalysis.generatedAt }} 数据的分析结果</span>
-          <button type="button" class="ai-bring-renpei-btn" @click="bringHotJobsToTalentPlan">✦ 带入人培修制定</button>
           <button type="button" @click="reanalyzeAiHotJobs">重新分析</button>
         </div>
       </header>

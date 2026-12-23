@@ -4873,8 +4873,14 @@ const refreshSyncedTalentContent = () => {
       syncedTalentContent.value.requirementsOverview || graduationOverview,
       syncedTalentContent.value.requirements
     )
+  } else {
+    savedGraduationRequirementState.value = createGraduationRequirementDraft(
+      graduationOverview,
+      graduationRequirements
+    )
   }
 }
+refreshSyncedTalentContent()
 const displayTalentGoalOverview = computed(() =>
   syncedTalentContent.value?.goalsOverview || talentGoalOverview
 )
@@ -4901,15 +4907,19 @@ const showRenpeiHandoffToast = (message: string) => {
   if (renpeiHandoffTimer !== undefined) window.clearTimeout(renpeiHandoffTimer)
   renpeiHandoffTimer = window.setTimeout(() => { renpeiHandoffToast.value = '' }, 4200)
 }
-const dispatchRenpeiHandoff = (payload: Record<string, unknown>, toastMessage: string) => {
+const dispatchRenpeiHandoff = (payload: Record<string, unknown>, _toastMessage: string) => {
+  const enriched = {
+    ...payload,
+    handoffId: `hf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  }
   try {
-    window.localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify(payload))
+    window.localStorage.setItem('major-construction.renpei-handoff.v1', JSON.stringify(enriched))
   } catch { /* ignore */ }
+  aiSuggestionPanelOpen.value = false
   openTalentSubsystem('ai')
   nextTick(() => {
-    window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: payload }))
+    window.dispatchEvent(new CustomEvent('talent-plan-handoff', { detail: enriched }))
   })
-  showRenpeiHandoffToast(toastMessage)
 }
 const handoffBenchmarkToRenpei = (plan: Record<string, unknown>) => {
   const school = String(plan.school || '标杆院校')
@@ -4919,9 +4929,13 @@ const handoffBenchmarkToRenpei = (plan: Record<string, unknown>) => {
     `已将「${school} · ${major}」加入人培智能修制定「其他人培」依据`
   )
 }
-const handoffJobsToRenpei = (payload: { jobNames: string[]; title: string }) => {
+const handoffJobsToRenpei = (payload: {
+  jobNames: string[]
+  jobs?: Array<Record<string, unknown>>
+  title: string
+}) => {
   dispatchRenpeiHandoff(
-    { type: 'industry-jobs', jobNames: payload.jobNames },
+    { type: 'industry-jobs', jobNames: payload.jobNames, jobs: payload.jobs || [] },
     `已将「${payload.title}」推荐岗位带入人培智能修制定「产业数据」依据`
   )
 }
@@ -6866,6 +6880,7 @@ onMounted(() => {
   window.addEventListener('resize', updateAbilityLines)
   window.addEventListener('resize', updateGraphLines)
   window.addEventListener('resize', updateGraphAbilityLines)
+  refreshSyncedTalentContent()
   window.addEventListener('storage', handleIndustryResearchStorage)
   window.addEventListener('talent-plan-levels-changed', handleTalentLevelsChanged)
   updateAbilityLines()
@@ -7790,6 +7805,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <button
+      v-show="!(currentModule === '人才方案管理' && (activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'))"
       class="support-avatar global-ai-assistant"
       :class="{ active: aiSuggestionPanelOpen }"
       type="button"

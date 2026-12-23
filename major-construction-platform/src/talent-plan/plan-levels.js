@@ -582,6 +582,7 @@
       const payload = {
         versionId: state.versionId,
         levelId: state.levelId,
+        expanded: state.expanded,
         versions: state.versions
       }
       localStorage.setItem(SYNC_STORAGE_KEY, JSON.stringify(payload))
@@ -594,12 +595,27 @@
       const raw = localStorage.getItem(SYNC_STORAGE_KEY)
       if (!raw) return
       const parsed = JSON.parse(raw)
+      if (parsed?.expanded && typeof parsed.expanded === 'object') {
+        state.expanded = { ...state.expanded, ...parsed.expanded }
+      }
       if (Array.isArray(parsed?.versions) && parsed.versions.length) {
         state.versions = parsed.versions
         if (parsed.versionId && state.versions.some((v) => v.id === parsed.versionId)) state.versionId = parsed.versionId
         const ver = currentVersion()
         if (parsed.levelId && ver.levels.some((l) => l.id === parsed.levelId)) state.levelId = parsed.levelId
         else state.levelId = ver.levels[0]?.id || ''
+        // Auto-expand categories containing synced/added courses so hard reload shows them immediately
+        for (const v of state.versions) {
+          for (const l of (v.levels || [])) {
+            for (const c of (l.added || [])) {
+              if (c.catId) {
+                state.expanded[c.catId] = true
+                const parentCat = findCat(c.catId)?.parent
+                if (parentCat) state.expanded[parentCat.id] = true
+              }
+            }
+          }
+        }
       }
     } catch { /* ignore invalid sync state */ }
   }
@@ -917,6 +933,7 @@
       const isTerm = id.startsWith('term-')
       const open = isTerm ? state.expanded[id] !== false : !!state.expanded[id]
       state.expanded[id] = !open
+      persistSyncState()
       refreshRegions(['courses'])
     },
     'apply-search': () => {

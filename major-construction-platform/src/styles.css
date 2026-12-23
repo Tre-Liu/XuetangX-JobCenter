@@ -91,15 +91,15 @@
 }
 .research-add-renpei-btn:hover { background: #7c3aed; border-color: #7c3aed; color: #fff; }
 .research-preview-head .research-add-renpei-btn.preview-action { margin-left: auto; align-self: center; }
-.ai-bring-renpei-btn, .ai-bring-renpei-inline {
-  border: 1px solid #a7f3d0 !important; background: #ecfdf5 !important; color: #059669 !important;
-  border-radius: 7px; padding: 6px 13px; font-size: 12px; font-weight: 600; cursor: pointer;
+.ai-bring-renpei-inline {
+  border: 1px solid #a7f3d0 !important; background: #ecfdf5 !important; color: #047857 !important;
+  border-radius: 7px; padding: 6px 13px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
-.ai-bring-renpei-btn:hover, .ai-bring-renpei-inline:hover { background: #059669 !important; color: #fff !important; }
+.ai-bring-renpei-inline:hover { background: #047857 !important; border-color: #047857 !important; color: #fff !important; }
 .ai-analysis-hot-jobs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .ai-analysis-hot-jobs-head h3 { margin: 0; }
 .matrix-level-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-.matrix-level-badge.lvl-h { background: #059669; color: #fff; }
+.matrix-level-badge.lvl-h { background: #047857; color: #fff; }
 .matrix-level-badge.lvl-m { background: #d1fae5; color: #065f46; }
-.matrix-level-badge.lvl-l { background: #eff6ff; color: #2563eb; }
+.matrix-level-badge.lvl-l { background: #eff6ff; color: #1d4ed8; }
 .matrix-level-empty { color: #cbd5e1; }

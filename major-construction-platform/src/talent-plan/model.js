@@ -181,9 +181,11 @@
     {id:'policy-position',title:'职业本科高层次技术技能定位',shortTag:'教职成厅〔2021〕1号',section:'第一章 第二、三条',source:'本科层次职业教育专业设置管理办法（试行）',code:'教职成厅〔2021〕1号',level:'职业本科',year:'2021',kind:'国家政策',url:policyUrl,text:'专业设置应面向产业发展需求，体现职业教育类型特点，系统设计高层次技术技能人才培养与工程实践能力培养。',note:'政策要点概述。'}
   ]
 
+  const MAX_BENCHMARKS = 3
+  const allJobs = d => [...D.jobs, ...(d?.customJobs || [])]
   const allStandards = d => [...references, ...(d?.customStandards || [])]
   const selectedStandards = d => {
-    const ids = Array.isArray(d?.standardIds) && d.standardIds.length ? d.standardIds : (d?.standardId ? [d.standardId] : [])
+    const ids = Array.isArray(d?.standardIds) ? d.standardIds : (d?.standardId ? [d.standardId] : [])
     const set = new Set(ids)
     return allStandards(d).filter(r => set.has(r.id))
   }
@@ -277,6 +279,7 @@
       standardIds: ['policy-position', 'eng-goals', 'gb-courses'],
       customStandards: [],
       jobIds: [],
+      customJobs: [],
       benchmarkIds: [],
       customBenchmarks: [],
       courseIds: [],
@@ -286,6 +289,7 @@
       blueprintState: { courseAccepted: {}, goalAccepted: {} },
       chapterDiffs: {},
       lockedChapterIds: [],
+      richEditedChapterIds: [],
       chapters: {},
       chapterHtml: {},
       baseline: {},
@@ -360,7 +364,7 @@
     }
   }
 
-  const selectedJobs = d => D.jobs.filter(j=>(d?.jobIds||[]).includes(j.id))
+  const selectedJobs = d => allJobs(d).filter(j=>(d?.jobIds||[]).includes(j.id))
   const courseCatalog = d => [...D.courses,...(d?.customCourses||[])]
   const addCourse = (d,input) => {
     const fields={}
@@ -393,10 +397,11 @@
     return relations
   }
   const metrics = draft => {
+    const jobsPool = allJobs(draft)
     const all=selectedJobs(draft).flatMap(j=>j.abilities.map(a=>a.id))
     const allowed=new Set(all),covered=new Set()
     for(const r of draft.relations || [])if(r.confirmed && validRelation(draft,r)) {
-      const job=D.jobs.find(j=>j.id===r.jobId)
+      const job=jobsPool.find(j=>j.id===r.jobId)
       for(const id of r.abilityIds) if(allowed.has(id) && job?.abilities.some(a=>a.id===id)) covered.add(id)
     }
     return {total:all.length,covered:covered.size,gaps:all.length-covered.size,coverage:all.length?Math.round(covered.size/all.length*100):0,jobs:selectedJobs(draft).length,courses:selectedCourses(draft).length,credits:selectedCourses(draft).reduce((s,c)=>s+c.credits,0),confirmed:(draft.relations||[]).filter(r=>r.confirmed && validRelation(draft,r)).length}
@@ -438,6 +443,11 @@
     }
   }
 
+  const jobShortLabel = j => {
+    if (!j?.name) return ''
+    return j.name.length <= 14 ? j.name : j.name.slice(0, 14)
+  }
+
   const buildCourseSuggestions = d => {
     const stds = selectedStandards(d)
     const jobs = selectedJobs(d)
@@ -447,18 +457,24 @@
     const std2Tag = stds[1] ? { kind: 'standard', label: stds[1].shortTag || stds[1].code || stds[1].title.slice(0, 12), refId: stds[1].id, excerpt: stds[1].text } : stdTag
     const bmTag = bms[0] ? { kind: 'benchmark', label: `${bms[0].school}${bms[0].year || ''}`, refId: bms[0].id, excerpt: bms[0].summary } : null
     const bm2Tag = bms[1] ? { kind: 'benchmark', label: `${bms[1].school}${bms[1].year || ''}`, refId: bms[1].id, excerpt: bms[1].summary } : bmTag
-    const jobTag = idx => {
-      const j = jobs[idx] || jobs[0]
-      return j ? { kind: 'industry', label: j.name.replace(/工程师|技术员|经理|设计师/g, '').slice(0, 8) + '岗', refId: j.id, excerpt: `${j.name}：${j.tasks.slice(0, 2).map(t => t.name).join('、')}` } : null
+    const makeJobTag = j => j ? { kind: 'industry', label: jobShortLabel(j), refId: j.id, excerpt: `${j.name}：${(j.tasks||[]).slice(0, 2).map(t => t.name).join('、') || j.occupation || '核心岗位能力'}` } : null
+    const matchJobByTheme = (pattern, fallbackIdx) => {
+      const hit = jobs.find(j => pattern.test(`${j.name} ${j.group || ''} ${j.occupation || ''}`))
+      if (hit) return hit
+      return jobs.length > 1 ? (jobs[fallbackIdx] || null) : null
     }
 
     const coreList = allCoreAbilities(d)
     const jobCoreMap = new Map(jobs.map(j => [j.id, jobCoreAbilities(j)]))
-    const pickAbForJob = (jobIdx, start, count) => {
-      const j = jobs[jobIdx] || jobs[0]
+    const pickAbForJobObj = (j, start, count) => {
       if (!j) return []
       return (jobCoreMap.get(j.id) || []).slice(start, start + count).map(a => a.id)
     }
+
+    const bimJob = matchJobByTheme(/BIM|建模|深化|参数|设计/i, 0)
+    const siteJob = matchJobByTheme(/智慧工地|工地|施工|项目|管理|安全|物联网/i, 1)
+    const monJob = matchJobByTheme(/监测|检测|测量|测绘|质量|结构/i, 2)
+    const robotJob = matchJobByTheme(/机器人|装备|装配|构件|智能/i, 0)
 
     const addTemplates = [
       {
@@ -471,8 +487,8 @@
         semester: '第4学期',
         college: '建筑工程学院',
         reason: '补齐多专业BIM深化出图、管线综合碰撞与全过程数字化交付能力缺口。',
-        sources: [jobTag(0), bmTag, stdTag].filter(Boolean),
-        abilityIds: [...pickAbForJob(0, 2, 3), ...pickAbForJob(1, 0, 1)]
+        sources: [makeJobTag(bimJob), bmTag, stdTag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(bimJob, 2, 3), ...pickAbForJobObj(siteJob, 0, 1)]
       },
       {
         id: 'sug-add-smart-site-iot',
@@ -484,8 +500,8 @@
         semester: '第5学期',
         college: '建筑工程学院',
         reason: '对接区域智慧工地数据治理、安全质量预警与物联网终端运维核心岗位任务。',
-        sources: [jobTag(1), std2Tag, bm2Tag].filter(Boolean),
-        abilityIds: [...pickAbForJob(1, 2, 3), ...pickAbForJob(0, 4, 1)]
+        sources: [makeJobTag(siteJob), std2Tag, bm2Tag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(siteJob, 2, 3), ...pickAbForJobObj(bimJob, 4, 1)]
       },
       {
         id: 'sug-add-health-monitor',
@@ -497,8 +513,8 @@
         semester: '第6学期',
         college: '建筑工程学院',
         reason: '强化传感器布设、监测数据分析判读与危大工程安全评估实践环节。',
-        sources: [jobTag(2), stdTag, bmTag].filter(Boolean),
-        abilityIds: [...pickAbForJob(2, 2, 4)]
+        sources: [makeJobTag(monJob), stdTag, bmTag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(monJob, 2, 4)]
       },
       {
         id: 'sug-add-robot-prefab',
@@ -510,26 +526,28 @@
         semester: '第5学期',
         college: '智能建造学院',
         reason: '呼应智能施工与装配式装备迭代，强化复合型数字建造工程实践能力。',
-        sources: [jobTag(0), bm2Tag].filter(Boolean),
-        abilityIds: [...pickAbForJob(0, 5, 1), ...pickAbForJob(1, 5, 1), ...pickAbForJob(2, 5, 1)]
+        sources: [makeJobTag(robotJob), bm2Tag, std2Tag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(robotJob, 5, 1), ...pickAbForJobObj(siteJob, 5, 1), ...pickAbForJobObj(monJob, 5, 1)]
       }
     ]
-    // Add dynamic suggestion if user selected more than 3 jobs
-    if (jobs.length > 3) {
-      const extraJob = jobs[3]
-      addTemplates.push({
-        id: 'sug-add-extra-' + extraJob.id,
-        group: 'add',
-        code: 'B261405',
-        name: `${extraJob.name.replace(/工程师|技术员|员|师/g, '').slice(0, 8)}综合项目实训`,
-        credits: 2,
-        type: '集中实践必修',
-        semester: '第6学期',
-        college: '建筑工程学院',
-        reason: `针对新关联岗位「${extraJob.name}」的典型任务补齐专项能力训练。`,
-        sources: [jobTag(3), stdTag].filter(Boolean),
-        abilityIds: (jobCoreMap.get(extraJob.id) || []).slice(0, 4).map(a => a.id)
-      })
+    // Ensure dynamically injected or extra jobs always get a dedicated aligned course suggestion
+    const coveredJobIds = new Set([bimJob?.id, siteJob?.id, monJob?.id, robotJob?.id].filter(Boolean))
+    for (const extraJob of jobs) {
+      if (!coveredJobIds.has(extraJob.id) || extraJob.custom) {
+        addTemplates.push({
+          id: 'sug-add-extra-' + extraJob.id,
+          group: 'add',
+          code: 'B2614' + String(10 + addTemplates.length).slice(-2),
+          name: `${extraJob.name.replace(/工程师|技术员|员|师/g, '').slice(0, 10) || extraJob.name.slice(0, 8)}综合项目实训`,
+          credits: 2,
+          type: '集中实践必修',
+          semester: '第6学期',
+          college: '建筑工程学院',
+          reason: `针对已关联岗位「${extraJob.name}」的典型任务补齐专项能力训练。`,
+          sources: [makeJobTag(extraJob), stdTag].filter(Boolean),
+          abilityIds: (jobCoreMap.get(extraJob.id) || []).slice(0, 4).map(a => a.id)
+        })
+      }
     }
 
     const upgradeTemplates = [
@@ -544,8 +562,8 @@
         semester: '第3学期',
         college: '建筑工程学院',
         reason: '升级传统测量实训，融入无人机航测、三维激光扫描与施工放样数字化流程。',
-        sources: [jobTag(2), bmTag, std2Tag].filter(Boolean),
-        abilityIds: [...pickAbForJob(2, 0, 2), ...pickAbForJob(0, 1, 1)]
+        sources: [makeJobTag(monJob), bmTag, std2Tag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(monJob, 0, 2), ...pickAbForJobObj(bimJob, 1, 1)]
       },
       {
         id: 'sug-upg-org',
@@ -558,8 +576,8 @@
         semester: '第5学期',
         college: '建筑工程学院',
         reason: '结合BIM 4D施工模拟与智慧工地看板，提升复杂工程进度与资源协同能力。',
-        sources: [jobTag(1), stdTag].filter(Boolean),
-        abilityIds: [...pickAbForJob(1, 0, 2)]
+        sources: [makeJobTag(siteJob), stdTag].filter(Boolean),
+        abilityIds: [...pickAbForJobObj(siteJob, 0, 2)]
       }
     ]
 
@@ -589,7 +607,7 @@
         semester: '第4学期',
         college: '建筑工程学院',
         reason: '消除与智能检测监测课程的内容重叠，提高实践学分使用效率。',
-        sources: [jobTag(2), bm2Tag].filter(Boolean),
+        sources: [makeJobTag(monJob), bm2Tag].filter(Boolean),
         abilityIds: []
       }
     ]
@@ -615,7 +633,7 @@
     const bm1 = bms[0]
     const jobNames = jobs.map(j => j.name).join('、') || '智能建造核心岗位'
     const stdSource = s => s ? { kind: 'standard', label: s.shortTag || s.code || s.title.slice(0, 10), refId: s.id, excerpt: s.text } : null
-    const jobSource = j => j ? { kind: 'industry', label: j.name.slice(0, 9), refId: j.id, excerpt: `${j.name}典型任务：${j.tasks.slice(0, 2).map(t => t.name).join('、')}` } : null
+    const jobSource = j => j ? { kind: 'industry', label: jobShortLabel(j), refId: j.id, excerpt: `${j.name}典型任务：${(j.tasks||[]).slice(0, 2).map(t => t.name).join('、') || j.occupation || '核心能力'}` } : null
     const bmSource = b => b ? { kind: 'benchmark', label: `${b.school}${b.year || ''}`, refId: b.id, excerpt: b.summary } : null
 
     const items = [
@@ -825,7 +843,7 @@
       industry: {
         kind: 'industry',
         title: blankMode ? '产业核心能力清单' : '产业能力缺口',
-        headline: blankMode ? `${jobs.length} 个岗位 · ${cov.total} 项核心能力` : `${Math.max(0, cov.total - cov.baselineCovered)} 项高需技能未覆盖`,
+        headline: jobs.length === 0 ? '暂未挂载产业岗位' : (blankMode ? `${jobs.length} 个岗位 · ${cov.total} 项核心能力` : `${Math.max(0, cov.total - cov.baselineCovered)} 项高需技能未覆盖`),
         detail: jobs.length
           ? (blankMode
             ? `围绕${jobs.slice(0, 2).map(j => j.name).join('、')}等 ${jobs.length} 个区域高需岗位规划课程支撑，预期覆盖率 ${cov.projectedPct}%。`
@@ -848,11 +866,11 @@
       if(!d.name?.trim() || !d.major?.trim() || !d.code?.trim())return '请在方案身份条中完善方案名称、专业名称和专业代码'
       const ev = evidenceSummary(d)
       if(d.sourceMode === 'upload' && !d.source?.text) return '请先上传本地旧版培养方案，或切换为「本校现有方案 / 从零新建」'
-      if(ev.totalEvidence === 0 && !ev.hasDraft) return '请至少载入底稿或勾选一项参考依据（标准文件 / 产业数据 / 其他人培）'
+      if(ev.totalEvidence === 0) return '请至少选择一项参考依据（标准文件 / 产业数据 / 其他人培）'
     }
     if(step===2) {
       const ev = evidenceSummary(d)
-      if(ev.jobsCount === 0 && ev.standardsCount === 0 && ev.benchmarksCount === 0) return '请至少保留一项修订依据后再生成修订稿'
+      if(ev.totalEvidence === 0) return '请至少保留一项参考依据（标准文件 / 产业数据 / 其他人培）后再生成修订稿'
     }
     return ''
   }
@@ -879,7 +897,7 @@
     }
     const jobSrc = (idx = 0) => {
       const j = jobs[idx] || jobs[0]
-      return j ? { kind: 'industry', label: j.name.slice(0, 9), refId: j.id, excerpt: `${j.name}（${j.occupation}）：典型任务含${j.tasks.slice(0, 2).map(t => t.name).join('、')}` } : null
+      return j ? { kind: 'industry', label: jobShortLabel(j), refId: j.id, excerpt: `${j.name}（${j.occupation||'产业岗位'}）：典型任务含${(j.tasks||[]).slice(0, 2).map(t => t.name).join('、') || '岗位核心任务'}` } : null
     }
     const bmSrc = (idx = 0) => {
       const b = bms[idx] || bms[0]
@@ -927,12 +945,14 @@
       },
       {
         id: 'diff-req-2',
-        title: '岗位核心能力转化条目（已确认支撑）',
+        title: jobs.length ? '岗位核心能力转化条目（已确认支撑）' : '标准与标杆能力指标转化条目',
         before: blankMode ? '' : '原方案毕业要求尚未直接映射产教模型核心岗位能力项。',
-        after: `本轮修制定关联 ${jobs.length} 个核心岗位，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心能力覆盖率达到 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）：\n${focusAbilities || '待在 Step 2 关联核心岗位'}`,
+        after: jobs.length
+          ? `本轮修制定关联 ${jobs.length} 个核心岗位，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心能力覆盖率达到 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）：\n${focusAbilities}`
+          : '当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成毕业要求指标框架；可在 Step 1 补充核心岗位以开启岗课能力覆盖率核算。',
         status: 'pending',
         isNewOnly: blankMode,
-        sources: [jobSrc(0), jobSrc(2)].filter(Boolean)
+        sources: jobs.length ? [jobSrc(0), jobSrc(2)].filter(Boolean) : [stdSrc(0), bmSrc(0)].filter(Boolean)
       }
     ]
 
@@ -980,12 +1000,14 @@
     diffs.schedule = [
       {
         id: 'diff-schedule-1',
-        title: '教学进程与岗课能力覆盖汇总',
+        title: jobs.length ? '教学进程与岗课能力覆盖汇总' : '教学进程与标准课程结构汇总',
         before: blankMode ? '' : (original.schedule || '原方案按第1-8学期安排教学进程，尚未量化岗课核心能力覆盖率。'),
-        after: `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。依据岗课支撑矩阵核算，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心岗位能力覆盖率由 ${cov.baselinePct}% 提升至 ${cov.projectedPct}%（已覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力）。`,
+        after: jobs.length
+          ? `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。依据岗课支撑矩阵核算，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心岗位能力覆盖率由 ${cov.baselinePct}% 提升至 ${cov.projectedPct}%（已覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力）。`
+          : `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。当前未挂载产业岗位，已按标准文件与标杆人培体系组织教学进程；如需开展岗课覆盖率核算，可在 Step 1 补充核心岗位。`,
         status: 'pending',
         isNewOnly: blankMode,
-        sources: [jobSrc(0), stdSrc(2)].filter(Boolean)
+        sources: jobs.length ? [jobSrc(0), stdSrc(2)].filter(Boolean) : [stdSrc(2), bmSrc(0)].filter(Boolean)
       }
     ]
 
@@ -1053,7 +1075,7 @@
       goals:[blankMode ? '' : original.goals, `本专业立足${d.region || '区域'}产业发展，围绕${d.direction || '专业发展方向'}，对接${jobs.map(j=>j.name).join('、') || '产业核心岗位'}，培养毕业后5年左右具备工程实践、数字技术应用与跨专业协同能力的高素质人才。`].filter(Boolean).join('\n\n'),
       requirements:[blankMode ? '' : original.requirements, '学生应达成价值塑造、工程基础、数字建造与持续改进等毕业要求，各项指标具备可衡量考核证据。', ...skills.map((s,i)=>`${i+1}. ${s}。通过对应核心课程与综合实践形成可评价成果。`)].filter(Boolean).join('\n\n'),
       courses: [`本次课程体系共含 ${courses.length + acceptedAdds.length} 门课程（其中新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）：\n${courseLines}`].join('\n\n'),
-      schedule:[blankMode ? '' : (original.schedule ? '原方案教学进程：\n'+original.schedule : ''), courses.slice(0, 12).map(c=>`${c.semester}　${c.name}　${c.credits}学分　${courseHours(d,c)?courseHours(d,c)+'学时（原文识别，待核对）':'教务学时待补充'}`).join('\n'), `已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心岗位能力（覆盖率 ${cov.projectedPct}%）。`].filter(Boolean).join('\n\n'),
+      schedule:[blankMode ? '' : (original.schedule ? '原方案教学进程：\n'+original.schedule : ''), courses.slice(0, 12).map(c=>`${c.semester}　${c.name}　${c.credits}学分　${courseHours(d,c)?courseHours(d,c)+'学时（原文识别，待核对）':'教务学时待补充'}`).join('\n'), jobs.length ? `已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心岗位能力（覆盖率 ${cov.projectedPct}%）。` : '当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成教学进程安排，可在 Step 1 补充核心岗位以开启岗课覆盖率核算。'].filter(Boolean).join('\n\n'),
       faculty: original.faculty || '配备结构合理的专业负责人、专任教师与行业企业兼职导师，落实教师工程实践与数字化教学能力提升安排。',
       conditions: original.conditions || '围绕所选岗位任务及课程，配置BIM协同建模、智慧工地物联网、智能检测监测实验室及校外实践基地。',
       quality: original.quality || '建立培养目标—毕业要求—课程目标三级评价体系，定期引入行业专家反馈，形成持续改进闭环。',
@@ -1064,7 +1086,9 @@
       content.goals+='\n\n预期发展：学生毕业后5年左右，能够综合工程知识与数字技术，在相关工程领域承担技术研发、多专业协作与项目管理工作。'
       content.requirements=(original.requirements ? '原方案要求：\n'+original.requirements+'\n\n' : '')+'工程教育认证毕业要求框架（2024版）：\n'+engineeringOutcomes.map((title,i)=>`GR${i+1} ${title}`).join('\n')+'\n\n岗位能力修订依据：\n'+skills.join('\n')
       content.courses+='\n\n课程结构核对（2024版）：数学与自然科学类至少占总学分15%；工程实践与毕业设计至少20%。'
-      content.support=`建立培养目标—毕业要求指标点—课程目标—考核证据的支撑矩阵。当前已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力（${cov.projectedPct}%）。`
+      content.support = jobs.length
+        ? `建立培养目标—毕业要求指标点—课程目标—考核证据的支撑矩阵。当前已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力（${cov.projectedPct}%）。`
+        : '建立培养目标—毕业要求指标点—课程目标—考核证据的支撑矩阵。当前未挂载产业岗位，已按标准框架构建毕业要求支撑结构，可在 Step 1 补充核心岗位以联动岗课覆盖核算。'
       content.quality=(original.quality ? original.quality+'\n\n' : '')+'按课程目标、毕业要求和培养目标分层开展定期评价，记录评价结论、改进行动与验证结果。'
     }
     if(undergraduate(d))delete content.occupation
@@ -1083,7 +1107,7 @@
   const snapshot = d => ({...copy(d),id:uid('result'),draftId:d.id,savedAt:new Date().toISOString(),status:'已归档'})
   const stringMap=value=>value && typeof value==='object' && !Array.isArray(value)?Object.fromEntries(Object.entries(value).filter(([,v])=>typeof v==='string')):{}
   const replaceSource=(d,source)=>{
-    d.source=copy(source);d.chapters={};d.chapterHtml={};d.baseline={};d.citations=[];d.editedChapterIds=[];d.lockedChapterIds=[];d.chapterDiffs={};d.generated=false;d.step=1;d.maxStep=1;d.relations=[]
+    d.source=copy(source);d.chapters={};d.chapterHtml={};d.baseline={};d.citations=[];d.editedChapterIds=[];d.lockedChapterIds=[];d.richEditedChapterIds=[];d.chapterDiffs={};d.generated=false;d.step=1;d.maxStep=1;d.relations=[]
     return d
   }
 
@@ -1199,20 +1223,27 @@
     d.mode=['upload','standard','existing'].includes(value.mode)?value.mode:'upload'
     d.sourceMode=['existing','upload','blank'].includes(value.sourceMode)?value.sourceMode:(d.mode==='standard'?'blank':d.mode)
     if(!templates.some(t=>t.id===d.templateId))d.templateId=undergraduate(d)?'undergraduate-school':'vocational-2025'
-    if(!references.some(r=>r.id===d.standardId))d.standardId=undergraduate(d)?'policy-position':'gb-goals'
     d.customStandards=Array.isArray(value.customStandards)?value.customStandards.filter(x=>x&&typeof x.id==='string'&&typeof x.title==='string').slice(0,20):[]
     const validStdIds=new Set(allStandards(d).map(r=>r.id))
-    d.standardIds=Array.isArray(value.standardIds)?[...new Set(value.standardIds)].filter(id=>validStdIds.has(id)):(validStdIds.has(d.standardId)?[d.standardId]:[])
+    if(Array.isArray(value.standardIds)){
+      d.standardIds=[...new Set(value.standardIds)].filter(id=>validStdIds.has(id))
+      d.standardId=d.standardIds[0]||''
+    }else{
+      if(!validStdIds.has(d.standardId))d.standardId=undergraduate(d)?'policy-position':'gb-goals'
+      d.standardIds=d.standardId?[d.standardId]:[]
+    }
     d.customBenchmarks=Array.isArray(value.customBenchmarks)?value.customBenchmarks.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string').slice(0,20):[]
     const validBmIds=new Set(benchmarkCatalog(d).map(b=>b.id))
-    d.benchmarkIds=Array.isArray(value.benchmarkIds)?[...new Set(value.benchmarkIds)].filter(id=>validBmIds.has(id)):[]
+    d.benchmarkIds=Array.isArray(value.benchmarkIds)?[...new Set(value.benchmarkIds)].filter(id=>validBmIds.has(id)).slice(0,MAX_BENCHMARKS):[]
+    d.customJobs=Array.isArray(value.customJobs)?value.customJobs.filter(j=>j&&typeof j.id==='string'&&typeof j.name==='string'&&Array.isArray(j.abilities)).slice(0,20):[]
+    const validJobIds=new Set(allJobs(d).map(j=>j.id))
     if(Array.isArray(value.chapterOutline)){
       const seen=new Set();d.chapterOutline=value.chapterOutline.filter(c=>c&&typeof c.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(c.id)&&typeof c.title==='string'&&c.title.trim()&&!seen.has(c.id)&&seen.add(c.id)).slice(0,100).map(c=>({id:c.id,title:c.title.trim().slice(0,80)}))
       if(!d.chapterOutline.length)delete d.chapterOutline
     }
     d.removedChapters=Array.isArray(value.removedChapters)?value.removedChapters.filter(c=>c&&typeof c.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(c.id)&&typeof c.title==='string'&&!chapterDefs(d).some(x=>x.id===c.id)).slice(0,100).map(c=>({id:c.id,title:c.title.slice(0,80)})):[]
     d.source=value.source && typeof value.source.text==='string'?{text:value.source.text,fileName:typeof value.source.fileName==='string'?value.source.fileName:'导入的培养方案',chapters:stringMap(value.source.chapters),recognized:Number.isFinite(value.source.recognized)?value.source.recognized:0,bytes:Number.isFinite(value.source.bytes)?value.source.bytes:0,parsedAt:typeof value.source.parsedAt==='string'?value.source.parsedAt:'',isExisting:!!value.source.isExisting}:null
-    d.jobIds=Array.isArray(value.jobIds)?[...new Set(value.jobIds)].filter(id=>D.jobs.some(j=>j.id===id)):[]
+    d.jobIds=Array.isArray(value.jobIds)?[...new Set(value.jobIds)].filter(id=>validJobIds.has(id)):[]
     const seenIds=new Set(D.courses.map(c=>c.id)),seenCodes=new Set(D.courses.map(c=>c.code.toLowerCase()))
     d.customCourses=[]
     for(const c of Array.isArray(value.customCourses)?value.customCourses:[]){
@@ -1221,7 +1252,7 @@
       seenIds.add(c.id);seenCodes.add(c.code.toLowerCase())
     }
     d.courseIds=Array.isArray(value.courseIds)?[...new Set(value.courseIds)].filter(id=>courseCatalog(d).some(c=>c.id===id)):[]
-    d.relations=Array.isArray(value.relations)?value.relations.filter(r=>r && typeof r.jobId==='string' && typeof r.courseId==='string' && Array.isArray(r.abilityIds)).map(r=>({...r,confirmed:r.confirmed===true,abilityIds:r.abilityIds.filter(id=>D.jobs.find(j=>j.id===r.jobId)?.abilities.some(a=>a.id===id))})):[]
+    d.relations=Array.isArray(value.relations)?value.relations.filter(r=>r && typeof r.jobId==='string' && typeof r.courseId==='string' && Array.isArray(r.abilityIds)).map(r=>({...r,confirmed:r.confirmed===true,abilityIds:r.abilityIds.filter(id=>allJobs(d).find(j=>j.id===r.jobId)?.abilities.some(a=>a.id===id))})):[]
     d.matrixCells=value.matrixCells && typeof value.matrixCells==='object' && !Array.isArray(value.matrixCells)?Object.fromEntries(Object.entries(value.matrixCells).filter(([,v])=>['','L','M','H'].includes(v))):{}
     d.blueprintState={
       courseAccepted: value.blueprintState?.courseAccepted && typeof value.blueprintState.courseAccepted==='object' ? copy(value.blueprintState.courseAccepted) : {},
@@ -1232,6 +1263,7 @@
     if(undergraduate(d))delete d.chapters.occupation
     d.editedChapterIds=Array.isArray(value.editedChapterIds)?[...new Set(value.editedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
     d.lockedChapterIds=Array.isArray(value.lockedChapterIds)?[...new Set(value.lockedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
+    d.richEditedChapterIds=Array.isArray(value.richEditedChapterIds)?[...new Set(value.richEditedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
     d.citations=Array.isArray(value.citations)?value.citations.filter(c=>c && allStandards(d).some(r=>r.id===c.referenceId) && chapterDefs(d).some(x=>x.id===c.chapterId)).map(c=>{const r=allStandards(d).find(r=>r.id===c.referenceId);return {...c,source:r.source,section:r.section||'',url:r.url||'',level:r.level||d.level}}):[]
     d.history=Array.isArray(value.history)?value.history.filter(h=>h && typeof h.title==='string' && typeof h.at==='string'):[]
     d.generated=value.generated===true && Object.keys(d.chapters).length>0
@@ -1289,7 +1321,7 @@
     activityTypes,roleLabel,actorLabel,canEditRevisions,planById,planRecord,ensureRecord,initializeRevisionNotes,initializeActivityPresets,appendActivity,activityList,saveRevision,mergeRecords,
     majorOptions,addChapter,renameChapter,moveChapter,removeChapter,courseCatalog,addCourse,courseHours,mergeState,replaceSource,regenerate,
     templates,engineeringOutcomes,chapterRules,isEngineering,storageKey,copy,esc,uid,undergraduate,isBlankMode,chapterDefs,references,
-    allStandards,selectedStandards,recommendedStandardIds,benchmarkCatalog,selectedBenchmarks,recommendedBenchmarkIds,recommendedJobIds,
+    allStandards,selectedStandards,recommendedStandardIds,benchmarkCatalog,selectedBenchmarks,recommendedBenchmarkIds,recommendedJobIds,MAX_BENCHMARKS,allJobs,jobShortLabel,
     buildExistingSource,createDraft,createPresetDraft,parseText,parseAudit,validateFile,selectedJobs,selectedCourses,match,metrics,
     jobCoreAbilities,allCoreAbilities,evidenceSummary,buildCourseSuggestions,buildGoalSuggestions,getMatrixCourses,getCellStrength,computeCoverage,syncBlueprintRelations,diagnosisSummary,
     buildChapterDiffs,composeChapterFromDiffs,buildPublishPayload,validateStep,generate,insertReference,snapshot,sanitize,load,exportHtml,exportComparisonHtml,blank

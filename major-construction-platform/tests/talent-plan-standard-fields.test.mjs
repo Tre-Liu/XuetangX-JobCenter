@@ -13,7 +13,7 @@ await import('../src/talent-plan/element.js')
 const change=(el,key,value)=>el.change({target:{dataset:{field:key},value,matches:()=>false}})
 const panel=()=>{const el=new Workbench();el.state={draft:M.createDraft()};el.save=()=>{};el.render=()=>{};return el}
 test('standard selectors filter by level, keep direction editable and lock the derived code',()=>{
- const d=M.createDraft(),html=V.setup({state:{draft:d}})
+ const d=M.createDraft(),html=V.infoDrawer({state:{draft:d},infoDrawer:true})
  for(const key of ['major','region'])assert.match(html,new RegExp('<select[^>]*data-field="'+key+'"'))
  assert.match(html,/<input[^>]*data-field="direction"/)
  assert.match(html,/<input[^>]*data-field="code"[^>]*readonly/)
