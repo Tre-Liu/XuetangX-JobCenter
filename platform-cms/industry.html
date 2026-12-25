@@ -53,10 +53,10 @@ if (location.protocol === 'file:') {
           </nav>
           <section class="industry-panel" id="industryPanel" role="tabpanel" aria-labelledby="industryTab">
             <header class="industry-head"><div><h2>产业调研管理</h2><p id="associatedMajorResults" hidden></p></div><button class="primary" id="topInit">数据初始化</button></header>
-            <section class="init-empty" id="empty"><div><strong>待初始化</strong><p>选择一个教育部备案专业后，可关联产业链或按专业名称匹配岗位。</p></div></section>
+            <section class="init-empty" id="empty"><div><strong>待初始化</strong><p>选择一个教育部备案专业后，可关联产业链、按专业名称匹配岗位或使用校本数据。</p></div></section>
             <section class="saved-industry-config" id="savedIndustryConfig" aria-label="已保存的产业调研配置" hidden>
               <section class="saved-chain-panel" id="savedChainSummary" aria-labelledby="savedChainTitle">
-                <header><h3 id="savedChainTitle">已关联产业链</h3><strong id="associatedChainCount">0 条</strong></header>
+                <header><h3 id="savedChainTitle">已关联产业链</h3><span class="saved-mode-badge" id="savedChainModeBadge" hidden>使用校本数据</span><strong id="associatedChainCount">0 条</strong></header>
                 <div class="saved-chain-table-wrap" id="savedChainTable" role="region" aria-label="已关联产业链列表" tabindex="0" hidden>
                   <table class="chain-table saved-chain-table" aria-labelledby="savedChainTitle" aria-describedby="savedChainBasis">
                     <caption id="savedChainBasis"></caption>
@@ -105,14 +105,39 @@ if (location.protocol === 'file:') {
         <section class="chain-section" id="chains" hidden>
           <fieldset class="industry-mode">
             <legend>匹配方式</legend>
-            <label><input id="chainMatching" type="radio" name="industry-matching-mode" checked><span>关联产业链</span></label>
-            <label><input id="jobNameMatching" type="radio" name="industry-matching-mode"><span>按专业名称匹配岗位</span></label>
+            <label><input id="chainMatching" type="radio" name="industry-matching-mode" value="chain" checked><span>关联产业链</span></label>
+            <label><input id="jobNameMatching" type="radio" name="industry-matching-mode" value="job-name"><span>按专业名称匹配岗位</span></label>
+            <label><input id="schoolDataMatching" type="radio" name="industry-matching-mode" value="school-data"><span>使用校本数据</span></label>
           </fieldset>
           <div class="industry-results" id="industryResults" role="region" aria-label="产业调研配置结果" tabindex="0">
             <section id="jobMatchingPanel" class="job-matching-panel" hidden>
               <p id="jobMatchBasis"></p>
               <div id="jobMatchLoading" class="job-match-loading" role="status" hidden><i aria-hidden="true"></i><span>正在匹配岗位…</span></div>
               <div id="jobMatchResults" hidden><p id="jobMatchSummary" role="status"></p><div class="job-match-table-wrap"><table class="job-match-table" aria-label="专业相关岗位匹配结果"><thead><tr><th scope="col">岗位名称</th><th scope="col">岗位典型工作任务数</th><th scope="col">岗位能力项数</th><th scope="col">是否生效</th></tr></thead><tbody id="jobMatchList"></tbody></table></div></div>
+            </section>
+            <section id="schoolDataPanel" class="school-data-panel" hidden>
+              <div class="school-data-empty" id="schoolDataEmpty" role="status" hidden>
+                <p>暂无校本数据，请提数据清洗定制需求</p>
+              </div>
+              <div id="schoolDataContent" hidden>
+                <section class="associated-chain-card" aria-label="已选校本产业链" aria-live="polite">
+                  <div><span>已选校本产业链</span><strong id="draftSchoolChainCount">0 条</strong></div>
+                  <div class="associated-chain-list" id="draftSchoolChainList"></div>
+                  <em id="draftSchoolChainEmpty">可从下方列表选择校本产业链。</em>
+                </section>
+                <section class="chain-table-section" aria-labelledby="schoolChainsTitle">
+                  <header class="chain-toolbar">
+                    <div><h3 id="schoolChainsTitle">校本产业链 <small id="schoolChainCount"></small></h3><p id="schoolChainBasis"></p></div>
+                    <input type="search" id="schoolChainSearch" aria-label="搜索校本产业链名称" placeholder="搜索产业链名称">
+                  </header>
+                  <p class="chain-empty" id="schoolChainSearchEmpty" hidden>未找到符合条件的产业链。</p>
+                  <div class="chain-table-wrap" id="schoolChainTable"><table class="chain-table" aria-labelledby="schoolChainsTitle">
+                    <thead><tr><th scope="col">产业链</th><th scope="col">岗位群数</th><th scope="col">岗位数</th><th scope="col">操作</th></tr></thead>
+                    <tbody id="schoolChainList"></tbody>
+                  </table></div>
+                  <footer class="chain-footer" id="schoolChainFooter"><span id="schoolChainPageSummary"></span><nav class="pagination" id="schoolChainPagination" aria-label="校本产业链分页"></nav></footer>
+                </section>
+              </div>
             </section>
             <div id="chainRecommendations">
               <section class="associated-chain-card" aria-label="已选产业链" aria-live="polite"><div><span>已选产业链</span><strong id="draftChainCount">0 条</strong></div><div class="associated-chain-list" id="draftChainList"></div><em id="draftChainEmpty">可从下方列表选择产业链。</em></section>

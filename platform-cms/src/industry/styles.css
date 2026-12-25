@@ -155,7 +155,11 @@ html:has(.cms-admin-shell), html:has(.cms-admin-shell) body, html:has(.cms-admin
 .industry-head h2:last-child { margin-bottom: 0; }
 .saved-industry-config { display: flex; flex-direction: column; min-height: 0; margin-top: 16px; overflow: hidden; }
 .saved-chain-panel { display: flex; flex-direction: column; min-height: 0; padding: 14px 16px; border: 1px solid #dfe7f2; border-radius: 5px; }
-.saved-chain-panel > header { display: flex; flex-shrink: 0; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.saved-chain-panel > header { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; }
+.saved-mode-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid #c6dfff; border-radius: 3px; color: #145db5; font-size: 12px; font-weight: 600; background: #edf5ff; }
+.school-data-panel { min-width: 0; }
+.school-data-empty { padding: 40px 24px; border: 1px dashed #d5dfec; border-radius: 5px; color: #526277; font-size: 14px; line-height: 1.6; text-align: center; background: #fbfcfe; }
+.school-data-empty p { margin: 0; color: #526277; font-size: 14px; }
 .saved-chain-panel h3 { margin: 0; }
 #associatedChainCount { color: #1677dc; font-size: 14px; }
 .saved-chain-table-wrap { min-height: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid #e4eaf2; border-radius: 4px; }

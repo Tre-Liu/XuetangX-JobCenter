@@ -79,3 +79,31 @@ test('graduateAnalysisEnabled defaults to true and roundtrips false through brid
   const returned = createIndustryReturnUrl('file:///tmp/专业/index.html', disabled, 'file:///tmp/cms/industry.html', data);
   assert.equal(readIndustryCmsState(new URL(returned).hash, data).graduateAnalysisEnabled, false);
 });
+
+test('school-data mode normalizes, dedupes, prunes schoolChainIds and roundtrips through bridge URLs', async () => {
+  const { normalizeIndustryState, createIndustryReturnUrl, readIndustryCmsState } = await load();
+  const emptySchool = normalizeIndustryState({ officialMajor: first, matchingMode: 'school-data', schoolChainIds: ['unknown-id'] }, data);
+  assert.equal(emptySchool.matchingMode, 'school-data');
+  assert.equal(emptySchool.initialized, false);
+  assert.deepEqual(emptySchool.schoolChainIds, []);
+  const noMajor = normalizeIndustryState({ officialMajors: [], matchingMode: 'school-data', schoolChainIds: ['chain-a'] }, data);
+  assert.equal(noMajor.matchingMode, 'chain');
+  assert.equal(noMajor.initialized, false);
+  assert.deepEqual(noMajor.schoolChainIds, []);
+  const selected = normalizeIndustryState({
+    officialMajor: first,
+    matchingMode: 'school-data',
+    selectedChainIds: ['chain-a'],
+    schoolChainIds: ['chain-b', 'chain-a', 'chain-b', 'unknown-id'],
+  }, data);
+  assert.equal(selected.matchingMode, 'school-data');
+  assert.equal(selected.initialized, true);
+  assert.deepEqual(selected.schoolChainIds, ['chain-b', 'chain-a']);
+  assert.deepEqual(selected.selectedChainIds, ['chain-a']);
+  const returned = createIndustryReturnUrl('file:///tmp/专业/index.html', selected, 'file:///tmp/cms/industry.html', data);
+  const parsed = readIndustryCmsState(new URL(returned).hash, data);
+  assert.equal(parsed.matchingMode, 'school-data');
+  assert.equal(parsed.initialized, true);
+  assert.deepEqual(parsed.schoolChainIds, ['chain-b', 'chain-a']);
+  assert.deepEqual(parsed.selectedChainIds, ['chain-a']);
+});

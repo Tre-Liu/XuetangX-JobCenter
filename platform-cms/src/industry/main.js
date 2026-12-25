@@ -20,10 +20,26 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     const formatChainCount = count => count == null ? '暂无数据' : countFormat.format(count);
     const source = chainJobCounts.source;
     const chainCountBasis = `来源为《${source.workbook.replace(/\.xlsx$/, '')}》${source.snapshotDate}快照，按链内岗位群和岗位去重，关联待核验。`;
+    const schoolCatalogIds = [
+      'chain-9e9e843530', // 基础设施与城市建设产业链
+      'chain-75155ff272', // 人工智能产业链
+      'chain-131d5e2458', // 高端装备与智能制造产业链
+      'chain-9950c9af20', // 软件与数字安全产业链
+      'chain-ca3e2403b8', // 机器人产业链
+      'chain-59d9997d54', // 数据要素与数字经济产业链
+      'chain-f49e7ff713', // 新能源与电力装备产业链
+      'chain-6e6e267028', // 汽车与智能网联汽车产业链
+      'chain-7e83ad96d8', // 商贸流通与电子商务产业链
+      'chain-b4e85e2302', // 教育服务产业链
+    ];
+    const schoolCatalogChains = schoolCatalogIds.map(id => catalogById.get(id)).filter(Boolean);
+    const schoolCatalogById = new Map(schoolCatalogChains.map(chain => [chain.id, chain]));
+    const schoolChainBasis = '来源为校本数据清洗入库产业链，按链内岗位群和岗位去重。';
     document.querySelector('#catalogBasis').textContent = chainCountBasis;
     document.querySelector('#savedChainBasis').textContent = chainCountBasis;
+    document.querySelector('#schoolChainBasis').textContent = schoolChainBasis;
     const disabledJobIds = new Set();
-    let jobNameMatchingEnabled = false;
+    let matchingMode = 'chain';
     let jobMatchingLoading = false;
     let jobMatchingTimer;
     const cancelJobMatching = () => {
@@ -32,8 +48,11 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       jobMatchingLoading = false;
     };
     const cmsAiCourseCreationStateKey = 'major-construction-platform:cms-ai-course-creation';
-    const cmsEntryParam = new URLSearchParams(window.location.search).get('entry');
-    const cmsProfessionalName = new URLSearchParams(window.location.search).get('majorName') || '智能建造工程专业';
+    const cmsSearchParams = new URLSearchParams(window.location.search);
+    const cmsEntryParam = cmsSearchParams.get('entry');
+    const cmsProfessionalName = cmsSearchParams.get('majorName') || '智能建造工程专业';
+    const schoolDataParam = (cmsSearchParams.get('schoolData') ?? '').trim().toLowerCase();
+    const hasSchoolData = !['0', 'false', 'none', 'empty'].includes(schoolDataParam);
     const cmsAiCourseRows = [
       [3182, '萧瑟专业建设520', '是', '学堂自研 - 智谱GLM-4-Plus', '共建课程-专业建设', '黄河大学', '教学平台'],
       [3180, 'm空 专业建设', '是', '学堂自研 - 智谱GLM-4-Plus', '共建课程-专业建设', '黄河大学', '教学平台'],
@@ -110,8 +129,10 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     };
     const industryBrowserBridge = createIndustryBrowserBridge(window);
     const selected = new Set();
+    const schoolSelected = new Set();
     const catalogPageSize = 8;
     let catalogPage = 1;
+    let schoolCatalogPage = 1;
     let initMajorLevel = 'undergraduate';
     let draftMajor = null;
     let configMajor = null;
@@ -133,13 +154,19 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       <td>${formatChainCount(chain.jobGroupCount)}</td><td>${formatChainCount(chain.jobCount)}</td>`;
     const persistSelection = () => {
       const selectedChainIds = [...selected];
+      const schoolChainIds = [...schoolSelected];
       const recommendedIds = new Set(recommendedChains.map(chain => chain.id));
       currentIndustryState = industryBrowserBridge.write({
-        initialized: jobNameMatchingEnabled || selected.size > 0,
-        matchingMode: jobNameMatchingEnabled ? 'job-name' : 'chain',
+        initialized: matchingMode === 'job-name'
+          ? true
+          : matchingMode === 'school-data'
+            ? schoolChainIds.length > 0
+            : selected.size > 0,
+        matchingMode,
         disabledJobIds: [...disabledJobIds],
         selectedChainIds,
         manualChainIds: selectedChainIds.filter(id => !recommendedIds.has(id)),
+        schoolChainIds,
         graduateAnalysisEnabled,
         officialMajor: {
           level: configMajor.uiLevel,
@@ -241,16 +268,22 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       summary.hidden = false;
       document.querySelector('#empty').hidden = true;
       document.querySelector('#savedIndustryConfig').hidden = false;
-      const jobMode = currentIndustryState.matchingMode === 'job-name';
+      const savedMode = currentIndustryState.matchingMode;
+      const jobMode = savedMode === 'job-name';
+      const schoolMode = savedMode === 'school-data';
       document.querySelector('#savedChainSummary').hidden = jobMode;
       document.querySelector('#savedJobSummary').hidden = !jobMode;
+      document.querySelector('#savedChainModeBadge').hidden = !schoolMode;
+      document.querySelector('#savedChainBasis').textContent = schoolMode ? schoolChainBasis : chainCountBasis;
       if (jobMode) {
         const disabled = new Set(currentIndustryState.disabledJobIds);
         const jobs = currentIndustryState.initialized ? IndustryMajorSelection.matchJobs([savedMajor]) : [];
         const activeCount = jobs.filter(job => !disabled.has(job.id)).length;
         document.querySelector('#savedJobCount').textContent = `${activeCount} / ${jobs.length} 个岗位生效`;
       } else {
-        const ids = savedChainIds(getRecommendedChains(savedMajor));
+        const ids = schoolMode
+          ? (currentIndustryState.schoolChainIds || []).filter(id => catalogById.has(id))
+          : savedChainIds(getRecommendedChains(savedMajor));
         document.querySelector('#associatedChainCount').textContent = `${ids.length} 条`;
         document.querySelector('#associatedChainList').innerHTML = ids.map(id => `<tr>${chainCountCells(catalogById.get(id))}</tr>`).join('');
         document.querySelector('#savedChainTable').hidden = !ids.length;
@@ -266,7 +299,10 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
           <td>${escapeMajorText(chain.node)}</td><td>${chainAction(chain)}</td></tr>`).join('');
       document.querySelector('#catalogSearch').value = '';
       catalogPage = 1;
+      document.querySelector('#schoolChainSearch').value = '';
+      schoolCatalogPage = 1;
       renderCatalog();
+      renderSchoolDataPanel();
       renderMode();
     };
     const confirmInitMajorPicker = () => {
@@ -279,32 +315,90 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
         const ids = restoring ? savedChainIds(recommendedChains) : recommendedChains.map(chain => chain.id);
         selected.clear();
         ids.forEach(id => selected.add(id));
+        schoolSelected.clear();
+        if (restoring && Array.isArray(currentIndustryState?.schoolChainIds)) {
+          currentIndustryState.schoolChainIds.filter(id => schoolCatalogById.has(id)).forEach(id => schoolSelected.add(id));
+        }
         disabledJobIds.clear();
         if (restoring) currentIndustryState.disabledJobIds.forEach(id => disabledJobIds.add(id));
-        jobNameMatchingEnabled = restoring && currentIndustryState.matchingMode === 'job-name';
+        matchingMode = restoring && (currentIndustryState?.matchingMode === 'job-name' || currentIndustryState?.matchingMode === 'school-data')
+          ? currentIndustryState.matchingMode
+          : 'chain';
         renderDraftConfiguration();
       }
       showIndustryConfigStep(true);
     };
     const saveIndustryConfiguration = () => {
       if (!configMajor || jobMatchingLoading) return;
+      if (matchingMode === 'school-data' && (!hasSchoolData || schoolSelected.size === 0)) return;
       persistSelection();
       savedMajor = configMajor;
       renderSavedConfiguration();
       closeInitMajorPicker();
     };
     const chainAction = chain => `<button type="button" class="select" data-id="${escapeMajorText(chain.id)}" data-name="${escapeMajorText(chain.name)}"></button>`;
+    const schoolChainAction = chain => `<button type="button" class="select" data-school-chain-id="${escapeMajorText(chain.id)}" data-name="${escapeMajorText(chain.name)}"></button>`;
+    const syncSaveButtonState = () => {
+      const saveButton = document.querySelector('#saveIndustryConfig');
+      if (matchingMode === 'job-name') {
+        saveButton.disabled = jobMatchingLoading;
+      } else if (matchingMode === 'school-data') {
+        saveButton.disabled = !hasSchoolData || schoolSelected.size === 0;
+      } else {
+        saveButton.disabled = false;
+      }
+    };
     const renderAssociatedChains = () => {
       document.querySelector('#draftChainCount').textContent = `${selected.size} 条`;
       document.querySelector('#draftChainList').innerHTML = chainTags(selected);
       document.querySelector('#draftChainList').hidden = !selected.size;
       document.querySelector('#draftChainEmpty').hidden = selected.size > 0;
-      for (const button of document.querySelectorAll('button.select[data-id]')) {
+      for (const button of document.querySelectorAll('#chainRecommendations button.select[data-id]')) {
         const linked = selected.has(button.dataset.id);
         button.textContent = linked ? '解除关联' : '关联';
         button.setAttribute('aria-label', `${button.textContent}${button.dataset.name}`);
         button.classList.toggle('linked', linked);
       }
+    };
+    const renderSchoolChainSelection = () => {
+      document.querySelector('#draftSchoolChainCount').textContent = `${schoolSelected.size} 条`;
+      document.querySelector('#draftSchoolChainList').innerHTML = chainTags(schoolSelected);
+      document.querySelector('#draftSchoolChainList').hidden = !schoolSelected.size;
+      document.querySelector('#draftSchoolChainEmpty').hidden = schoolSelected.size > 0;
+      for (const button of document.querySelectorAll('#schoolDataPanel button.select[data-school-chain-id]')) {
+        const linked = schoolSelected.has(button.dataset.schoolChainId);
+        button.textContent = linked ? '解除关联' : '关联';
+        button.setAttribute('aria-label', `${button.textContent}${button.dataset.name}`);
+        button.classList.toggle('linked', linked);
+      }
+      syncSaveButtonState();
+    };
+    const renderSchoolCatalog = () => {
+      const keyword = document.querySelector('#schoolChainSearch').value.trim().toLowerCase();
+      const visibleChains = schoolCatalogChains.filter(chain => chain.name.toLowerCase().includes(keyword));
+      const totalPages = Math.max(1, Math.ceil(visibleChains.length / catalogPageSize));
+      schoolCatalogPage = Math.min(Math.max(1, schoolCatalogPage), totalPages);
+      const start = (schoolCatalogPage - 1) * catalogPageSize;
+      document.querySelector('#schoolChainCount').textContent = `${schoolCatalogChains.length} 条`;
+      document.querySelector('#schoolChainSearchEmpty').hidden = visibleChains.length > 0;
+      document.querySelector('#schoolChainTable').hidden = !visibleChains.length;
+      document.querySelector('#schoolChainFooter').hidden = !visibleChains.length;
+      document.querySelector('#schoolChainPageSummary').textContent = `第 ${start + 1}–${Math.min(start + catalogPageSize, visibleChains.length)} 条，共 ${visibleChains.length} 条`;
+      document.querySelector('#schoolChainList').innerHTML = visibleChains.slice(start, start + catalogPageSize)
+        .map(chain => `<tr>${chainCountCells(chain)}<td>${schoolChainAction(chain)}</td></tr>`).join('');
+      document.querySelector('#schoolChainPagination').innerHTML = `<button ${schoolCatalogPage === 1 ? 'disabled' : ''} data-school-chain-page="${schoolCatalogPage - 1}">上一页</button>` +
+        buildCompactPageTokens(schoolCatalogPage, totalPages).map(token => token === 'ellipsis'
+          ? '<span class="cms-pagination-ellipsis" aria-hidden="true">…</span>'
+          : `<button ${schoolCatalogPage === token ? 'class="active" aria-current="page"' : ''} data-school-chain-page="${token}">${token}</button>`).join('') +
+        `<button ${schoolCatalogPage === totalPages ? 'disabled' : ''} data-school-chain-page="${schoolCatalogPage + 1}">下一页</button>`;
+      document.querySelector('#schoolChainPagination').hidden = totalPages < 2;
+      renderSchoolChainSelection();
+    };
+    const renderSchoolDataPanel = () => {
+      document.querySelector('#schoolDataEmpty').hidden = hasSchoolData;
+      document.querySelector('#schoolDataContent').hidden = !hasSchoolData;
+      if (hasSchoolData) renderSchoolCatalog();
+      else syncSaveButtonState();
     };
     const renderCatalog = () => {
       const keyword = document.querySelector('#catalogSearch').value.trim().toLowerCase();
@@ -328,16 +422,22 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
       renderAssociatedChains();
     };
     const renderMode = () => {
-      document.querySelector('#chainMatching').checked = !jobNameMatchingEnabled;
-      document.querySelector('#jobNameMatching').checked = jobNameMatchingEnabled;
-      document.querySelector('#chainRecommendations').hidden = jobNameMatchingEnabled;
-      document.querySelector('#jobMatchingPanel').hidden = !jobNameMatchingEnabled;
+      const isChainMode = matchingMode === 'chain';
+      const isJobMode = matchingMode === 'job-name';
+      const isSchoolMode = matchingMode === 'school-data';
+      document.querySelector('#chainMatching').checked = isChainMode;
+      document.querySelector('#jobNameMatching').checked = isJobMode;
+      document.querySelector('#schoolDataMatching').checked = isSchoolMode;
+      document.querySelector('#chainRecommendations').hidden = !isChainMode;
+      document.querySelector('#jobMatchingPanel').hidden = !isJobMode;
+      document.querySelector('#schoolDataPanel').hidden = !isSchoolMode;
       document.querySelector('#jobMatchingPanel').setAttribute('aria-busy', String(jobMatchingLoading));
-      document.querySelector('#jobMatchLoading').hidden = !jobMatchingLoading;
-      document.querySelector('#jobMatchResults').hidden = !jobNameMatchingEnabled || jobMatchingLoading;
-      document.querySelector('#saveIndustryConfig').disabled = jobMatchingLoading;
+      document.querySelector('#jobMatchLoading').hidden = !isJobMode || !jobMatchingLoading;
+      document.querySelector('#jobMatchResults').hidden = !isJobMode || jobMatchingLoading;
+      if (isSchoolMode) renderSchoolDataPanel();
+      syncSaveButtonState();
       document.querySelector('#jobMatchBasis').textContent = `按“${configMajor.name}”匹配的岗位画像和任务能力数量为测算结果，待核验。此模式下前台展示岗位分析。`;
-      if (!jobNameMatchingEnabled || jobMatchingLoading) return;
+      if (!isJobMode || jobMatchingLoading) return;
       const jobs = IndustryMajorSelection.matchJobs([configMajor]);
       document.querySelector('#jobMatchSummary').textContent = jobs.length ? `匹配岗位 ${jobs.length} 个` : '暂无匹配岗位';
       document.querySelector('.job-match-table-wrap').hidden = !jobs.length;
@@ -346,14 +446,14 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
           <td><label class="job-effectiveness-control"><input type="checkbox" role="switch" aria-label="${escapeMajorText(job.name)}是否生效"
             value="${escapeMajorText(job.id)}" ${disabledJobIds.has(job.id) ? '' : 'checked'}><span>${disabledJobIds.has(job.id) ? '不生效' : '生效'}</span></label></td></tr>`).join('');
     };
-    const setMatchingMode = jobNameMode => {
+    const setMatchingMode = nextMode => {
       if (!configMajor) return;
       cancelJobMatching();
-      jobNameMatchingEnabled = jobNameMode;
-      jobMatchingLoading = jobNameMode;
+      matchingMode = nextMode;
+      jobMatchingLoading = nextMode === 'job-name';
       document.querySelector('#industryResults').scrollTop = 0;
       renderMode();
-      if (jobNameMode) {
+      if (nextMode === 'job-name') {
         jobMatchingTimer = setTimeout(() => {
           jobMatchingTimer = undefined;
           jobMatchingLoading = false;
@@ -361,8 +461,9 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
         }, 1000);
       }
     };
-    document.querySelector('#jobNameMatching').addEventListener('change', () => setMatchingMode(true));
-    document.querySelector('#chainMatching').addEventListener('change', () => setMatchingMode(false));
+    document.querySelector('#jobNameMatching').addEventListener('change', () => setMatchingMode('job-name'));
+    document.querySelector('#chainMatching').addEventListener('change', () => setMatchingMode('chain'));
+    document.querySelector('#schoolDataMatching').addEventListener('change', () => setMatchingMode('school-data'));
     document.querySelector('#jobMatchList').addEventListener('change', event => {
       const toggle = event.target;
       if (toggle.checked) disabledJobIds.delete(toggle.value);
@@ -458,6 +559,25 @@ import { createIndustryBrowserBridge } from '../../../packages/data-access/indus
     document.querySelector('#catalogSearch').addEventListener('input', () => {
       catalogPage = 1;
       renderCatalog();
+    });
+    document.querySelector('#schoolChainSearch').addEventListener('input', () => {
+      schoolCatalogPage = 1;
+      renderSchoolCatalog();
+    });
+    document.querySelector('#schoolDataPanel').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const id = button.dataset.schoolChainId;
+      if (schoolCatalogById.has(id)) {
+        if (schoolSelected.has(id)) schoolSelected.delete(id);
+        else schoolSelected.add(id);
+        renderSchoolChainSelection();
+      }
+      if (button.dataset.schoolChainPage) {
+        schoolCatalogPage = Number(button.dataset.schoolChainPage);
+        renderSchoolCatalog();
+        document.querySelector('#schoolChainPagination [aria-current="page"]')?.focus();
+      }
     });
     document.querySelector('#chainRecommendations').addEventListener('click', event => {
       const button = event.target.closest('button');

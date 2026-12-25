@@ -251,3 +251,77 @@ test('graduation analysis tab switches panels and persists toggle state alongsid
     } finally { reloaded.window.close(); }
   } finally { dom.window.close(); }
 });
+
+test('school-data mode shows searchable multi-select chain list, gates save, and persists selection with badge', async () => {
+  const major = industryDataset.majors.find(m => m.key === '普通本科:081001');
+  const dom = await openEntry({ officialMajor: identity(major), selectedChainIds: ['chain-9e9e843530'] });
+  try {
+    const { document, localStorage } = dom.window;
+    openSavedConfiguration(dom);
+    click(dom, '#schoolDataMatching');
+    assert.equal(document.querySelector('#schoolDataPanel').hidden, false);
+    assert.equal(document.querySelector('#schoolDataEmpty').hidden, true);
+    assert.equal(document.querySelector('#schoolDataContent').hidden, false);
+    assert.equal(document.querySelector('#chainRecommendations').hidden, true);
+    assert.equal(document.querySelector('#jobMatchingPanel').hidden, true);
+    assert.equal(document.querySelector('#saveIndustryConfig').disabled, true);
+    assert.equal(document.querySelector('#draftSchoolChainCount').textContent, '0 条');
+    assert.equal(document.querySelector('#schoolChainCount').textContent, '10 条');
+    assert.equal(document.querySelectorAll('#schoolChainList tr').length, 8);
+    assert.equal(document.querySelector('#schoolChainPagination').hidden, false);
+    const search = document.querySelector('#schoolChainSearch');
+    search.value = '人工智能';
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const aiRows = document.querySelectorAll('#schoolChainList tr');
+    assert.equal(aiRows.length, 1);
+    aiRows[0].querySelector('button').click();
+    assert.equal(document.querySelector('#draftSchoolChainCount').textContent, '1 条');
+    assert.equal(document.querySelector('#saveIndustryConfig').disabled, false);
+    search.value = '机器人';
+    search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    document.querySelector('#schoolChainList button').click();
+    assert.equal(document.querySelector('#draftSchoolChainCount').textContent, '2 条');
+    click(dom, '#saveIndustryConfig');
+    assert.equal(document.querySelector('#savedChainModeBadge').hidden, false);
+    assert.equal(document.querySelector('#savedChainModeBadge').textContent.trim(), '使用校本数据');
+    assert.equal(document.querySelector('#associatedChainCount').textContent, '2 条');
+    assert.match(document.querySelector('#associatedChainList').textContent, /人工智能产业链/);
+    assert.match(document.querySelector('#associatedChainList').textContent, /机器人产业链/);
+    const saved = JSON.parse(localStorage.getItem(state.INDUSTRY_STATE_KEY));
+    assert.equal(saved.matchingMode, 'school-data');
+    assert.equal(saved.initialized, true);
+    assert.deepEqual(saved.schoolChainIds, ['chain-75155ff272', 'chain-ca3e2403b8']);
+    assert.deepEqual(saved.selectedChainIds, ['chain-9e9e843530']);
+    const refreshed = await openEntry(saved);
+    try {
+      assert.equal(refreshed.window.document.querySelector('#savedChainModeBadge').hidden, false);
+      assert.equal(refreshed.window.document.querySelector('#associatedChainCount').textContent, '2 条');
+      openSavedConfiguration(refreshed);
+      assert.equal(refreshed.window.document.querySelector('#schoolDataMatching').checked, true);
+      assert.equal(refreshed.window.document.querySelector('#draftSchoolChainCount').textContent, '2 条');
+      assert.equal(refreshed.window.document.querySelector('#saveIndustryConfig').disabled, false);
+    } finally { refreshed.window.close(); }
+  } finally { dom.window.close(); }
+});
+
+test('school-data mode shows empty-data prompt and disables save when schoolData=0', async () => {
+  const major = industryDataset.majors.find(m => m.key === '普通本科:081001');
+  const dom = await openEntry(
+    { officialMajor: identity(major), selectedChainIds: ['chain-9e9e843530'] },
+    { url: 'https://cms.example.com/industry.html?entry=industry&schoolData=0' }
+  );
+  try {
+    const { document } = dom.window;
+    openSavedConfiguration(dom);
+    click(dom, '#schoolDataMatching');
+    assert.equal(document.querySelector('#schoolDataPanel').hidden, false);
+    assert.equal(document.querySelector('#schoolDataEmpty').hidden, false);
+    assert.equal(document.querySelector('#schoolDataContent').hidden, true);
+    assert.match(document.querySelector('#schoolDataEmpty').textContent, /暂无校本数据，请提数据清洗定制需求/);
+    assert.equal(document.querySelector('#saveIndustryConfig').disabled, true);
+    click(dom, '#chainMatching');
+    assert.equal(document.querySelector('#schoolDataPanel').hidden, true);
+    assert.equal(document.querySelector('#chainRecommendations').hidden, false);
+    assert.equal(document.querySelector('#saveIndustryConfig').disabled, false);
+  } finally { dom.window.close(); }
+});

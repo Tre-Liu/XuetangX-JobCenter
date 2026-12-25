@@ -93,14 +93,174 @@ ability-dimension-graph svg {
 
 /* ---------- 视图顶栏 (.vbar) ---------- */
 ability-dimension-graph .vbar {
+  position: relative;
+  z-index: 12;
   height: 56px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 0 14px 0 20px;
   background: #fff;
   border-bottom: 1px solid var(--line);
+}
+
+/* ---------- 顶栏能力名称搜索 (.ad-search) ---------- */
+ability-dimension-graph .ad-search {
+  position: relative;
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 148px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #f6f8fe;
+  padding: 0 6px 0 10px;
+  gap: 6px;
+  transition: border-color .18s, background .18s, box-shadow .18s;
+}
+
+ability-dimension-graph .ad-search:focus-within {
+  border-color: var(--pri);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(61, 107, 243, .12);
+}
+
+ability-dimension-graph .ad-search > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+  pointer-events: none;
+}
+
+ability-dimension-graph .ad-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  padding: 0;
+  font: 13px/1.4 var(--f-ui);
+  color: var(--ink);
+}
+
+ability-dimension-graph .ad-search-input::placeholder {
+  color: var(--ink-3);
+}
+
+ability-dimension-graph .ad-search-clear {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+  transition: background .15s, color .15s;
+}
+
+ability-dimension-graph .ad-search-clear:hover {
+  background: rgba(61, 107, 243, .1);
+  color: var(--ink);
+}
+
+ability-dimension-graph .ad-search-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+ability-dimension-graph .ad-search-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 45;
+  width: min(420px, 72vw);
+  max-height: min(360px, 55dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 36px -12px rgba(20, 32, 70, .24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+ability-dimension-graph .ad-search-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: background .12s;
+}
+
+ability-dimension-graph .ad-search-opt:hover,
+ability-dimension-graph .ad-search-opt.is-active {
+  background: var(--pri-3);
+}
+
+ability-dimension-graph .ad-search-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--tag-c, var(--pri));
+  background: color-mix(in srgb, var(--tag-c, var(--pri)) 12%, transparent);
+}
+
+ability-dimension-graph .ad-search-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+ability-dimension-graph .ad-search-label mark {
+  background: rgba(61, 107, 243, .16);
+  color: var(--pri);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+ability-dimension-graph .ad-search-meta {
+  flex: 0 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+ability-dimension-graph .ad-search-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-3);
 }
 
 ability-dimension-graph .vt {
@@ -432,8 +592,20 @@ ability-dimension-graph .cx-svg.hl .cx-node:not(.hot) {
   opacity: .28;
 }
 
-ability-dimension-graph .cx-svg.cf .cx-node:not(.match) {
+ability-dimension-graph .cx-svg.cf .cx-node:not(.match),
+ability-dimension-graph .cx-svg.cf .wseg:not(.match),
+ability-dimension-graph .cx-svg.cf .tnode:not(.match) {
   opacity: .2;
+}
+
+ability-dimension-graph .cx-svg.cf .wseg.match .ws {
+  stroke: var(--c);
+  stroke-width: 2;
+}
+
+ability-dimension-graph .cx-svg.cf .tnode.match .tb {
+  stroke: var(--c);
+  stroke-width: 1.8;
 }
 
 ability-dimension-graph .cx-ghost {
@@ -1273,6 +1445,59 @@ ability-dimension-graph[data-theme="dark"] .vbar,
   border-bottom-color: var(--line);
 }
 
+ability-dimension-graph[data-theme="dark"] .ad-search,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search {
+  background: var(--dk-field);
+  border-color: var(--line-2);
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search:focus-within,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search:focus-within,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search:focus-within {
+  background: #0e1930;
+  border-color: var(--pri);
+  box-shadow: 0 0 0 3px rgba(125, 155, 255, .18);
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search-menu,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-menu,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-menu {
+  background: #0d1629;
+  border-color: rgba(145, 165, 220, .24);
+  box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .78);
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search-opt:hover,
+ability-dimension-graph[data-theme="dark"] .ad-search-opt.is-active,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-opt:hover,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-opt.is-active,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-opt:hover,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-opt.is-active {
+  background: rgba(125, 155, 255, .14);
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search-clear:hover,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-clear:hover,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-clear:hover {
+  background: rgba(125, 155, 255, .18);
+  color: var(--ink);
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search-label mark,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-label mark,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-label mark {
+  background: rgba(125, 155, 255, .24);
+  color: #b7cbff;
+}
+
+ability-dimension-graph[data-theme="dark"] .ad-search-tag,
+.results-portal-shell:not([data-theme="light"]) ability-dimension-graph[data-presentation="results"] .ad-search-tag,
+[data-flc-theme="dark"] ability-dimension-graph[data-presentation="results"] .ad-search-tag {
+  background: color-mix(in srgb, var(--tag-c, var(--pri)) 22%, transparent);
+  color: color-mix(in srgb, var(--tag-c, var(--pri)) 72%, #fff);
+}
+
 ability-dimension-graph[data-theme="dark"] .vb,
 ability-dimension-graph[data-theme="dark"] .vthm {
   background: var(--dk-field);
@@ -2080,6 +2305,17 @@ ability-dimension-graph .ad-reuse-empty {
   background: #f8faff;
 }
 
+@container ability-dimension (max-width: 1200px) {
+  ability-dimension-graph .ad-search {
+    width: 184px;
+    flex-basis: 184px;
+    min-width: 136px;
+  }
+  ability-dimension-graph .vt span {
+    font-size: 12px;
+  }
+}
+
 @container ability-dimension (max-width: 1080px) {
   ability-dimension-graph .vbar {
     gap: 6px;
@@ -2087,6 +2323,11 @@ ability-dimension-graph .ad-reuse-empty {
   }
   ability-dimension-graph .vt span {
     display: none;
+  }
+  ability-dimension-graph .ad-search {
+    width: 168px;
+    flex-basis: 168px;
+    min-width: 126px;
   }
   ability-dimension-graph .vseg button {
     padding: 0 9px;

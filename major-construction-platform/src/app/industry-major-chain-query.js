@@ -48,6 +48,13 @@ export const sanitizeIndustryResearchStoredState = (data, storedState) => {
     const matchedJobs = state.matchedJobs.map(job => ({ ...job, enabled: !disabledJobIds.has(job.id) }))
     return { initialized: state.initialized, selectedChainIds: [], matchingMode: 'job-name', matchedJobs }
   }
+  if (state.matchingMode === 'school-data') {
+    return {
+      initialized: state.initialized,
+      matchingMode: 'school-data',
+      selectedChainIds: state.schoolChainIds,
+    }
+  }
   return {
     initialized: state.initialized,
     selectedChainIds: state.selectedChainIds,

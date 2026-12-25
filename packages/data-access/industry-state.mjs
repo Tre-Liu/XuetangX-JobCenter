@@ -21,7 +21,11 @@ export function normalizeIndustryState(value, data = industryDataset) {
   const selectedChainIds = [...new Set((Array.isArray(value.selectedChainIds) ? value.selectedChainIds : [])
     .filter(id => associatedIds.has(id) || manualIds.has(id)))];
   const manualChainIds = selectedChainIds.filter(id => manualIds.has(id) && !associatedIds.has(id));
-  const matchingMode = value.matchingMode === 'job-name' && majors.length > 0 ? 'job-name' : 'chain';
+  const matchingMode = majors.length > 0 && (value.matchingMode === 'job-name' || value.matchingMode === 'school-data')
+    ? value.matchingMode
+    : 'chain';
+  const schoolChainIds = [...new Set((majors.length && Array.isArray(value.schoolChainIds) ? value.schoolChainIds : [])
+    .filter(id => currentChainIds.has(id) || allCatalogChainIds.has(id)))];
   const jobModeReady = matchingMode === 'job-name' && value.initialized === true;
   const disabledIds = Array.isArray(value.disabledJobIds) ? value.disabledJobIds : [];
   const jobs = jobModeReady || disabledIds.length ? industryMajorSelection.matchJobs(majors) : [];
@@ -30,8 +34,12 @@ export function normalizeIndustryState(value, data = industryDataset) {
   const disabledJobIds = [...new Set(disabledIds.filter(id => jobIds.has(id)))];
   const graduateAnalysisEnabled = value.graduateAnalysisEnabled !== false;
   return {
-    initialized: matchingMode === 'job-name' ? matchedJobs.length > 0 : selectedChainIds.length > 0,
-    matchingMode, selectedChainIds, manualChainIds, disabledJobIds, matchedJobs,
+    initialized: matchingMode === 'job-name'
+      ? matchedJobs.length > 0
+      : matchingMode === 'school-data'
+        ? schoolChainIds.length > 0
+        : selectedChainIds.length > 0,
+    matchingMode, selectedChainIds, manualChainIds, schoolChainIds, disabledJobIds, matchedJobs,
     graduateAnalysisEnabled,
     officialMajors: identities, officialMajor: identities[0] || null,
     ...(typeof value.selectedAt === 'string' && Number.isFinite(Date.parse(value.selectedAt)) ? { selectedAt: value.selectedAt } : {}),

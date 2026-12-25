@@ -1,0 +1,12 @@
+{
+  "name": "future-major-biomanufacturing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "内蒙古大学生命科学学院 · 生物制造专业 · 未来学习中心独立发布包",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/audit-integrity.test.mjs",
+    "preview": "node scripts/preview.mjs"
+  }
+}

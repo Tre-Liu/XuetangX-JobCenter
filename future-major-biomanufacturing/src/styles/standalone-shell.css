@@ -1,0 +1,38 @@
+/* Standalone viewport lock & full-bleed portal shell */
+html,
+body,
+#app,
+.results-portal-shell {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.results-portal-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.results-portal-shell[data-layout="future"] > .results-portal-topbar,
+.results-portal-shell[data-layout="future2"] > .results-portal-topbar,
+.results-portal-shell[data-layout="future3"] > .results-portal-topbar,
+.results-portal-shell[data-layout="future4"] > .results-portal-topbar {
+  display: none;
+}
+
+.results-portal-shell > future-learning-center {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* Keep standalone edit bar cleanly visible inside viewport when ?edit=1 */
+.results-portal-shell.results-editing > future-learning-center {
+  min-height: 0;
+}

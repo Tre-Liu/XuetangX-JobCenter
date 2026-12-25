@@ -46,6 +46,9 @@ data-governance-dashboard/dist/
 /student-career-plan-project/*.png
 *.tsbuildinfo
 
+# Standalone biomanufacturing future learning center package
+!/future-major-biomanufacturing/
+
 # Shared domain packages and independent administration application
 !/packages/
 !/platform-cms/

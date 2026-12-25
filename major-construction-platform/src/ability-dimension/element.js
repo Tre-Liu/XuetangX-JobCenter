@@ -150,6 +150,7 @@
       this.searchOpen = false
       this.searchActiveIdx = -1
       this.searchMatchPath = null
+      this.searchResults = []
       this.createMenuOpen = false
       this.exportMenuOpen = false
       this.editDraft = null
@@ -171,7 +172,53 @@
           }
           return
         }
+        if (event.target?.matches?.('.ad-search-input')) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            if (!this.searchOpen) this.searchOpen = true
+            if (!Array.isArray(this.searchResults) || !this.searchResults.length) {
+              this.searchResults = this.searchItems(this.searchQuery)
+            }
+            const len = this.searchResults.length
+            if (len) {
+              const delta = event.key === 'ArrowDown' ? 1 : -1
+              this.searchActiveIdx = this.searchActiveIdx < 0
+                ? (delta > 0 ? 0 : len - 1)
+                : (this.searchActiveIdx + delta + len) % len
+            }
+            this.renderSearchMenu()
+            this.querySelector?.('.ad-search-opt.is-active')?.scrollIntoView?.({ block: 'nearest' })
+            return
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            if (!Array.isArray(this.searchResults) || !this.searchResults.length) {
+              this.searchResults = this.searchItems(this.searchQuery)
+            }
+            const idx = this.searchActiveIdx >= 0 ? this.searchActiveIdx : 0
+            if (this.searchResults[idx]) this.pickSearchItem(this.searchResults[idx])
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            if (this.searchOpen) {
+              this.searchOpen = false
+              this.searchActiveIdx = -1
+              this.renderSearchMenu()
+            } else if (this.searchQuery || this.searchMatchPath) {
+              this.clearSearch()
+            }
+            return
+          }
+        }
         if (event.key === 'Escape' && !this.querySelector?.('dialog[open]')) {
+          if (this.searchOpen) {
+            event.preventDefault()
+            this.searchOpen = false
+            this.searchActiveIdx = -1
+            this.renderSearchMenu()
+            return
+          }
           if (this.editDraft) {
             event.preventDefault()
             this.closeEditCard()
@@ -180,6 +227,9 @@
           if (this.showDetail || this.branchPath) {
             event.preventDefault()
             this.clearOverlay()
+          } else if (this.searchMatchPath) {
+            event.preventDefault()
+            this.clearSearch()
           } else if (this.view === 'wheel' && this.wheelFocus.length) {
             event.preventDefault()
             this.setWheelFocus(this.wheelFocus.slice(0, -1))
@@ -350,6 +400,14 @@
       if (this.querySelector?.('dialog[open]') || root.document?.querySelector?.('dialog[open]')) return
       const active = root.document?.activeElement
       const inField = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+      if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const input = this.querySelector?.('.ad-search-input')
+        if (input) {
+          e.preventDefault()
+          input.focus?.({ preventScroll: true })
+          return
+        }
+      }
       if ((e.key === 't' || e.key === 'T') && !this.readOnly && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
         this.toggleTheme(this.querySelector?.('.vthm'))
       }
@@ -372,6 +430,11 @@
     onDocClick(event) {
       if (this.exportMenuOpen && !event.target?.closest?.('.ad-export-wrap')) {
         this.closeExportMenu()
+      }
+      if (this.searchOpen && !event.target?.closest?.('.ad-search')) {
+        this.searchOpen = false
+        this.searchActiveIdx = -1
+        this.renderSearchMenu()
       }
     }
 
@@ -553,6 +616,7 @@
       this.searchOpen = false
       this.searchActiveIdx = -1
       this.searchMatchPath = null
+      this.searchResults = []
       this.view = 'honeycomb'
       this.history = []
       this.notice = ''
@@ -634,7 +698,10 @@
       this.edit = false
       this.course = ''
       this.searchQuery = ''
+      this.searchOpen = false
+      this.searchActiveIdx = -1
       this.searchMatchPath = null
+      this.searchResults = []
       this.zoom = null
       this.fitted = true
       this.resetSelection()
@@ -669,8 +736,225 @@
       return false
     }
 
-    // No-op stubs preserved for existing unit test hooks
-    bindSearchEvents() {}
+    searchItems(rawQuery) {
+      const q = String(rawQuery || '').trim().toLowerCase()
+      if (!Array.isArray(this.graph) || !this.graph.length) return []
+      if (!q) {
+        return this.graph.map((core, i) => ({
+          kind: 'core',
+          tag: '核心能力',
+          label: core.name,
+          meta: `${(core.children || []).length} 个能力点`,
+          path: [i],
+          pathKey: String(i),
+          depth: 1,
+          color: palette[i % palette.length],
+        }))
+      }
+      const prefixMatches = []
+      const bodyMatches = []
+      const visit = (nodes, pathPrefix, ancestors) => {
+        if (!Array.isArray(nodes)) return
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i]
+          if (!node || typeof node.name !== 'string') continue
+          const path = [...pathPrefix, i]
+          const lower = node.name.toLowerCase()
+          const hitIdx = lower.indexOf(q)
+          if (hitIdx !== -1) {
+            const depth = path.length
+            const entry = {
+              kind: depth === 1 ? 'core' : depth === 2 ? 'point' : 'sub',
+              tag: depth === 1 ? '核心能力' : depth === 2 ? '能力点' : `${depth - 1} 级能力`,
+              label: node.name,
+              meta: depth === 1 ? `${(node.children || []).length} 个能力点` : ancestors.join(' › '),
+              path,
+              pathKey: id(path),
+              depth,
+              color: palette[path[0] % palette.length],
+            }
+            if (hitIdx === 0) prefixMatches.push(entry)
+            else bodyMatches.push(entry)
+          }
+          if (Array.isArray(node.children) && node.children.length) {
+            visit(node.children, path, [...ancestors, node.name])
+          }
+        }
+      }
+      visit(this.graph, [], [])
+      const byDepth = (a, b) => a.depth - b.depth
+      prefixMatches.sort(byDepth)
+      bodyMatches.sort(byDepth)
+      return [...prefixMatches, ...bodyMatches].slice(0, 60)
+    }
+
+    highlightMatchText(text, query) {
+      const str = String(text ?? '')
+      const q = String(query || '').trim()
+      if (!q) return safe(str)
+      const lower = str.toLowerCase()
+      const lowerQ = q.toLowerCase()
+      let out = ''
+      let cursor = 0
+      while (cursor < str.length) {
+        const idx = lower.indexOf(lowerQ, cursor)
+        if (idx === -1) {
+          out += safe(str.slice(cursor))
+          break
+        }
+        if (idx > cursor) out += safe(str.slice(cursor, idx))
+        out += `<mark>${safe(str.slice(idx, idx + q.length))}</mark>`
+        cursor = idx + q.length
+      }
+      return out
+    }
+
+    syncSearchInputUI() {
+      const input = this.querySelector?.('.ad-search-input')
+      if (input && input.value !== this.searchQuery) input.value = this.searchQuery
+      const clearBtn = this.querySelector?.('.ad-search-clear')
+      if (clearBtn) clearBtn.hidden = !(this.searchQuery || this.searchMatchPath)
+      const combo = this.querySelector?.('.ad-search')
+      if (combo) combo.setAttribute?.('aria-expanded', String(Boolean(this.searchOpen)))
+    }
+
+    renderSearchMenu() {
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.ad-search-menu')
+      if (!menu) return
+      const results = this.searchItems(this.searchQuery)
+      this.searchResults = results
+      if (!this.searchOpen) {
+        menu.hidden = true
+        return
+      }
+      menu.hidden = false
+      if (!results.length) {
+        menu.innerHTML = '<div class="ad-search-empty" role="status">未找到匹配的能力</div>'
+        return
+      }
+      const activeIdx = this.searchActiveIdx >= 0 && this.searchActiveIdx < results.length ? this.searchActiveIdx : -1
+      this.searchActiveIdx = activeIdx
+      menu.innerHTML = results
+        .map(
+          (item, idx) =>
+            `<button type="button" class="ad-search-opt${idx === activeIdx ? ' is-active' : ''}" role="option" aria-selected="${idx === activeIdx}" data-ad="search-pick" data-idx="${idx}" title="${safe(item.label + (item.meta ? ' · ' + item.meta : ''))}">` +
+            `<span class="ad-search-tag" style="--tag-c:${item.color}">${safe(item.tag)}</span>` +
+            `<span class="ad-search-label">${this.highlightMatchText(item.label, this.searchQuery)}</span>` +
+            (item.meta ? `<span class="ad-search-meta">${safe(item.meta)}</span>` : '') +
+            `</button>`,
+        )
+        .join('')
+    }
+
+    focusHoneyNode(path, anim = true) {
+      if (!this.honey || !path?.length) return
+      const stage = this.stageEl || this.querySelector?.('.cx-stage')
+      if (!stage) return
+      const W = stage.clientWidth || stage.getBoundingClientRect?.().width || 960
+      const H = stage.clientHeight || stage.getBoundingClientRect?.().height || 620
+      const targetKey = id(path)
+      const hit = this.honey.items.find(it => it.key === targetKey) || this.honey.items.find(it => it.ci === path[0] && it.type === 'core')
+      if (!hit) return
+      const k = clamp(Math.max(this.cam.k || 1, 0.95), 0.7, 1.35)
+      this.fitted = false
+      this.zoom = k
+      this.setHoneyCam({ k, tx: W / 2 - hit.x * k, ty: H / 2 - hit.y * k }, anim)
+    }
+
+    pickSearchItem(item) {
+      if (!item || !Array.isArray(item.path) || !item.path.length) return
+      const node = nodeAt(this.graph, item.path)
+      if (!node) return
+      this.searchQuery = item.label
+      this.searchMatchPath = item.path
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.editDraft = null
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.ad-search-menu')
+      if (menu) menu.hidden = true
+
+      const mounted = Boolean(this.querySelector?.('svg.cx-svg'))
+      if (this.view === 'wheel') {
+        const previous = this.currentWheelPositions()
+        const prevLevel = this.level
+        const prevFocus = id(this.wheelFocus)
+        const targetKey = id(item.path)
+        this.level = Math.max(this.level, Math.min(levels.length - 1, item.path.length - 1))
+        if (prevFocus && targetKey !== prevFocus && !targetKey.startsWith(prevFocus + '.')) {
+          this.wheelFocus = []
+        }
+        this.selected = item.path
+        this.showDetail = true
+        if (mounted && (this.level !== prevLevel || id(this.wheelFocus) !== prevFocus)) {
+          this.render({ wheelPrev: previous })
+        } else if (mounted) {
+          this.syncSelectionInPlace()
+          this.syncPop(true)
+        } else {
+          this.render()
+        }
+        return
+      }
+
+      const prevBranchKey = this.branchPath ? id(this.branchPath) : ''
+      let nextBranch = null
+      if (item.path.length >= 3) {
+        nextBranch = item.path.slice(0, 2)
+      } else if (item.path.length === 2 && node.children?.length) {
+        nextBranch = item.path
+      }
+      const nextBranchKey = nextBranch ? id(nextBranch) : ''
+      const branchChanged = prevBranchKey !== nextBranchKey
+      this.branchPath = nextBranch
+      this.selected = item.path
+      this.showDetail = true
+      if (mounted) {
+        if (branchChanged) {
+          this.syncTreeLayer(Boolean(this.branchPath))
+          this.fitHoney(true)
+        } else if (!this.branchPath) {
+          this.focusHoneyNode(item.path, true)
+        }
+        this.syncSelectionInPlace()
+        this.syncPop(true)
+      } else {
+        this.render({ branchAnimate: Boolean(this.branchPath) })
+      }
+    }
+
+    clearSearch() {
+      this.searchQuery = ''
+      this.searchMatchPath = null
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.ad-search-menu')
+      if (menu) menu.hidden = true
+      this.returnToOverview()
+      this.syncSelectionInPlace()
+    }
+
+    bindSearchEvents() {
+      const input = this.querySelector?.('.ad-search-input')
+      const menu = this.querySelector?.('.ad-search-menu')
+      if (input) {
+        const open = () => {
+          this.searchOpen = true
+          this.searchActiveIdx = -1
+          this.renderSearchMenu()
+        }
+        input.addEventListener?.('focus', open)
+        input.addEventListener?.('click', open)
+      }
+      if (menu) {
+        menu.addEventListener?.('mousedown', event => {
+          if (event.target?.closest?.('[data-ad="search-pick"]')) event.preventDefault()
+        })
+      }
+      this.syncSearchInputUI()
+    }
     resizeCanvas() {
       if (this.fitted && this.zoom === null) this.fitHoney(false)
       else this.setHoneyCam(this.cam, false)
@@ -774,10 +1058,12 @@
           const enterDelay = it.type === 'core' ? 40 + groupDelay : 110 + groupDelay + Math.min(it.j || 0, 8) * 18
           const isSel = activeKey === it.key
           const isTon = Boolean(branchKey && (it.key === branchKey || (it.type === 'core' && it.ci === this.branchPath[0])))
+          const isMatch = Boolean(this.searchMatchPath && !this.isDimmed(it.key))
           const cls =
             `cx-node ad-cell ${it.type === 'core' ? 'ad-core' : 'ad-point'}` +
             (isSel ? ' sel' : '') +
-            (isTon ? ' ton' : '')
+            (isTon ? ' ton' : '') +
+            (isMatch ? ' match' : '')
 
           let inner
           if (it.type === 'core') {
@@ -892,8 +1178,9 @@
         }
       })
       const headSel = activeKey === bKey
+      const headMatch = Boolean(this.searchMatchPath && !this.isDimmed(bKey))
       panelHtml +=
-        `<g class="cx-node tnode thead${headSel ? ' sel' : ''}" data-ad="branch-detail" data-path="${bKey}" data-core="${anchorItem.ci}" role="button" tabindex="0" aria-pressed="${headSel}" aria-label="${safe(rn.name)}" style="--c:${col}">` +
+        `<g class="cx-node tnode thead${headSel ? ' sel' : ''}${headMatch ? ' match' : ''}" data-ad="branch-detail" data-path="${bKey}" data-core="${anchorItem.ci}" role="button" tabindex="0" aria-pressed="${headSel}" aria-label="${safe(rn.name)}" style="--c:${col}">` +
         `<title>查看「${safe(rn.name)}」的描述</title>` +
         `<rect class="thead-bg" x="${f1(P.x + 8)}" y="${f1(P.y + 8)}" width="${f1(P.w - 48)}" height="${TR.HEAD - 34}" rx="8" fill="transparent"/>` +
         `<rect x="${f1(P.x + TR.PAD)}" y="${f1(hy + 1)}" width="4" height="17" rx="2" fill="${col}"/>` +
@@ -930,7 +1217,8 @@
           const s = this.lvStyle(n.depth, col)
           const childCount = (n.node.children || []).length
           const isSel = activeKey === n.key
-          const cls = 'cx-node tnode' + (isSel ? ' sel' : '')
+          const isMatch = Boolean(this.searchMatchPath && !this.isDimmed(n.key))
+          const cls = 'cx-node tnode' + (isSel ? ' sel' : '') + (isMatch ? ' match' : '')
           const delay = fresh ? n.col * 45 : 0
           return (
             `<g class="${cls}" data-ad="tree-node" data-path="${n.key}" data-core="${anchorItem.ci}" style="--c:${col};animation-delay:${delay}ms" transform="translate(${f1(n.x)},${f1(n.y)})" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="${safe(n.node.name)}">` +
@@ -1000,12 +1288,15 @@
       const branchKey = this.branchPath ? id(this.branchPath) : ''
       const svg = this.svgEl || this.querySelector?.('svg.cx-svg')
       if (svg) {
+        const hasMatch = Boolean(this.searchMatchPath)
         svg.classList.toggle('tree-on', this.view !== 'wheel' && Boolean(branchKey))
+        svg.classList.toggle('cf', hasMatch)
         if (branchKey) svg.classList.remove('hl')
         svg.querySelectorAll('.cx-node').forEach(el => {
           const p = el.dataset.path || ''
           const isSel = activeKey === p
           el.classList.toggle('sel', isSel)
+          el.classList.toggle('match', hasMatch && !this.isDimmed(p))
           el.setAttribute('aria-pressed', String(isSel))
           if (branchKey) el.classList.remove('hot')
           if (this.view !== 'wheel' && !el.classList.contains('tnode')) {
@@ -1533,11 +1824,13 @@
           const col = palette[path[0] % palette.length]
           const fill = lv === 0 ? `url(#${this.graphId}-g${path[0] % palette.length})` : mix(col, WFILL[Math.min(lv, 6)])
           const isSel = activeKey === key
+          const isMatch = Boolean(this.searchMatchPath && !this.isDimmed(key))
           const fadeIn = previous && !previous.has(key)
           const cls =
             'cx-node wseg ad-segment' +
             (lv >= 2 ? ' thin' : '') +
             (isSel ? ' sel' : '') +
+            (isMatch ? ' match' : '') +
             (fadeIn ? ' fin' : '')
           return (
             `<g class="${cls}" role="button" tabindex="0" aria-label="${safe((levels[lv] || '能力') + ' ' + node.name)}" aria-pressed="${isSel}" data-ad="wheel-node" data-path="${key}" data-core="${path[0]}" style="--c:${tone(col, 0.1)}">` +
@@ -2278,6 +2571,15 @@
       const thmLabel = dark ? '切换到浅色' : '切换到深色'
       const wheel = this.view === 'wheel'
 
+      const searchBox = has
+        ? `<div class="ad-search" role="combobox" aria-expanded="${this.searchOpen ? 'true' : 'false'}" aria-haspopup="listbox" aria-owns="${this.graphId}-search-list">` +
+          `${ICONS.search}` +
+          `<input type="text" class="ad-search-input" name="ability-search" value="${safe(this.searchQuery)}" placeholder="搜索能力名称..." autocomplete="off" aria-label="搜索能力名称" aria-autocomplete="list" aria-controls="${this.graphId}-search-list">` +
+          `<button type="button" class="ad-search-clear" data-ad="clear-search" aria-label="清除搜索"${this.searchQuery || this.searchMatchPath ? '' : ' hidden'}>${ICONS.closeSm}</button>` +
+          `<div id="${this.graphId}-search-list" class="ad-search-menu" role="listbox" aria-label="能力搜索结果"${this.searchOpen ? '' : ' hidden'}></div>` +
+          `</div>`
+        : ''
+
       const viewToggle = has
         ? `<div class="vseg" role="group" aria-label="切换视图">` +
           `<button type="button" data-ad="honeycomb" class="${!wheel ? 'on' : ''}" aria-pressed="${!wheel}">${ICONS.vwHoney}能力蜂巢</button>` +
@@ -2342,10 +2644,11 @@
         'cx-svg ' +
         (wheel ? 'wheel lv ad-wheel' : 'ad-honeycomb') +
         (this.edit ? ' edit' : '') +
-        (!wheel && this.branchPath ? ' tree-on' : '')
+        (!wheel && this.branchPath ? ' tree-on' : '') +
+        (this.searchMatchPath ? ' cf' : '')
 
       this.innerHTML =
-        `<header class="vbar"><div class="vt"><b>能力维度图谱</b><span class="sum">${safe(sumText)}</span></div>${viewToggle}${authorControls}</header>` +
+        `<header class="vbar"><div class="vt"><b>能力维度图谱</b><span class="sum">${safe(sumText)}</span></div>${searchBox}${viewToggle}${authorControls}</header>` +
         `<div class="cx-stage ad-work ad-stage${wheel ? ' lv ad-wheel-stage' : ' ad-scroll'}${this.edit ? ' editing' : ''}" tabindex="0" aria-label="能力维度图谱画布">` +
         `<svg class="${svgCls}" xmlns="http://www.w3.org/2000/svg">` +
         `<defs>${this.defsMarkup()}</defs>` +
@@ -2545,7 +2848,7 @@
         `<section class="step"><span class="n">1</span><div class="sc">` +
         `<h4>下载模板并填写</h4>` +
         `<div class="tpl"><span class="xls">XLSX</span>` +
-        `<div><b>能力图谱导入模板.xlsx</b><i>含「能力关系」「能力信息」2 张工作表（同一上级下不可重名，不同范围的能力之间没有重名校验）</i></div>` +
+        `<div><b>能力图谱导入模板.xlsx</b><i>单表结构：能力名称*、上级能力、能力描述（同一上级下不可重名，不同范围的能力之间没有重名校验）</i></div>` +
         `<button type="button" class="btn-sec sm" data-ad="download-tpl">下载模板</button></div>` +
         (hasGraph
           ? `<p class="alt">已经有图谱？<button type="button" class="ad-btn-link" data-ad="export-template">下载当前图谱数据</button>，在它的基础上修改后再导入，格式与模板相同。</p>`
@@ -2920,6 +3223,17 @@
     }
 
     onInput(event) {
+      if (event.target.matches?.('[name="ability-search"]')) {
+        this.searchQuery = event.target.value
+        this.searchOpen = true
+        this.searchActiveIdx = 0
+        if (!this.searchQuery.trim() && this.searchMatchPath) {
+          this.searchMatchPath = null
+          this.syncSelectionInPlace()
+        }
+        this.renderSearchMenu()
+        return
+      }
       if (event.target.matches?.('[name="reuse-search"]')) {
         if (this.draft?.mode !== 'reuse') return
         this.draft.query = event.target.value
@@ -2999,6 +3313,13 @@
       const path = key ? key.split('.').map(Number) : []
       try {
         switch (target.dataset.ad) {
+          case 'clear-search':
+            return this.clearSearch()
+          case 'search-pick': {
+            const item = this.searchResults?.[Number(target.dataset.idx)]
+            if (item) this.pickSearchItem(item)
+            return
+          }
           case 'theme-toggle':
             return this.toggleTheme(target)
           case 'overview':

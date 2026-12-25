@@ -5,7 +5,7 @@
   var industryDataset = globalThis.INDUSTRY_MAJOR_CHAIN_DATA;
   var industryMajorSelection = globalThis.IndustryMajorSelection;
 
-  // packages/industry-core/data/industry-chain-job-counts.json
+  // ../packages/industry-core/data/industry-chain-job-counts.json
   var industry_chain_job_counts_default = {
     source: {
       workbook: "\u5C97\u4F4D\u7FA4\u6C47\u603B_\u5B9A\u7A3F.xlsx",
@@ -220,7 +220,7 @@
     ]
   };
 
-  // packages/data-access/navigation.mjs
+  // ../packages/data-access/navigation.mjs
   function safeReturnUrl(raw, base) {
     if (typeof raw !== "string" || !raw.trim()) return null;
     try {
@@ -237,7 +237,7 @@
     }
   }
 
-  // packages/data-access/industry-state.mjs
+  // ../packages/data-access/industry-state.mjs
   var INDUSTRY_STATE_KEY = "major-construction-platform:industry-research";
   var HASH_KEY = "industryState";
   var MAX_HASH_LENGTH = 1e6;
@@ -252,7 +252,8 @@
     const manualIds = new Set(majors.length && Array.isArray(value.manualChainIds) ? value.manualChainIds.filter((id) => currentChainIds.has(id) || allCatalogChainIds.has(id)) : []);
     const selectedChainIds = [...new Set((Array.isArray(value.selectedChainIds) ? value.selectedChainIds : []).filter((id) => associatedIds.has(id) || manualIds.has(id)))];
     const manualChainIds = selectedChainIds.filter((id) => manualIds.has(id) && !associatedIds.has(id));
-    const matchingMode = value.matchingMode === "job-name" && majors.length > 0 ? "job-name" : "chain";
+    const matchingMode = majors.length > 0 && (value.matchingMode === "job-name" || value.matchingMode === "school-data") ? value.matchingMode : "chain";
+    const schoolChainIds = [...new Set((majors.length && Array.isArray(value.schoolChainIds) ? value.schoolChainIds : []).filter((id) => currentChainIds.has(id) || allCatalogChainIds.has(id)))];
     const jobModeReady = matchingMode === "job-name" && value.initialized === true;
     const disabledIds = Array.isArray(value.disabledJobIds) ? value.disabledJobIds : [];
     const jobs = jobModeReady || disabledIds.length ? industryMajorSelection.matchJobs(majors) : [];
@@ -261,10 +262,11 @@
     const disabledJobIds = [...new Set(disabledIds.filter((id) => jobIds.has(id)))];
     const graduateAnalysisEnabled = value.graduateAnalysisEnabled !== false;
     return {
-      initialized: matchingMode === "job-name" ? matchedJobs.length > 0 : selectedChainIds.length > 0,
+      initialized: matchingMode === "job-name" ? matchedJobs.length > 0 : matchingMode === "school-data" ? schoolChainIds.length > 0 : selectedChainIds.length > 0,
       matchingMode,
       selectedChainIds,
       manualChainIds,
+      schoolChainIds,
       disabledJobIds,
       matchedJobs,
       graduateAnalysisEnabled,
@@ -314,7 +316,7 @@
     return safeReturn ? attachState(new URL(safeReturn), state, data) : null;
   }
 
-  // packages/data-access/industry-browser.mjs
+  // ../packages/data-access/industry-browser.mjs
   function createIndustryBrowserBridge(host) {
     let memoryState = null;
     let consumed = false;
@@ -398,6 +400,6 @@
     return { read, write, consume, reset, cmsUrl, legacyRedirectUrl };
   }
 
-  // major-construction-platform/src/app/industry-cms-bridge-entry.mjs
+  // src/app/industry-cms-bridge-entry.mjs
   globalThis.IndustryCmsBridge = createIndustryBrowserBridge(globalThis);
 })();

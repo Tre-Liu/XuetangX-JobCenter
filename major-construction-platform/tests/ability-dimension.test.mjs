@@ -502,3 +502,167 @@ test('能力分支图谱支持多层级一对多形态并渲染分叉连线与�
   assert.match(html, /class="ad-branch-junction"/)
   assert.match(html, /class="ad-branch-node-count is-multi">2<\/span>/)
 })
+
+test('能力图谱顶栏搜索仅按能力名称跨层级检索定位，不含课程字段', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const presentationSource = readFileSync(new URL('../src/app/graph-presentation.js', import.meta.url), 'utf8')
+  const modelSource = readFileSync(new URL('../src/ability-dimension/model.js', import.meta.url), 'utf8')
+  const honeycombSource = readFileSync(new URL('../src/ability-dimension/honeycomb.js', import.meta.url), 'utf8')
+  const elementSource = readFileSync(new URL('../src/ability-dimension/element.js', import.meta.url), 'utf8')
+
+  let Element
+  const env = vm.createContext({
+    HTMLElement: class { localName = 'ability-dimension-graph'; dataset = {}; clientWidth = 1280; clientHeight = 760; contains() { return true } },
+    AbortController,
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    localStorage: { getItem() { return null }, setItem() {}, removeItem() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {}, removeEventListener() {},
+    cancelAnimationFrame() {}, requestAnimationFrame() { return 0 },
+  })
+  vm.runInContext(presentationSource, env)
+  vm.runInContext(modelSource, env)
+  vm.runInContext(honeycombSource, env)
+  vm.runInContext(elementSource, env)
+
+  const makeClassList = () => {
+    const set = new Set()
+    return {
+      add: (...cs) => cs.forEach(c => set.add(c)),
+      remove: (...cs) => cs.forEach(c => set.delete(c)),
+      toggle: (c, force) => {
+        const next = force === undefined ? !set.has(c) : Boolean(force)
+        if (next) set.add(c)
+        else set.delete(c)
+      },
+      contains: c => set.has(c),
+    }
+  }
+
+  const panel = new Element()
+  panel.input = { major: '生物制造专业', scope: '内蒙古大学::生物制造专业', skills: [], courses: ['发酵工程', '生物化学'] }
+  panel.graph = [
+    {
+      name: '高密度发酵工艺优化',
+      description: '核心描述',
+      course: '发酵工程',
+      children: [
+        {
+          name: '补料分批调控',
+          description: '能力点描述',
+          course: '生物化学',
+          children: [
+            { name: '溶氧PID参数整定', description: '二级能力描述', course: '过程控制导论', children: [] },
+          ],
+        },
+      ],
+    },
+    {
+      name: '蛋白分离纯化',
+      description: '不含关键词',
+      course: '特种课程名称',
+      children: [
+        { name: '层析柱装填', description: '', course: '特种课程名称', children: [] },
+      ],
+    },
+  ]
+  panel.level = 1
+  panel.zoom = null
+  panel.history = []
+  panel.emitDataState = () => {}
+  panel.bindTouchCanvas = () => {}
+  panel.bindHoneyStage = () => {}
+  panel.bindWheelStage = () => {}
+  panel.fitWheel = () => {}
+  panel.animateWheel = () => {}
+
+  const fakeMenu = { hidden: true, innerHTML: '' }
+  const fakeInput = { value: '', addEventListener() {} }
+  const fakeClear = { hidden: true }
+  const fakeCombo = { setAttribute() {} }
+  const fakeSvg = { classList: makeClassList(), querySelectorAll: () => [] }
+  const fakeCam = { style: {} }
+  const fakeTree = { dataset: {}, classList: makeClassList(), innerHTML: '', getBoundingClientRect: () => ({ width: 500, height: 300 }) }
+  const fakePop = { style: {}, offsetWidth: 310, offsetHeight: 220, isConnected: true, classList: makeClassList(), innerHTML: '' }
+  const fakeStage = { clientWidth: 1200, clientHeight: 720, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 720 }) }
+
+  panel.querySelector = sel => {
+    if (sel === '.ad-search-menu') return fakeMenu
+    if (sel === '.ad-search-input') return fakeInput
+    if (sel === '.ad-search-clear') return fakeClear
+    if (sel === '.ad-search') return fakeCombo
+    if (sel === 'svg.cx-svg') return fakeSvg
+    if (sel === 'svg.cx-svg:not(.wheel) g.cam') return fakeCam
+    if (sel === 'svg.cx-svg:not(.wheel) g.cx-tree') return fakeTree
+    if (sel === '.cx-pop') return fakePop
+    if (sel === '.cx-stage') return fakeStage
+    return null
+  }
+
+  // 1. 建设端有数据时渲染搜索框，无课程文案
+  panel.render()
+  assert.match(panel.innerHTML, /class="ad-search"/)
+  assert.match(panel.innerHTML, /placeholder="搜索能力名称\.\.\."/)
+  assert.doesNotMatch(panel.innerHTML, /按课程|所属课程|课程筛选/)
+
+  // 2. 只读成果页同样渲染搜索框，且允许搜索与清空
+  panel.dataset.presentation = 'results'
+  panel.render()
+  assert.match(panel.innerHTML, /class="ad-search"/)
+  delete panel.dataset.presentation
+
+  // 3. 空查询仅列出核心能力（不含课程）
+  const emptyList = panel.searchItems('')
+  assert.deepEqual(emptyList.map(x => x.label), ['高密度发酵工艺优化', '蛋白分离纯化'])
+  assert.ok(emptyList.every(x => x.tag === '核心能力'))
+
+  // 4. 严格按能力名称匹配，忽略 node.course 和 input.courses
+  assert.equal(panel.searchItems('特种课程名称').length, 0)
+  assert.equal(panel.searchItems('生物化学').length, 0)
+  const subMatches = panel.searchItems('PID')
+  assert.equal(subMatches.length, 1)
+  assert.equal(subMatches[0].label, '溶氧PID参数整定')
+  assert.equal(subMatches[0].tag, '2 级能力')
+  assert.equal(subMatches[0].meta, '高密度发酵工艺优化 › 补料分批调控')
+
+  // 5. 无结果提示不含“课程”
+  panel.searchQuery = '不存在的能力'
+  panel.searchOpen = true
+  panel.renderSearchMenu()
+  assert.equal(fakeMenu.hidden, false)
+  assert.match(fakeMenu.innerHTML, /未找到匹配的能力/)
+  assert.doesNotMatch(fakeMenu.innerHTML, /课程/)
+
+  // 6. 蜂巢视图选中深层能力：自动展开所属分支、高亮匹配路径并弹出详情卡
+  panel.pickSearchItem(subMatches[0])
+  assert.equal(panel.searchQuery, '溶氧PID参数整定')
+  assert.deepEqual([...panel.searchMatchPath], [0, 0, 0])
+  assert.deepEqual([...panel.branchPath], [0, 0])
+  assert.ok(fakeSvg.classList.contains('cf'))
+  assert.ok(panel.showDetail)
+  assert.ok(fakePop.classList.contains('on'))
+  assert.match(fakeTree.innerHTML, /match/)
+
+  // 7. 清空搜索恢复总览态并移除 .cf 高亮态
+  panel.clearSearch()
+  assert.equal(panel.searchQuery, '')
+  assert.equal(panel.searchMatchPath, null)
+  assert.equal(fakeSvg.classList.contains('cf'), false)
+  assert.equal(panel.branchPath, null)
+
+  // 8. 轮盘视图选中深层能力：自动展开对应层级并弹出详情卡
+  panel.view = 'wheel'
+  panel.level = 1
+  panel.wheelFocus = []
+  panel.pickSearchItem(subMatches[0])
+  assert.equal(panel.level, 2)
+  assert.match(panel.innerHTML, /class="cx-svg wheel lv ad-wheel cf"/)
+  assert.match(panel.innerHTML, /match/)
+
+  // 9. 空图谱不渲染顶栏搜索框
+  panel.graph = []
+  panel.view = 'honeycomb'
+  panel.render()
+  assert.doesNotMatch(panel.innerHTML, /class="ad-search"/)
+})

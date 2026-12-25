@@ -8,16 +8,15 @@ import {handleQualityGoalRequest} from '../src/server/quality-goal.js'
 const ability = globalThis.AbilityDimensionModel
 const quality = globalThis.QualityGoalModel
 
-test('能力工作簿采用能力关系与能力信息两表精简结构，支持七级下钻与旧模板兼容', () => {
+test('能力工作簿采用单表三列精简结构，支持七级下钻与旧模板兼容', () => {
   const path = ['工程表达', '建模', '轴网定位', '核对', '复验', '记录', '归档']
   const tree = ability.fromSheet([ability.levels, path, ['工程表达', '识图', '图纸定位']])
   tree[0].children[0].course = '建筑信息建模'
   tree[0].children[0].children[0].description = '按轴网定位'
 
   const book = ability.workbook(XLSX, tree)
-  assert.deepEqual(book.SheetNames, ['能力关系', '能力信息'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(book.Sheets['能力关系'], { header: 1 })[1], ['能力名称*', '上级能力'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(book.Sheets['能力信息'], { header: 1 })[1], ['能力名称*', '能力描述'])
+  assert.deepEqual(book.SheetNames, ['能力图谱'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(book.Sheets['能力图谱'], { header: 1 })[1], ['能力名称*', '上级能力', '能力描述'])
 
   const result = ability.fromWorkbook(book, XLSX)
   const expected = structuredClone(tree)
@@ -25,56 +24,58 @@ test('能力工作簿采用能力关系与能力信息两表精简结构，支�
   assert.deepEqual(result, expected)
 
   // 支持子节点写在父节点之前，并校验异常场景
-  const makeBook = (relationRows, infoRows) => {
+  const makeSingleBook = rows => {
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['能力名称*', '上级能力'], ...relationRows]), '能力关系')
-    if (infoRows) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['能力名称*', '能力描述'], ...infoRows]), '能力信息')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['能力名称*', '上级能力', '能力描述'], ...rows]), '能力图谱')
     return wb
   }
   const reordered = ability.fromWorkbook(
-    makeBook([['子能力', '核心能力'], ['核心能力', '']], [['子能力', '实体说明']]),
+    makeSingleBook([['子能力', '核心能力', '实体说明'], ['核心能力', '', '']]),
     XLSX,
   )
   assert.deepEqual(reordered, [{ name: '核心能力', children: [{ name: '子能力', description: '实体说明', children: [] }] }])
-  assert.throws(() => ability.fromWorkbook(makeBook([['子能力', '不存在的上级']]), XLSX), /找不到上级能力/)
-  assert.throws(() => ability.fromWorkbook(makeBook([['甲', '乙'], ['乙', '甲']]), XLSX), /循环引用/)
-  assert.throws(() => ability.fromWorkbook(makeBook([['核心', ''], ['子项', '核心'], ['子项', '核心']]), XLSX), /重复/)
-  assert.throws(() => ability.fromWorkbook(makeBook([['核心', '']], [['不存在', '说明']]), XLSX), /不存在/)
+  assert.throws(() => ability.fromWorkbook(makeSingleBook([['子能力', '不存在的上级', '']]), XLSX), /找不到上级能力/)
+  assert.throws(() => ability.fromWorkbook(makeSingleBook([['甲', '乙', ''], ['乙', '甲', '']]), XLSX), /循环引用/)
+  assert.throws(() => ability.fromWorkbook(makeSingleBook([['核心', '', ''], ['子项', '核心', ''], ['子项', '核心', '']]), XLSX), /重复/)
+  assert.throws(() => ability.fromWorkbook(makeSingleBook([['核心', '', '字'.repeat(1201)]]), XLSX), /超过 1200 字/)
+  assert.throws(() => ability.fromWorkbook(makeSingleBook([['核心', '', '', '多余列']]), XLSX), /多余列/)
 
-  // 不同范围的能力之间没有重名校验：支持跨分支同名、路径消歧、紧邻同名上级及信息表同步/精确匹配
+  // 不同范围的能力之间没有重名校验：支持跨分支同名、路径消歧、紧邻同名上级及各自独立描述
   const crossScopeTree = ability.fromWorkbook(
-    makeBook(
-      [
-        ['核心A', ''],
-        ['数据分析', '核心A'],
-        ['紧邻子项A', '数据分析'],
-        ['核心B', ''],
-        ['数据分析', '核心B'],
-        ['紧邻子项B', '数据分析'],
-        ['路径子项A', '核心A > 数据分析'],
-      ],
-      [['数据分析', '通用分析说明']],
-    ),
+    makeSingleBook([
+      ['核心A', '', ''],
+      ['数据分析', '核心A', '核心A下的数据分析'],
+      ['紧邻子项A', '数据分析', ''],
+      ['核心B', '', ''],
+      ['数据分析', '核心B', '核心B下的数据分析'],
+      ['紧邻子项B', '数据分析', ''],
+      ['路径子项A', '核心A > 数据分析', ''],
+    ]),
     XLSX,
   )
   assert.equal(crossScopeTree.length, 2)
   assert.equal(crossScopeTree[0].children[0].name, '数据分析')
-  assert.equal(crossScopeTree[0].children[0].description, '通用分析说明')
+  assert.equal(crossScopeTree[0].children[0].description, '核心A下的数据分析')
   assert.deepEqual(crossScopeTree[0].children[0].children.map(c => c.name), ['紧邻子项A', '路径子项A'])
   assert.equal(crossScopeTree[1].children[0].name, '数据分析')
-  assert.equal(crossScopeTree[1].children[0].description, '通用分析说明')
+  assert.equal(crossScopeTree[1].children[0].description, '核心B下的数据分析')
   assert.deepEqual(crossScopeTree[1].children[0].children.map(c => c.name), ['紧邻子项B'])
 
   // 含跨分支同名能力及不同描述的树经 workbook() -> fromWorkbook() 往返完全一致
-  crossScopeTree[0].children[0].description = '核心A下的数据分析'
-  crossScopeTree[1].children[0].description = '核心B下的数据分析'
   const roundTripBook = ability.workbook(XLSX, crossScopeTree)
+  assert.deepEqual(roundTripBook.SheetNames, ['能力图谱'])
   assert.deepEqual(ability.fromWorkbook(roundTripBook, XLSX), crossScopeTree)
-  const rtRelRows = XLSX.utils.sheet_to_json(roundTripBook.Sheets['能力关系'], { header: 1 })
-  assert.ok(rtRelRows.some(r => r[0] === '路径子项A' && r[1] === '核心A > 数据分析'))
-  const rtInfoRows = XLSX.utils.sheet_to_json(roundTripBook.Sheets['能力信息'], { header: 1 })
-  assert.ok(rtInfoRows.some(r => r[0] === '核心A > 数据分析' && r[1] === '核心A下的数据分析'))
-  assert.ok(rtInfoRows.some(r => r[0] === '核心B > 数据分析' && r[1] === '核心B下的数据分析'))
+  const rtRows = XLSX.utils.sheet_to_json(roundTripBook.Sheets['能力图谱'], { header: 1 })
+  assert.ok(rtRows.some(r => r[0] === '路径子项A' && r[1] === '核心A > 数据分析'))
+  assert.ok(rtRows.some(r => r[0] === '数据分析' && r[1] === '核心A' && r[2] === '核心A下的数据分析'))
+  assert.ok(rtRows.some(r => r[0] === '数据分析' && r[1] === '核心B' && r[2] === '核心B下的数据分析'))
+
+  // 兼容旧版「能力关系 + 能力信息」双表工作簿导入
+  const legacyTwoSheetBook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(legacyTwoSheetBook, XLSX.utils.aoa_to_sheet([['能力名称*', '上级能力'], ['核心能力', ''], ['支撑能力', '核心能力']]), '能力关系')
+  XLSX.utils.book_append_sheet(legacyTwoSheetBook, XLSX.utils.aoa_to_sheet([['能力名称*', '能力描述'], ['支撑能力', '双表旧描述']]), '能力信息')
+  const legacyTwoSheetResult = ability.fromWorkbook(legacyTwoSheetBook, XLSX)
+  assert.equal(legacyTwoSheetResult[0].children[0].description, '双表旧描述')
 
   // 兼容旧版「能力路径 + 节点信息」工作簿导入
   const legacyBook = XLSX.utils.book_new()
@@ -123,11 +124,9 @@ test('AI 增量编制只增加节点并保留已审核的描述', () => {
 test('能力与素质标准导入模板采用两行头结构且可直接导入解析', async () => {
   const { readFileSync } = await import('node:fs')
   const abilityBook = XLSX.read(readFileSync(new URL('../src/ability-dimension/能力图谱导入模板.xlsx', import.meta.url)), { type: 'buffer' })
-  assert.deepEqual(abilityBook.SheetNames, ['能力关系', '能力信息'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力关系'], { header: 1 })[1], ['能力名称*', '上级能力'])
-  assert.deepEqual(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力信息'], { header: 1 })[1], ['能力名称*', '能力描述'])
-  assert.match(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力关系'], { header: 1 })[0][0], /不同范围的能力之间没有重名校验/)
-  assert.match(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力信息'], { header: 1 })[0][0], /不同范围的能力之间没有重名校验/)
+  assert.deepEqual(abilityBook.SheetNames, ['能力图谱'])
+  assert.deepEqual(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力图谱'], { header: 1 })[1], ['能力名称*', '上级能力', '能力描述'])
+  assert.match(XLSX.utils.sheet_to_json(abilityBook.Sheets['能力图谱'], { header: 1 })[0][0], /不同范围的能力之间没有重名校验/)
   const abilityTree = ability.fromWorkbook(abilityBook, XLSX)
   assert.ok(abilityTree.length >= 2)
   assert.ok(ability.metadata(abilityTree).some(item => item.description))

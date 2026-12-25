@@ -194,7 +194,7 @@ test('生物制造专业能力维度图谱包含 8 项核心能力、45 项支�
   const stripCourse = nodes =>
     nodes.map(({ course: _course, children, ...rest }) => ({ ...rest, children: stripCourse(children) }))
   const exportedBook = M.workbook(XLSX, full)
-  assert.deepEqual(exportedBook.SheetNames, ['能力关系', '能力信息'])
+  assert.deepEqual(exportedBook.SheetNames, ['能力图谱'])
   const roundTrip = M.fromWorkbook(exportedBook, XLSX)
   assert.deepEqual(roundTrip, stripCourse(full))
 
