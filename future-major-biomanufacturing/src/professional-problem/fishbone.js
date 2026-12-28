@@ -454,6 +454,13 @@
     const edit = Boolean(options.edit)
     const selectedKey = options.selectedKey || ''
     const activeDim = options.activeDim || ''
+    const searchMatch = options.searchMatch || null
+    const isRelatedPath = (a, b) => {
+      const sa = Array.isArray(a) ? a.join('.') : ''
+      const sb = Array.isArray(b) ? b.join('.') : ''
+      if (!sa || !sb) return false
+      return sa === sb || sa.startsWith(sb + '.') || sb.startsWith(sa + '.')
+    }
     const metaInfo = options.metaInfo || {}
     const maxCore = root.ProfessionalProblemModel?.limit || 8
     const TH = dark ? THS.dark : THS.light
@@ -474,7 +481,7 @@
     let bg = `<rect class="pb-spine-bar" x="${f1(l.spine.x0 - 3)}" y="-3" width="${f1(H.x + 9 - l.spine.x0)}" height="6" rx="3" fill="url(#${idPrefix}-spine)"/>`
     l.bones.forEach(b => {
       const col = b.ghost ? TH.faint : colorOf(b.i)
-      const dimmed = !b.ghost && activeDim && b.dimension !== activeDim
+      const dimmed = !b.ghost && ((activeDim && b.dimension !== activeDim) || (searchMatch && b.i !== searchMatch.i))
       const boneOrder = Math.min(b.i, 10)
       bg +=
         `<g class="pbone${b.ghost ? ' gh' : ''}${dimmed ? ' dim' : ''}" data-core="${b.ghost ? '' : b.i}" data-dim="${escape(b.dimension || '')}" style="--pp-o:${boneOrder}">` +
@@ -500,11 +507,18 @@
     const pointIdxByCol = new Map()
     l.items.forEach(it => {
       const col = colorOf(it.ci), w = it.w, h = it.h, c = it.core
-      const dimmed = activeDim && c.dimension !== activeDim
+      const dimByFilter = activeDim && c.dimension !== activeDim
+      const dimBySearch = Boolean(
+        searchMatch &&
+          (it.ci !== searchMatch.i ||
+            (it.kind === 'point' && searchMatch.kind === 'point' && !isRelatedPath(it.path, searchMatch.path))),
+      )
+      const dimmed = Boolean(dimByFilter || dimBySearch)
       const boneOrder = Math.min(it.ci, 10)
       if (it.kind === 'core') {
         const key = `core:${it.ci}`
         const isSel = selectedKey === key
+        const isSearchHit = Boolean(searchMatch && searchMatch.kind === 'core' && searchMatch.i === it.ci)
         const dim = c.dimension || ''
         const ind = isPriorityDim(dim)
         const cw = dim ? tw(dim, 10.5) + 16 : 0
@@ -513,7 +527,7 @@
         const cnt = `${c.points.length} 个二级问题`
         const dy = it.ci % 2 === 0 ? 14 : -14
         nodes +=
-          `<g class="cx-node pq1${isSel ? ' sel' : ''}${dimmed ? ' dim' : ''}" data-pp="core" data-i="${it.ci}" data-core="${it.ci}" data-dim="${escape(dim)}" transform="translate(${f1(it.x)},${f1(it.y)})" style="--c:${col};--pp-o:${boneOrder};--pp-dy:${dy}px" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="一级问题 Q${it.ci + 1} ${escape(c.name)}"><g class="cx-anim">` +
+          `<g class="cx-node pq1${isSel ? ' sel' : ''}${isSearchHit ? ' is-search-match' : ''}${dimmed ? ' dim' : ''}" data-pp="core" data-i="${it.ci}" data-core="${it.ci}" data-dim="${escape(dim)}" transform="translate(${f1(it.x)},${f1(it.y)})" style="--c:${col};--pp-o:${boneOrder};--pp-dy:${dy}px" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="一级问题 Q${it.ci + 1} ${escape(c.name)}"><g class="cx-anim">` +
           (lines.join('') !== c.name ? `<title>${escape(c.name)}</title>` : '') +
           `<rect class="pc" width="${w}" height="${h}" rx="12" fill="${TH.card}" stroke="${mix(col, 0.72)}" filter="url(#${idPrefix}-csh)"/>` +
           `<rect x="1" y="1" width="${w - 2}" height="30" rx="11" fill="${mix(col, 0.94)}"/><rect x="1" y="20" width="${w - 2}" height="11" fill="${mix(col, 0.94)}"/>` +
@@ -525,6 +539,13 @@
         const pStr = it.path.join('.')
         const key = `point:${it.ci}:${pStr}`
         const isSel = selectedKey === key
+        const isSearchHit = Boolean(
+          searchMatch &&
+            searchMatch.kind === 'point' &&
+            searchMatch.i === it.ci &&
+            Array.isArray(searchMatch.path) &&
+            searchMatch.path.join('.') === pStr,
+        )
         const numLabel = `${it.ci + 1}.${it.path.map(n => n + 1).join('.')}`
         const hasSub = it.kids > 0
         const availW = it.depth === 2 ? FB.NW2 - (hasSub ? 22 : 0) : w - 50 - (hasSub ? 20 : 0)
@@ -534,7 +555,7 @@
         const ptIdx = pointIdxByCol.get(it.ci) || 0
         pointIdxByCol.set(it.ci, ptIdx + 1)
         nodes +=
-          `<g class="cx-node pq2${it.depth > 2 ? ' pq-sub' : ''}${isSel ? ' sel' : ''}${dimmed ? ' dim' : ''}" data-pp="point" data-i="${it.ci}" data-path="${pStr}" data-depth="${it.depth}" data-core="${it.ci}" data-dim="${escape(c.dimension || '')}" transform="translate(${f1(it.x)},${f1(it.y)})" style="--c:${col};--pp-o:${boneOrder};--pp-k:${Math.min(ptIdx, 8)}" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="${levels[it.depth - 1] || '下级'}问题 ${numLabel} ${escape(it.node.name)}"><g class="cx-anim">` +
+          `<g class="cx-node pq2${it.depth > 2 ? ' pq-sub' : ''}${isSel ? ' sel' : ''}${isSearchHit ? ' is-search-match' : ''}${dimmed ? ' dim' : ''}" data-pp="point" data-i="${it.ci}" data-path="${pStr}" data-depth="${it.depth}" data-core="${it.ci}" data-dim="${escape(c.dimension || '')}" transform="translate(${f1(it.x)},${f1(it.y)})" style="--c:${col};--pp-o:${boneOrder};--pp-k:${Math.min(ptIdx, 8)}" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="${levels[it.depth - 1] || '下级'}问题 ${numLabel} ${escape(it.node.name)}"><g class="cx-anim">` +
           (lines.join('') !== it.node.name ? `<title>${escape(it.node.name)}</title>` : '') +
           `<rect class="pc" width="${w}" height="${h}" rx="9" fill="${cardA(0.96)}" stroke="${mix(col, 0.78)}"/>` +
           `<text x="11" y="${f1(h / 2 + 3.8)}" font-size="10.5" font-weight="700" fill="${lit(col, 0.3)}">${numLabel}</text>` +

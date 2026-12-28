@@ -40,6 +40,7 @@
     upload: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h-.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 17.6 9 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 12.5v8M9 15l3-3 3 3"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
     closeSm: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
     zoomIn: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>',
     zoomFit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
     zoomOut: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
@@ -66,6 +67,11 @@
       this.branchZoom = null
       this.popDraft = null
       this.exportMenuOpen = false
+      this.searchQuery = ''
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.searchResults = []
+      this.searchMatch = null
       this.onClick = this.onClick.bind(this)
       this.onChange = this.onChange.bind(this)
       this.onInput = this.onInput.bind(this)
@@ -198,6 +204,11 @@
     onDocClick(event) {
       if (this.exportMenuOpen && !event.target?.closest?.('.pp-export-wrap')) {
         this.closeExportMenu()
+      }
+      if (this.searchOpen && !event.target?.closest?.('.pp-search')) {
+        this.searchOpen = false
+        this.searchActiveIdx = -1
+        this.renderSearchMenu()
       }
     }
 
@@ -349,17 +360,72 @@
       if (this.querySelector('dialog[open]') || root.document?.querySelector?.('dialog[open]')) return
       const active = root.document?.activeElement
       const inField = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+      if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const input = this.querySelector?.('.pp-search-input')
+        if (input) {
+          e.preventDefault()
+          input.focus?.({ preventScroll: true })
+          return
+        }
+      }
       if ((e.key === 't' || e.key === 'T') && !this.readOnly && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
         this.toggleTheme(this.querySelector('.vthm'))
         return
       }
+      if (active?.matches?.('.pp-search-input')) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          if (!this.searchOpen) this.searchOpen = true
+          if (!Array.isArray(this.searchResults) || !this.searchResults.length) {
+            this.searchResults = this.searchItems(this.searchQuery)
+          }
+          const len = this.searchResults.length
+          if (len) {
+            const delta = e.key === 'ArrowDown' ? 1 : -1
+            this.searchActiveIdx = this.searchActiveIdx < 0
+              ? (delta > 0 ? 0 : len - 1)
+              : (this.searchActiveIdx + delta + len) % len
+          }
+          this.renderSearchMenu()
+          this.querySelector?.('.pp-search-opt.is-active')?.scrollIntoView?.({ block: 'nearest' })
+          return
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          if (!Array.isArray(this.searchResults) || !this.searchResults.length) {
+            this.searchResults = this.searchItems(this.searchQuery)
+          }
+          const idx = this.searchActiveIdx >= 0 ? this.searchActiveIdx : 0
+          if (this.searchResults[idx]) this.pickSearchItem(this.searchResults[idx])
+          return
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          if (this.searchOpen) {
+            this.searchOpen = false
+            this.searchActiveIdx = -1
+            this.renderSearchMenu()
+          } else if (this.searchQuery || this.searchMatch) {
+            this.clearSearch()
+          }
+          return
+        }
+      }
       if (e.key === 'Escape' && !inField) {
-        if (this.exportMenuOpen) {
+        if (this.searchOpen) {
+          e.preventDefault()
+          this.searchOpen = false
+          this.searchActiveIdx = -1
+          this.renderSearchMenu()
+        } else if (this.exportMenuOpen) {
           e.preventDefault()
           this.closeExportMenu()
         } else if (this.selected || this.popDraft) {
           e.preventDefault()
           this.closePop()
+        } else if (this.searchMatch) {
+          e.preventDefault()
+          this.clearSearch()
         } else if (this.branchZoom !== null) {
           e.preventDefault()
           this.fit(true)
@@ -402,6 +468,7 @@
         edit: this.edit,
         selectedKey: this.selectedKey(),
         activeDim: this.activeDim,
+        searchMatch: this.searchMatch,
         metaInfo: this.graphMeta,
       })
       const defs = svg.querySelector('defs')
@@ -440,6 +507,11 @@
       this.selected = null
       this.popDraft = null
       this.activeDim = null
+      this.searchQuery = ''
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.searchResults = []
+      this.searchMatch = null
       this.expanded = new Set()
       this.history = []
       this.fitted = true
@@ -497,6 +569,11 @@
       this.selected = null
       this.popDraft = null
       this.activeDim = null
+      this.searchQuery = ''
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.searchResults = []
+      this.searchMatch = null
       this.expanded = new Set()
       this.fitted = true
       this.branchZoom = null
@@ -534,6 +611,196 @@
       el.classList.add('on')
       clearTimeout(this.toastTimer)
       this.toastTimer = setTimeout(() => el.classList.remove('on'), 2400)
+    }
+
+    searchItems(rawQuery) {
+      const q = String(rawQuery || '').trim().toLowerCase()
+      if (!Array.isArray(this.items) || !this.items.length) return []
+      if (!q) {
+        return this.items.map((item, i) => ({
+          kind: 'core',
+          tag: '一级问题',
+          label: item.name,
+          meta: (item.dimension ? item.dimension + ' · ' : '') + (item.points?.length || 0) + ' 个二级问题',
+          i,
+          path: null,
+          depth: 1,
+          color: fish.PALETTE[i % fish.PALETTE.length],
+        }))
+      }
+      const prefixMatches = []
+      const bodyMatches = []
+      const visitPoints = (points, ci, pathPrefix, ancestors) => {
+        if (!Array.isArray(points)) return
+        for (let k = 0; k < points.length; k++) {
+          const pt = points[k]
+          if (!pt || typeof pt.name !== 'string') continue
+          const path = [...pathPrefix, k]
+          const depth = path.length + 1
+          const hitIdx = pt.name.toLowerCase().indexOf(q)
+          if (hitIdx !== -1) {
+            const entry = {
+              kind: 'point',
+              tag: (levels[depth - 1] || depth + '级') + '问题',
+              label: pt.name,
+              meta: ancestors.join(' › '),
+              i: ci,
+              path,
+              depth,
+              color: fish.PALETTE[ci % fish.PALETTE.length],
+            }
+            ;(hitIdx === 0 ? prefixMatches : bodyMatches).push(entry)
+          }
+          if (Array.isArray(pt.points) && pt.points.length) {
+            visitPoints(pt.points, ci, path, [...ancestors, pt.name])
+          }
+        }
+      }
+      for (let i = 0; i < this.items.length; i++) {
+        const core = this.items[i]
+        if (!core || typeof core.name !== 'string') continue
+        const hitIdx = core.name.toLowerCase().indexOf(q)
+        if (hitIdx !== -1) {
+          const entry = {
+            kind: 'core',
+            tag: '一级问题',
+            label: core.name,
+            meta: (core.dimension ? core.dimension + ' · ' : '') + (core.points?.length || 0) + ' 个二级问题',
+            i,
+            path: null,
+            depth: 1,
+            color: fish.PALETTE[i % fish.PALETTE.length],
+          }
+          ;(hitIdx === 0 ? prefixMatches : bodyMatches).push(entry)
+        }
+        visitPoints(core.points, i, [], [core.name])
+      }
+      const byDepth = (a, b) => a.depth - b.depth
+      prefixMatches.sort(byDepth)
+      bodyMatches.sort(byDepth)
+      return [...prefixMatches, ...bodyMatches].slice(0, 60)
+    }
+
+    highlightMatchText(text, query) {
+      const str = String(text ?? '')
+      const q = String(query || '').trim()
+      if (!q) return esc(str)
+      const lower = str.toLowerCase()
+      const lowerQ = q.toLowerCase()
+      let out = ''
+      let cursor = 0
+      while (cursor < str.length) {
+        const idx = lower.indexOf(lowerQ, cursor)
+        if (idx === -1) {
+          out += esc(str.slice(cursor))
+          break
+        }
+        if (idx > cursor) out += esc(str.slice(cursor, idx))
+        out += `<mark>${esc(str.slice(idx, idx + q.length))}</mark>`
+        cursor = idx + q.length
+      }
+      return out
+    }
+
+    syncSearchInputUI() {
+      const input = this.querySelector?.('.pp-search-input')
+      if (input && input.value !== this.searchQuery) input.value = this.searchQuery
+      const clearBtn = this.querySelector?.('.pp-search-clear')
+      if (clearBtn) clearBtn.hidden = !(this.searchQuery || this.searchMatch)
+      const combo = this.querySelector?.('.pp-search')
+      if (combo) combo.setAttribute?.('aria-expanded', String(Boolean(this.searchOpen)))
+    }
+
+    renderSearchMenu() {
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.pp-search-menu')
+      if (!menu) return
+      const results = this.searchItems(this.searchQuery)
+      this.searchResults = results
+      if (!this.searchOpen) {
+        menu.hidden = true
+        return
+      }
+      menu.hidden = false
+      if (!results.length) {
+        menu.innerHTML = '<div class="pp-search-empty" role="status">未找到匹配的问题</div>'
+        return
+      }
+      const activeIdx = this.searchActiveIdx >= 0 && this.searchActiveIdx < results.length ? this.searchActiveIdx : -1
+      this.searchActiveIdx = activeIdx
+      menu.innerHTML = results
+        .map(
+          (item, idx) =>
+            `<button type="button" class="pp-search-opt${idx === activeIdx ? ' is-active' : ''}" role="option" aria-selected="${idx === activeIdx}" data-pp="search-pick" data-idx="${idx}" title="${esc(item.label + (item.meta ? ' · ' + item.meta : ''))}">` +
+            `<span class="pp-search-tag" style="--tag-c:${item.color}">${esc(item.tag)}</span>` +
+            `<span class="pp-search-label">${this.highlightMatchText(item.label, this.searchQuery)}</span>` +
+            (item.meta ? `<span class="pp-search-meta">${esc(item.meta)}</span>` : '') +
+            `</button>`,
+        )
+        .join('')
+    }
+
+    bindSearchEvents() {
+      const input = this.querySelector?.('.pp-search-input')
+      const menu = this.querySelector?.('.pp-search-menu')
+      if (input) {
+        const open = () => {
+          this.searchOpen = true
+          this.searchActiveIdx = -1
+          this.renderSearchMenu()
+        }
+        input.addEventListener?.('focus', open)
+        input.addEventListener?.('click', open)
+      }
+      if (menu) {
+        menu.addEventListener?.('mousedown', event => {
+          if (event.target?.closest?.('[data-pp="search-pick"]')) event.preventDefault()
+        })
+      }
+      this.syncSearchInputUI()
+    }
+
+    focusSearchNode(target) {
+      const pos = this.itemAnchor(target)
+      const stage = this.querySelector?.('.cx-stage')
+      if (!pos || !stage) return
+      const W = stage.clientWidth || stage.getBoundingClientRect?.().width || 960
+      const H = stage.clientHeight || stage.getBoundingClientRect?.().height || 620
+      const k = clamp(Math.max(this.cam?.k || 0.85, 0.85), 0.55, 1.35)
+      this.fitted = false
+      this.cam = { k, tx: W / 2 - pos.x * k, ty: H / 2 - pos.y * k }
+      this.paint?.(true)
+    }
+
+    pickSearchItem(item) {
+      if (!item || !this.items[item.i]) return
+      this.searchQuery = item.label
+      this.searchMatch = { kind: item.kind, i: item.i, path: item.path || null }
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.popDraft = null
+      if (this.activeDim && this.items[item.i].dimension !== this.activeDim) {
+        this.activeDim = null
+      }
+      if (item.kind === 'point' && item.path?.length) {
+        this.reveal(item.i, item.path)
+      }
+      this.selected = { kind: item.kind, i: item.i, path: item.path || null }
+      this.fitted = false
+      this.render()
+      this.focusSearchNode(this.selected)
+      this.renderPop?.()
+    }
+
+    clearSearch() {
+      this.searchQuery = ''
+      this.searchMatch = null
+      this.searchOpen = false
+      this.searchActiveIdx = -1
+      this.selected = null
+      this.popDraft = null
+      this.fitted = true
+      this.render()
     }
 
     render(options = {}) {
@@ -586,6 +853,7 @@
           edit: this.edit,
           selectedKey: this.selectedKey(),
           activeDim: this.activeDim,
+          searchMatch: this.searchMatch,
           metaInfo: this.graphMeta,
         })
         svgDefs = layers.defs
@@ -606,8 +874,17 @@
           `<button type="button" class="ok" data-pp="view">完成</button>` +
           `</div>`
 
+      const searchBox = this.items.length
+        ? `<div class="pp-search" role="combobox" aria-expanded="${this.searchOpen ? 'true' : 'false'}" aria-haspopup="listbox" aria-owns="${this.spineId}-search-list">` +
+          `${ICONS.search}` +
+          `<input type="text" class="pp-search-input" name="pp-search" value="${esc(this.searchQuery)}" placeholder="搜索问题名称..." autocomplete="off" aria-label="搜索问题名称" aria-autocomplete="list" aria-controls="${this.spineId}-search-list">` +
+          `<button type="button" class="pp-search-clear" data-pp="clear-search" aria-label="清除搜索"${this.searchQuery || this.searchMatch ? '' : ' hidden'}>${ICONS.closeSm}</button>` +
+          `<div id="${this.spineId}-search-list" class="pp-search-menu" role="listbox" aria-label="问题搜索结果"${this.searchOpen ? '' : ' hidden'}></div>` +
+          `</div>`
+        : ''
+
       this.innerHTML =
-        `<header class="vbar"><div class="vt"><b>问题图谱</b><span class="sum">${esc(sumText)}</span></div>${headerControls}</header>` +
+        `<header class="vbar"><div class="vt"><b>问题图谱</b><span class="sum">${esc(sumText)}</span></div>${searchBox}${headerControls}</header>` +
         `<div class="cx-stage${this.edit ? ' editing' : ''}" data-layout="fishbone" tabindex="0" aria-label="专业问题鱼骨图画布">` +
         `<svg class="cx-svg pb${this.edit ? ' edit' : ''}" xmlns="http://www.w3.org/2000/svg"${empty ? ' style="visibility:hidden"' : ''}>` +
         `<defs>${svgDefs}</defs><g class="cam"><g class="bg">${svgBg}</g><g class="nodes">${svgNodes}</g><g class="ghosts">${svgGhosts}</g></g></svg>` +
@@ -626,6 +903,7 @@
 
       if (!empty && this.map) {
         this.bindCanvas()
+        this.bindSearchEvents()
         const stage = this.querySelector('.cx-stage')
         if (this.fitted || this.firstFit) {
           this.fit(!this.firstFit && !fresh)
@@ -1951,6 +2229,17 @@
     }
 
     onInput(e) {
+      if (e.target?.name === 'pp-search') {
+        this.searchQuery = e.target.value
+        this.searchOpen = true
+        this.searchActiveIdx = 0
+        if (!this.searchQuery.trim() && this.searchMatch) {
+          this.searchMatch = null
+          this.retheme()
+        }
+        this.renderSearchMenu()
+        return
+      }
       if (this.readOnly) return
       if (e.target.name === 'pp-reuse-search' && this.draft?.kind === 'reuse') {
         this.draft.query = e.target.value
@@ -1993,6 +2282,12 @@
       const path = parsePath(el.dataset.path)
 
       try {
+        if (a === 'clear-search') return this.clearSearch()
+        if (a === 'search-pick') {
+          const picked = this.searchResults?.[Number(el.dataset.idx)]
+          if (picked) this.pickSearchItem(picked)
+          return
+        }
         if (a === 'theme-toggle') return this.toggleTheme(el)
         if (a === 'close-pop' || a === 'close-detail') return this.closePop()
         if (a === 'fit') return this.fit(true)

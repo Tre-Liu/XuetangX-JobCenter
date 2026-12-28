@@ -7,6 +7,7 @@
 @import './major-panorama/relations.css';
 @import './quality-goal/workspace.css';
 @import './professional-problem/workspace.css';
+@import './styles/42-graph-ai-dialog.css';
 @import './styles/20-talent.css';
 @import './styles/25-student-career-plan.css';
 @import './styles/30-job-research.css';
@@ -31,6 +32,7 @@
 @import './graduate-analysis/panel.css';
 @import './results-home/home.css';
 @import './results-home/industry-model.css';
+@import './results-home/graduate-analysis.css';
 @import './results-home/dialog-theme.css';
 @import './results-home/future-center.css';
 @import './results-home/future-center-spatial.css';

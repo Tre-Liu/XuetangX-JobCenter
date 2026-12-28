@@ -341,7 +341,7 @@ test('专业问题图谱在 file:// 下点击 AI智能创建可添加资料并�
   el.original = structuredClone(items.slice(0, 2))
   el.items = []
   el.history = []
-  el.expanded = new Set()
+  el.expanded = vm.runInContext('new Set()', env)
   let rendered = 0
   let listHtml = ''
   let dropTitle = ''
@@ -545,7 +545,7 @@ test('编辑弹窗移除编制依据与跨级跳转，问题维度支持自定�
   el.graphMeta = {}
   el.edit = true
   el.history = []
-  el.expanded = new Set()
+  el.expanded = vm.runInContext('new Set()', env)
   el.render = () => {}
 
   const fieldValues = {}
@@ -735,4 +735,138 @@ test('鱼骨图图例第三项显示为问题维度', () => {
     assert.ok(!legend.includes('产业问题（重点）'))
     assert.ok(!legend.includes('>产业</text>'))
   }
+})
+
+test('专业问题图谱顶栏搜索仅按问题名称跨一至五级检索定位，不含课程字段', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const modelSrc = readFileSync(new URL('../src/professional-problem/model.js', import.meta.url), 'utf8')
+  const fishboneSrc = readFileSync(new URL('../src/professional-problem/fishbone.js', import.meta.url), 'utf8')
+  const elementSrc = readFileSync(new URL('../src/professional-problem/element.js', import.meta.url), 'utf8')
+
+  let Element
+  const env = vm.createContext({
+    HTMLElement: class { localName = 'professional-problem-graph'; dataset = {}; contains() { return true }; getAttribute() { return null } },
+    AbortController,
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    customElements: { get() {}, define(_tag, ctor) { Element = ctor } },
+    document: { createElement: () => ({}), addEventListener() {}, removeEventListener() {} },
+    location: { protocol: 'http:', href: 'http://localhost/' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {}, removeEventListener() {},
+    requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+    structuredClone,
+  })
+  vm.runInContext(modelSrc, env)
+  vm.runInContext(fishboneSrc, env)
+  vm.runInContext(elementSrc, env)
+
+  const fakeMenu = { hidden: true, innerHTML: '' }
+  const fakeInput = { value: '', addEventListener() {} }
+  const fakeClear = { hidden: true }
+  const fakeCombo = { setAttribute() {} }
+  const fakeStage = { clientWidth: 1200, clientHeight: 720, getBoundingClientRect: () => ({ width: 1200, height: 720 }) }
+
+  const el = new Element()
+  el.input = { major: '生物制造专业', scope: 'bio', courses: ['发酵工程'], skills: [] }
+  el.items = [
+    {
+      name: '如何实现高密度发酵过程精准控制？',
+      dimension: '产业发展',
+      description: '涉及发酵工程课程内容',
+      answer: '建立在线监测闭环',
+      points: [
+        {
+          name: '溶氧与补料耦合延迟如何化解？',
+          description: '',
+          answer: '',
+          points: [
+            { name: '指数流加PID参数整定难题', description: '', answer: '', points: [] },
+          ],
+        },
+      ],
+    },
+    {
+      name: '如何降低下游纯化综合能耗？',
+      dimension: '技术演进',
+      description: '特种描述关键词',
+      answer: '膜分离工艺优化',
+      points: [],
+    },
+  ]
+  el.expanded = vm.runInContext('new Set()', env)
+  el.history = []
+  el.edit = false
+  el.activeDim = null
+  el.emitDataState = () => {}
+  el.bindCanvas = () => {}
+  el.paint = () => {}
+  el.fit = () => {}
+  el.renderPop = () => {}
+  el.querySelector = sel => {
+    if (sel === '.pp-search-menu') return fakeMenu
+    if (sel === '.pp-search-input') return fakeInput
+    if (sel === '.pp-search-clear') return fakeClear
+    if (sel === '.pp-search') return fakeCombo
+    if (sel === '.cx-stage') return fakeStage
+    return null
+  }
+
+  // 1. 建设端有数据时渲染搜索框，无课程文案
+  el.render()
+  assert.match(el.innerHTML, /class="pp-search"/)
+  assert.match(el.innerHTML, /placeholder="搜索问题名称\.\.\."/)
+  assert.doesNotMatch(el.innerHTML, /按课程|所属课程|课程筛选/)
+
+  // 2. 只读成果页同样渲染搜索框
+  el.dataset.presentation = 'results'
+  el.render()
+  assert.match(el.innerHTML, /class="pp-search"/)
+  delete el.dataset.presentation
+
+  // 3. 空查询列出全部一级问题
+  const emptyList = el.searchItems('')
+  assert.equal(emptyList.length, 2)
+  assert.equal(emptyList[0].tag, '一级问题')
+  assert.match(emptyList[0].meta, /产业发展/)
+
+  // 4. 仅匹配问题名称，忽略描述与课程名
+  assert.equal(el.searchItems('发酵工程').length, 0)
+  assert.equal(el.searchItems('特种描述关键词').length, 0)
+  const subHits = el.searchItems('PID')
+  assert.equal(subHits.length, 1)
+  assert.equal(subHits[0].tag, '三级问题')
+  assert.equal(subHits[0].i, 0)
+  assert.deepEqual([...subHits[0].path], [0, 0])
+  assert.match(subHits[0].meta, /如何实现高密度发酵过程精准控制/)
+
+  // 5. 无结果提示不含课程
+  el.searchQuery = '不存在的问题'
+  el.searchOpen = true
+  el.renderSearchMenu()
+  assert.equal(fakeMenu.hidden, false)
+  assert.match(fakeMenu.innerHTML, /未找到匹配的问题/)
+  assert.doesNotMatch(fakeMenu.innerHTML, /课程/)
+
+  // 6. 选中三级问题自动展开上级分支并高亮目标、弱化其他分支
+  el.pickSearchItem(subHits[0])
+  assert.equal(el.searchQuery, '指数流加PID参数整定难题')
+  assert.equal(el.searchMatch.kind, 'point')
+  assert.equal(el.searchMatch.i, 0)
+  assert.ok(el.expanded.has('0/'))
+  assert.ok(el.expanded.has('0/0'))
+  assert.match(el.innerHTML, /is-search-match/)
+  assert.match(el.innerHTML, /dim/)
+
+  // 7. 清空搜索恢复总览
+  el.clearSearch()
+  assert.equal(el.searchQuery, '')
+  assert.equal(el.searchMatch, null)
+  assert.equal(el.selected, null)
+
+  // 8. 空图谱不渲染搜索框
+  el.items = []
+  el.render()
+  assert.doesNotMatch(el.innerHTML, /class="pp-search"/)
 })

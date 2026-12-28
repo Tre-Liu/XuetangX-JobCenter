@@ -2601,7 +2601,7 @@
               `</div>`
             : '') +
           `<button type="button" class="vb" data-ad="import">${ICONS.imp}模板导入</button>` +
-          `<button type="button" class="vb pri" data-ad="ai">${ICONS.ai}AI 创建</button>` +
+          `<button type="button" class="vb pri" data-ad="ai">${ICONS.ai}${has ? 'AI 生成' : 'AI 创建'}</button>` +
           `<span class="vsep"></span>` +
           `<button type="button" class="vthm" data-ad="theme-toggle" title="${thmLabel}（T）" aria-label="${thmLabel}">${ICONS.moon}${ICONS.sun}</button>`
 
@@ -2761,31 +2761,75 @@
       const local = initial.length ? initial : model.localTree(this.input)
 
       if (mode === 'ai') {
+        const hasGraph = this.graph.length > 0
+        const modeSection = hasGraph
+          ? `<section class="fs gai-mode-section"><h4>生成方式</h4>` +
+            `<div class="gai-modes" role="radiogroup" aria-label="生成方式">` +
+            `<button type="button" role="radio" class="gai-mode-card" data-ad="ai-mode" data-mode="incremental" aria-checked="true">` +
+            `<span class="gai-mode-top"><span class="gai-radio-dot" aria-hidden="true"></span><strong>基于当前图谱修改</strong><span class="gai-badge is-recommend">推荐</span></span>` +
+            `<small>保留现有核心能力与能力点，结合新资料或要求做局部增补、优化与归并</small>` +
+            `</button>` +
+            `<button type="button" role="radio" class="gai-mode-card is-overwrite" data-ad="ai-mode" data-mode="overwrite" aria-checked="false">` +
+            `<span class="gai-mode-top"><span class="gai-radio-dot" aria-hidden="true"></span><strong>全新覆盖生成</strong><span class="gai-badge is-overwrite">覆盖</span></span>` +
+            `<small>忽略当前图谱数据，按专业资料与上传附件从零重新构建完整图谱</small>` +
+            `</button></div></section>` +
+            `<section class="fs gai-scope-section"><h4>修改范围约束</h4>` +
+            `<div class="gai-scopes" role="radiogroup" aria-label="修改范围约束">` +
+            `<label class="gai-scope-option" data-checked="true"><input type="radio" name="ad-ai-scope" value="append" checked><span>仅增补与补全层级（不删改现有节点）</span></label>` +
+            `<label class="gai-scope-option" data-checked="false"><input type="radio" name="ad-ai-scope" value="adjust"><span>允许调整 / 合并已有节点</span></label>` +
+            `</div></section>`
+          : ''
         const body =
-          `<section class="fs"><h4>上传附件 <em>可选 · 培养方案、课程大纲、行业标准、岗位说明等</em></h4>` +
+          modeSection +
+          `<section class="fs"><h4>上传附件 <em class="gai-upload-hint">可选 · 培养方案、课程大纲、行业标准、岗位说明等</em></h4>` +
           `<label class="drop ad-dropzone">${ICONS.upload}` +
           `<strong>培养方案/课程大纲等</strong>` +
           `<i>拖拽文件到这里，或 <u>点击上传</u>（支持 PDF、Word、Excel、PPT、TXT、图片，单个不超过 50MB）</i>` +
           `<input name="materials" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.doc,.docx,.ppt,.pptx,.xlsx,.xls"></label>` +
           `<div class="ad-file-list"></div></section>` +
-          `<section class="fs"><h4>补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
+          `<section class="fs"><h4 class="gai-req-head">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
           `<textarea name="focus" maxlength="3000" placeholder="例如：核心能力按专业核心业务链条组织；能力点逐级细化到可观测的行为与评价标准。"></textarea></section>`
 
-        const footNote = this.graph.length ? '新结果将替换当前能力维度图谱' : '将基于专业资料生成核心能力与能力点'
-        const actionBtn = file
-          ? local.length
-            ? button('local', '开始生成', 'btn-pri ad-primary')
-            : button('import', '模板导入', 'btn-pri ad-primary')
-          : button('generate', '开始生成', 'btn-pri ad-primary')
+        const footNote = hasGraph ? '基于当前图谱增量生成，生成后可预览变更再应用' : '将基于专业资料生成核心能力与能力点'
+        const actionBtn = hasGraph
+          ? button('ai-submit', '开始优化', 'btn-pri ad-primary')
+          : file
+            ? local.length
+              ? button('local', '开始生成', 'btn-pri ad-primary')
+              : button('import', '模板导入', 'btn-pri ad-primary')
+            : button('generate', '开始生成', 'btn-pri ad-primary')
         const dlg = this.dialog(
-          'AI智能创建',
-          '基于平台已有的专业数据和上传的资料，生成核心能力与能力点',
+          hasGraph ? 'AI智能生成' : 'AI智能创建',
+          hasGraph ? '在现有图谱基础上按需增补或优化，保留已沉淀结构' : '基于平台已有的专业数据和上传的资料，生成核心能力与能力点',
           body,
           footNote,
           button('cancel', '取消', 'btn-sec') + actionBtn,
           ICONS.aiDlg,
         )
-        this.draft = { mode, local, files: [] }
+        if (hasGraph) {
+          dlg.classList.add('gai-dialog')
+          dlg.querySelector('.df')?.insertAdjacentHTML?.(
+            'beforebegin',
+            `<section class="gai-progress" aria-label="图谱生成进度" hidden>` +
+              `<div class="gai-progress-main"><div class="gai-orb" aria-hidden="true">${ICONS.aiLg}</div>` +
+              `<ol class="gai-steps"></ol><p class="gai-progress-detail" role="status"></p></div></section>` +
+              `<section class="gai-overwrite-confirm" aria-label="确认覆盖当前图谱" hidden></section>` +
+              `<section class="gai-diff" aria-label="增量修改预览确认" hidden></section>`,
+          )
+        }
+        this.draft = {
+          mode,
+          local,
+          files: [],
+          hasGraph,
+          aiMode: hasGraph ? 'incremental' : 'overwrite',
+          scope: 'append',
+          view: 'form',
+          stage: 0,
+          progress: '',
+          diff: null,
+          selectedDiffIds: new Set(),
+        }
         const drop = dlg.querySelector('.ad-dropzone')
         if (drop) {
           drop.addEventListener?.('dragover', e => {
@@ -2799,7 +2843,8 @@
             if (e.dataTransfer?.files?.length) this.addAiFiles(e.dataTransfer.files)
           })
         }
-        if (file) {
+        if (hasGraph) this.updateAiDialog()
+        if (file && !hasGraph) {
           const draft = this.draft
           void model.browserAvailable(root.LanguageModel).then(available => {
             if (!available || this.draft !== draft || draft.tree) return
@@ -2919,6 +2964,305 @@
             return `<div class="ad-file-item"><span class="ft" style="background:${TYPE_COLOR[ext] || '#8590ab'}">${safe(ext.toUpperCase().slice(0, 4))}</span><span class="fn">${safe(f.name)}</span><span class="fz">${fmt(f.size)}</span><button type="button" data-ad="rm-ai-file" data-idx="${idx}" aria-label="移除">✕</button></div>`
           })
           .join('')
+      }
+    }
+
+    async readDraftMaterials(rawFiles = []) {
+      const out = []
+      for (const file of rawFiles) {
+        if (!file?.name) continue
+        if (typeof file.text === 'string') {
+          out.push({ name: file.name, text: file.text })
+          continue
+        }
+        try {
+          const parsed = await model.readMaterials([file])
+          if (parsed?.length) out.push(...parsed)
+          else out.push({ name: file.name, text: '' })
+        } catch {
+          out.push({ name: file.name, text: '' })
+        }
+      }
+      return out
+    }
+
+    renderOverwriteConfirm() {
+      const container = this.querySelector?.('.gai-overwrite-confirm')
+      if (!container || !this.draft) return
+      const s = model.stats(this.graph)
+      container.innerHTML =
+        `<div class="gai-confirm-card">` +
+        `<div class="gai-confirm-banner"><span class="gai-confirm-badge">高风险覆盖提示</span>` +
+        `<strong>即将全量替换「${safe(this.input.major || '当前专业')}」当前能力维度图谱</strong></div>` +
+        `<div class="gai-confirm-stats"><span><b>${this.graph.length}</b> 项核心能力</span><span><b>${s.nodes}</b> 个能力节点</span></div>` +
+        `<p>选择「全新覆盖生成」将忽略当前图谱结构与已有手工修改，根据专业资料与本次上传附件从零重新构建完整图谱。</p>` +
+        `<p class="gai-confirm-tip">如果仅需补充新能力项或局部归并优化，建议点击「返回修改」并选用「基于当前图谱修改」。</p>` +
+        `</div>`
+    }
+
+    renderIncrementalDiff() {
+      const container = this.querySelector?.('.gai-diff')
+      const diff = this.draft?.diff
+      if (!container || !diff) return
+      const selected = this.draft.selectedDiffIds
+      const items = diff.items || []
+      const addItems = items.filter(i => i.type === 'add-node')
+      const optItems = items.filter(i => i.type === 'optimize-node')
+      const totalSelected = items.filter(i => selected.has(i.id)).length
+      const allChecked = items.length > 0 && totalSelected === items.length
+      const groups = [
+        { type: 'add-node', title: '新增能力节点', badge: '+', tone: 'add', items: addItems },
+        { type: 'optimize-node', title: '节点优化与合并', badge: '~', tone: 'opt', items: optItems },
+      ].filter(g => g.items.length > 0)
+
+      const renderItem = item => {
+        const checked = selected.has(item.id)
+        if (item.type === 'add-node') {
+          return (
+            `<label class="gai-diff-item" data-selected="${checked}">` +
+            `<input type="checkbox" data-ad-diff-item="${safe(item.id)}" ${checked ? 'checked' : ''}>` +
+            `<div class="gai-diff-item-body">` +
+            `<div class="gai-diff-item-top"><span class="gai-diff-tag is-add">+ 新增</span><strong>${safe(item.nodeName)}</strong>` +
+            `${item.coreName ? `<span class="gai-diff-domain">${safe(item.coreName)}</span>` : ''}</div>` +
+            `<div class="gai-diff-item-meta">归属上级：${safe(item.parentName)}${item.sourceLabel ? ` · 来源：${safe(item.sourceLabel)}` : ''}</div>` +
+            `${item.description ? `<p class="gai-diff-item-desc">${safe(item.description)}</p>` : ''}` +
+            `</div></label>`
+          )
+        }
+        const beforeText = item.kind === 'merge' ? (item.beforeNames || []).join(' + ') : item.beforeName
+        return (
+          `<label class="gai-diff-item" data-selected="${checked}">` +
+          `<input type="checkbox" data-ad-diff-item="${safe(item.id)}" ${checked ? 'checked' : ''}>` +
+          `<div class="gai-diff-item-body">` +
+          `<div class="gai-diff-item-top"><span class="gai-diff-tag is-opt">${item.kind === 'merge' ? '~ 合并' : '~ 优化'}</span>` +
+          `${item.coreName ? `<span class="gai-diff-domain">${safe(item.coreName)}</span>` : ''}</div>` +
+          `<div class="gai-diff-compare"><span class="gai-diff-before">${safe(beforeText)}</span><span class="gai-diff-arrow" aria-hidden="true">→</span><span class="gai-diff-after">${safe(item.afterName)}</span></div>` +
+          `<div class="gai-diff-item-meta">所属上级：${safe(item.parentName || item.coreName)}</div>` +
+          `${item.reason ? `<p class="gai-diff-item-desc">${safe(item.reason)}</p>` : ''}` +
+          `</div></label>`
+        )
+      }
+
+      container.innerHTML =
+        `<div class="gai-diff-summary"><div class="gai-diff-stats">` +
+        `<span class="gai-diff-pill is-add">+${addItems.length} 新增能力项</span>` +
+        `${diff.scope === 'adjust' ? `<span class="gai-diff-pill is-opt">~${optItems.length} 节点优化</span>` : '<span class="gai-diff-pill is-guard">现有节点零删改</span>'}` +
+        `</div><label class="gai-diff-select-all"><input type="checkbox" data-ad-diff-all ${allChecked ? 'checked' : ''}>` +
+        `<span>全选（已选 ${totalSelected} / ${items.length} 项）</span></label></div>` +
+        `<div class="gai-diff-groups">${groups.length ? groups.map(g => {
+          const gSel = g.items.filter(i => selected.has(i.id)).length
+          const gAll = gSel === g.items.length
+          return `<section class="gai-diff-group"><header class="gai-diff-group-head">` +
+            `<label class="gai-diff-group-check"><input type="checkbox" data-ad-diff-group="${g.type}" ${gAll ? 'checked' : ''}>` +
+            `<span class="gai-diff-group-mark is-${g.tone}">${g.badge}</span><strong>${g.title}</strong></label>` +
+            `<small>已选 ${gSel} / ${g.items.length}</small></header>` +
+            `<div class="gai-diff-list">${g.items.map(renderItem).join('')}</div></section>`
+        }).join('') : '<p class="gai-diff-empty">未检测到可增量应用的新增或优化项，请返回调整修改要求或补充附件。</p>'}</div>`
+
+      const allBox = container.querySelector('[data-ad-diff-all]')
+      if (allBox) allBox.indeterminate = totalSelected > 0 && totalSelected < items.length
+      for (const g of groups) {
+        const gSel = g.items.filter(i => selected.has(i.id)).length
+        const gBox = container.querySelector(`[data-ad-diff-group="${g.type}"]`)
+        if (gBox) gBox.indeterminate = gSel > 0 && gSel < g.items.length
+      }
+    }
+
+    updateAiDialog() {
+      const dlg = this.querySelector?.('.ad-dialog.gai-dialog')
+      const draft = this.draft
+      if (!dlg || !draft?.hasGraph) return
+      const busy = Boolean(this.job)
+      const isIncremental = draft.aiMode === 'incremental'
+      const currentView = busy ? 'generating' : (draft.view || 'form')
+      dlg.dataset.aiView = currentView
+      dlg.toggleAttribute?.('data-generating', busy)
+
+      const titleEl = dlg.querySelector('.dh h3')
+      const subEl = dlg.querySelector('.dh .ad-dialog-sub')
+      if (titleEl) {
+        if (currentView === 'preview') titleEl.textContent = '增量修改预览确认'
+        else if (currentView === 'confirm-overwrite') titleEl.textContent = '确认覆盖当前图谱？'
+        else titleEl.textContent = 'AI智能生成'
+      }
+      if (subEl) {
+        if (currentView === 'preview') subEl.textContent = `已生成 ${draft.diff?.items?.length || 0} 项增量建议，请勾选要采纳的修改，未涉及的现有结构将完整保留`
+        else if (currentView === 'confirm-overwrite') subEl.textContent = '全新覆盖生成将替换当前图谱中的全部核心能力与能力点'
+        else if (isIncremental) subEl.textContent = '在现有图谱基础上按需增补或优化，保留已沉淀结构'
+        else subEl.textContent = '基于平台已有的专业数据和上传的资料，重新生成完整能力维度图谱'
+      }
+
+      dlg.querySelectorAll('[data-ad="ai-mode"]').forEach(card => {
+        card.setAttribute('aria-checked', String(card.dataset.mode === draft.aiMode))
+        card.disabled = busy
+      })
+      const scopeSection = dlg.querySelector('.gai-scope-section')
+      if (scopeSection) {
+        scopeSection.hidden = !isIncremental
+        scopeSection.querySelectorAll('[name="ad-ai-scope"]').forEach(input => {
+          const checked = input.value === draft.scope
+          input.checked = checked
+          input.disabled = busy
+          input.closest('.gai-scope-option')?.setAttribute('data-checked', String(checked))
+        })
+      }
+
+      const reqHead = dlg.querySelector('.gai-req-head')
+      if (reqHead) {
+        reqHead.innerHTML = isIncremental
+          ? '修改要求 <em>可选 · 告诉 AI 你希望如何增补或优化</em>'
+          : '补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em>'
+      }
+      const focusEl = dlg.querySelector('[name="focus"]')
+      if (focusEl) {
+        focusEl.placeholder = isIncremental
+          ? '例如：结合新版行业标准补充 AI 辅助优化相关能力点，并细化评价标准。'
+          : '例如：核心能力按专业核心业务链条组织；能力点逐级细化到可观测的行为与评价标准。'
+        focusEl.disabled = busy
+      }
+
+      const body = dlg.querySelector('.db')
+      const foot = dlg.querySelector('.df')
+      const prog = dlg.querySelector('.gai-progress')
+      const conf = dlg.querySelector('.gai-overwrite-confirm')
+      const diff = dlg.querySelector('.gai-diff')
+      if (body) body.hidden = currentView !== 'form'
+      if (prog) prog.hidden = currentView !== 'generating'
+      if (conf) {
+        conf.hidden = currentView !== 'confirm-overwrite'
+        if (currentView === 'confirm-overwrite') this.renderOverwriteConfirm()
+      }
+      if (diff) {
+        diff.hidden = currentView !== 'preview'
+        if (currentView === 'preview') this.renderIncrementalDiff()
+      }
+      if (foot) foot.hidden = currentView === 'generating'
+
+      if (currentView === 'generating' && prog) {
+        const steps = ['解析当前能力结构与参考资料', '识别能力缺口与增补方向', '校验修改范围约束与层级映射', '生成增量变更预览方案']
+        const ol = prog.querySelector('.gai-steps')
+        if (ol) {
+          ol.innerHTML = steps
+            .map((label, idx) => `<li data-state="${idx < draft.stage ? 'done' : idx === draft.stage ? 'active' : 'wait'}"${idx === draft.stage ? ' aria-current="step"' : ''}>${label}</li>`)
+            .join('')
+        }
+        const detail = prog.querySelector('.gai-progress-detail')
+        if (detail) detail.textContent = draft.progress || ''
+        return
+      }
+
+      const note = dlg.querySelector('.ad-foot-note')
+      const actions = dlg.querySelector('.ad-buttons')
+      const errText = dlg.querySelector('.ad-error')?.textContent || ''
+      if (note) {
+        note.classList.remove('is-info', 'is-warn')
+        if (currentView === 'form') {
+          note.textContent = isIncremental
+            ? '基于当前图谱增量生成，生成后可预览变更再应用'
+            : `将完全覆盖当前图谱（现有 ${model.stats(this.graph).nodes} 个能力节点将被替换）`
+          note.classList.add(isIncremental ? 'is-info' : 'is-warn')
+        } else if (currentView === 'confirm-overwrite') {
+          note.textContent = '覆盖操作不可撤销，请确认'
+          note.classList.add('is-warn')
+        } else if (currentView === 'preview') {
+          const selCount = (draft.diff?.items || []).filter(i => draft.selectedDiffIds.has(i.id)).length
+          note.textContent = selCount > 0 ? '未涉及的现有能力结构将完整保留' : '请至少勾选 1 项变更后再应用'
+          note.classList.add(selCount > 0 ? 'is-info' : 'is-warn')
+        }
+        note.hidden = Boolean(errText)
+      }
+      if (actions) {
+        if (currentView === 'form') {
+          actions.innerHTML =
+            button('cancel', '取消', 'btn-sec') +
+            button('ai-submit', isIncremental ? '开始优化' : '覆盖生成', isIncremental ? 'btn-pri ad-primary' : 'btn-pri ad-primary danger')
+        } else if (currentView === 'confirm-overwrite') {
+          actions.innerHTML =
+            button('overwrite-back', '返回修改', 'btn-sec') +
+            button('confirm-overwrite', '确认覆盖生成', 'btn-pri ad-primary danger')
+        } else if (currentView === 'preview') {
+          const selCount = (draft.diff?.items || []).filter(i => draft.selectedDiffIds.has(i.id)).length
+          actions.innerHTML =
+            button('diff-back', '返回调整', 'btn-sec') +
+            `<button type="button" class="btn-pri ad-primary" data-ad="diff-apply"${selCount > 0 ? '' : ' disabled'}>应用所选修改${selCount > 0 ? ` (${selCount})` : ''}</button>`
+        }
+      }
+    }
+
+    async runIncremental() {
+      const draft = this.draft
+      if (!draft?.hasGraph || this.job) return
+      const controller = new AbortController()
+      this.job = controller
+      const focus = this.querySelector?.('.ad-dialog [name="focus"]')?.value?.trim() || draft.focus || ''
+      draft.focus = focus
+      draft.stage = 0
+      draft.progress = '正在解析当前能力结构与参考资料…'
+      this.message('')
+      this.updateAiDialog()
+      try {
+        const materials = await this.readDraftMaterials(draft.files || [])
+        if (this.job !== controller || this.draft !== draft) return
+        const diff = await model.generateIncremental(
+          this.graph,
+          { major: this.input.major, scope: draft.scope, requirements: focus, materials },
+          {
+            signal: controller.signal,
+            delayMs: 110,
+            onProgress: ({ completed, message }) => {
+              if (this.job !== controller || this.draft !== draft) return
+              draft.stage = Math.min(3, completed)
+              draft.progress = message
+              this.updateAiDialog()
+            },
+          },
+        )
+        if (this.job !== controller || this.draft !== draft) return
+        this.job = null
+        draft.diff = diff
+        draft.selectedDiffIds = new Set((diff.items || []).map(i => i.id))
+        draft.view = 'preview'
+        draft.stage = 0
+        draft.progress = ''
+        this.updateAiDialog()
+      } catch (e) {
+        if (this.job !== controller || this.draft !== draft) return
+        this.job = null
+        draft.view = 'form'
+        draft.stage = 0
+        draft.progress = ''
+        this.updateAiDialog()
+        this.message(e.message || '增量分析失败，请重试。')
+      }
+    }
+
+    applyIncrementalChanges() {
+      const draft = this.draft
+      if (!draft?.diff || this.job) return
+      const selectedIds = [...draft.selectedDiffIds]
+      if (!selectedIds.length) {
+        this.message('请至少勾选 1 项变更后再应用。')
+        return
+      }
+      try {
+        const { tree, summary } = model.applyIncrementalDiff(this.graph, draft.diff, selectedIds)
+        const basis = {
+          ...(this.basis || {}),
+          mode: 'incremental',
+          scope: draft.diff.scope,
+          materials: [...new Set([...(this.basis?.materials || []), ...(draft.diff.fileNames || [])])],
+          focus: draft.diff.requirements || this.basis?.focus || '',
+          updatedAt: new Date().toISOString(),
+        }
+        this.persist(tree, this.source ? this.source + ' · AI增量优化' : 'AI 增量优化建议 · 待审核', false, basis, true)
+        this.close()
+        this.edit = false
+        this.level = levels.length - 1
+        this.resetSelection()
+        this.render({ fresh: true })
+        this.toast(`已应用增量修改（新增 ${summary.addedNodes}，优化 ${summary.optimizedNodes + summary.mergedNodes}）`)
+      } catch (e) {
+        this.message(e.message || '应用增量修改失败，请重试。')
       }
     }
 
@@ -3257,6 +3601,25 @@
         const files = [...(event.target.files || [])]
         event.target.value = ''
         this.addAiFiles(files)
+      } else if (event.target.matches?.('[name="ad-ai-scope"]') && this.draft?.hasGraph) {
+        this.draft.scope = event.target.value === 'adjust' ? 'adjust' : 'append'
+        this.updateAiDialog()
+      } else if (event.target.matches?.('[data-ad-diff-item]') && this.draft?.diff) {
+        const idVal = event.target.getAttribute('data-ad-diff-item')
+        if (event.target.checked) this.draft.selectedDiffIds.add(idVal)
+        else this.draft.selectedDiffIds.delete(idVal)
+        this.updateAiDialog()
+      } else if (event.target.matches?.('[data-ad-diff-group]') && this.draft?.diff) {
+        const gType = event.target.getAttribute('data-ad-diff-group')
+        for (const item of this.draft.diff.items.filter(i => i.type === gType)) {
+          if (event.target.checked) this.draft.selectedDiffIds.add(item.id)
+          else this.draft.selectedDiffIds.delete(item.id)
+        }
+        this.updateAiDialog()
+      } else if (event.target.matches?.('[data-ad-diff-all]') && this.draft?.diff) {
+        if (event.target.checked) this.draft.selectedDiffIds = new Set(this.draft.diff.items.map(i => i.id))
+        else this.draft.selectedDiffIds.clear()
+        this.updateAiDialog()
       }
     }
 
@@ -3328,6 +3691,42 @@
           case 'import':
           case 'reuse':
             return this.create(target.dataset.ad)
+          case 'ai-mode': {
+            if (!this.draft?.hasGraph || this.job) return
+            const modeVal = target.dataset.mode === 'overwrite' ? 'overwrite' : 'incremental'
+            this.draft.aiMode = modeVal
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'ai-submit': {
+            if (!this.draft?.hasGraph || this.job) return
+            if (this.draft.aiMode === 'incremental') return void this.runIncremental()
+            this.draft.view = 'confirm-overwrite'
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'overwrite-back':
+          case 'diff-back': {
+            if (!this.draft?.hasGraph || this.job) return
+            this.draft.view = 'form'
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'confirm-overwrite': {
+            if (!this.draft?.hasGraph || this.job) return
+            if (location.protocol === 'file:' && this.draft.local?.length) {
+              const generated = this.localGenerationResult(this.draft.local)
+              return this.applyGenerated(generated.tree, generated.source, generated.basis)
+            }
+            this.draft.view = 'form'
+            this.updateAiDialog()
+            return void this.generate()
+          }
+          case 'diff-apply':
+            return this.applyIncrementalChanges()
           case 'rm-ai-file': {
             if (this.draft?.mode !== 'ai') return
             this.draft.files.splice(Number(target.dataset.idx), 1)

@@ -422,6 +422,51 @@ test('素质目标图谱采用统一顶栏排布并支持目标与多级素质�
   assert.equal(el.searchQuery, '')
   assert.equal(el.searchMatch, null)
   assert.equal(el.selection, null)
+
+  // Verify top-bar search box markup, read-only results mode, empty state, and name-only matching
+  const fakeMenu = { hidden: true, innerHTML: '' }
+  const fakeInput = { value: '', addEventListener() {} }
+  const fakeClear = { hidden: true }
+  const fakeCombo = { setAttribute() {} }
+  el.querySelector = sel => {
+    if (sel === '.qg-search-menu') return fakeMenu
+    if (sel === '.qg-search-input') return fakeInput
+    if (sel === '.qg-search-clear') return fakeClear
+    if (sel === '.qg-search') return fakeCombo
+    return null
+  }
+  el.history = []
+  el.emitDataState = () => {}
+  el.bindStage = () => {}
+  el.syncPop = () => {}
+  el.setCam = () => {}
+  el.fit = () => {}
+  delete el.render
+
+  el.render()
+  assert.match(el.innerHTML, /class="qg-search"/)
+  assert.match(el.innerHTML, /placeholder="搜索素质名称\.\.\."/)
+  assert.doesNotMatch(el.innerHTML, /所属课程|课程筛选/)
+
+  // Description-only keyword should not match name-only search
+  assert.equal(el.searchItems('坚守科研底线').length, 0)
+  el.searchQuery = '不存在的素质'
+  el.searchOpen = true
+  el.renderSearchMenu()
+  assert.equal(fakeMenu.hidden, false)
+  assert.match(fakeMenu.innerHTML, /未找到匹配的素质/)
+  assert.doesNotMatch(fakeMenu.innerHTML, /课程/)
+
+  // Read-only results portal also renders search box
+  el.dataset.presentation = 'results'
+  el.render()
+  assert.match(el.innerHTML, /class="qg-search"/)
+  delete el.dataset.presentation
+
+  // Empty graph omits search box
+  el.goals = []
+  el.render()
+  assert.doesNotMatch(el.innerHTML, /class="qg-search"/)
 })
 
 test('素质目标图谱首屏挂载（含同步注入 context/requirements）、切换视图与数据填充均能触发入场动画', async () => {

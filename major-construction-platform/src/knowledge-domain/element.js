@@ -54,6 +54,10 @@
   const aiAsset = name => assetBase + name
   const aiSteps = ['读取专业课程与附件', '识别专业领域', '抽取课程知识点', '建立跨课程关联']
   const aiIncrementalSteps = ['解析当前图谱结构与参考资料', '识别知识缺口与增补方向', '校验修改范围约束与节点映射', '生成增量变更预览方案']
+  const aiDialogIcon = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9zM18 14.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9z"/></svg>'
+  const aiUploadIcon = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h-.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 17.6 9 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 12.5v8M9 15l3-3 3 3"/></svg>'
+  const aiCloseIcon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+  const aiFileTypeColor = { pdf: '#d9483b', doc: '#2f65d0', docx: '#2f65d0', ppt: '#d97230', pptx: '#d97230', xls: '#1f9d6b', xlsx: '#1f9d6b', txt: '#68738f', md: '#68738f' }
   const fileSize = bytes => !Number.isFinite(bytes) ? '' : bytes < 1024 ? bytes + 'B' :
     bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1).replace(/\.0$/, '') + 'k' : (bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '') + 'M'
   const pageSize = 24
@@ -1726,16 +1730,21 @@
         ? '在现有图谱基础上按需增补或优化，保留已沉淀结构'
         : '根据知识库生成图谱，可补充要求提升生成效果'
       const dialog = this.addDialog(initialTitle, `${modeSection}
-        <div class="kdg-field"><div class="kdg-field-head"><strong>参考资料</strong><small>（选填）</small></div>
-          <button type="button" class="kdg-ai-drop" data-act="upload" aria-describedby="${this.uid}-drop-hint"><img src="${aiAsset('plus.svg')}" width="16" height="16" alt="">
-            <span><strong class="kdg-ai-drop-title">课件/教学大纲等</strong><small id="${this.uid}-drop-hint">点击或拖拽上传 DOCX、PDF，单个文件小于 30 MB</small></span></button>
+        <div class="kdg-field"><div class="kdg-field-head"><strong>上传附件</strong><small class="kdg-ai-upload-hint">可选 · 课件、教学大纲、行业标准等</small></div>
+          <button type="button" class="kdg-ai-drop" data-act="upload" aria-describedby="${this.uid}-drop-hint">${aiUploadIcon}
+            <strong class="kdg-ai-drop-title">课件/教学大纲等</strong>
+            <small id="${this.uid}-drop-hint">拖拽文件到这里，或 <u>点击上传</u>（支持 DOCX、PDF，单个不超过 30MB）</small></button>
           <input type="file" class="kdg-file-input" multiple accept=".docx,.pdf" hidden><div class="kdg-files" aria-live="polite"></div></div>
-        <label class="kdg-field"><span class="kdg-field-head"><strong class="kdg-ai-req-label">补充要求</strong><small>（选填）</small></span>
+        <label class="kdg-field"><span class="kdg-field-head"><strong class="kdg-ai-req-label">补充要求</strong><small class="kdg-ai-req-hint">可选 · 告诉 AI 你希望怎么组织</small></span>
           <textarea class="kdg-requirements" rows="3" placeholder="输入课程范围、知识重点或单元划分要求..."></textarea></label>`, footer,
         initialSubtitle)
       dialog.classList.add('kdg-ai-dialog')
+      const head = dialog.querySelector('.kdg-dialog-head')
+      if (head && !head.querySelector('.kdg-ai-dico')) {
+        head.insertAdjacentHTML('afterbegin', `<span class="kdg-ai-dico" aria-hidden="true">${aiDialogIcon}</span>`)
+      }
       const close = dialog.querySelector('.kdg-dialog-head [data-act="cancel"]')
-      close.innerHTML = `<img src="${aiAsset('close.svg')}" width="18" height="18" alt="">`
+      close.innerHTML = aiCloseIcon
       dialog.querySelector('.kdg-dialog-foot').insertAdjacentHTML('beforebegin', `<section class="kdg-ai-progress" aria-label="图谱生成进度" hidden>
         <div class="kdg-ai-glow" aria-hidden="true">
           <div class="kdg-ai-glow-right"><div><span><img src="${aiAsset('glow-right.svg')}" alt=""></span></div></div>
@@ -2045,12 +2054,27 @@
       // Dynamic reference upload copy & requirement label/placeholder
       const dropTitle = this.$('.kdg-ai-drop-title')
       if (dropTitle) {
-        dropTitle.textContent = isIncremental
-          ? '增量参考资料（新课件 / 行业标准 / 教改大纲等）'
-          : '课件/教学大纲等'
+        const readyCount = files.length
+        dropTitle.textContent = readyCount
+          ? `已添加 ${readyCount} 份资料，可继续添加`
+          : isIncremental
+            ? '新课件/行业标准/教改大纲等'
+            : '课件/教学大纲等'
+      }
+      const uploadHint = this.$('.kdg-ai-upload-hint')
+      if (uploadHint) {
+        uploadHint.textContent = isIncremental
+          ? '可选 · 新课件、行业标准、教改大纲等'
+          : '可选 · 课件、教学大纲、行业标准等'
       }
       const reqLabel = this.$('.kdg-ai-req-label')
       if (reqLabel) reqLabel.textContent = isIncremental ? '修改要求' : '补充要求'
+      const reqHint = this.$('.kdg-ai-req-hint')
+      if (reqHint) {
+        reqHint.textContent = isIncremental
+          ? '可选 · 告诉 AI 你希望如何增补或优化'
+          : '可选 · 告诉 AI 你希望怎么组织'
+      }
       const reqInput = this.$('.kdg-requirements')
       if (reqInput) {
         reqInput.placeholder = isIncremental
@@ -2062,15 +2086,17 @@
       // Uploaded files list
       this.$('.kdg-files').innerHTML = files.map((f, index) => {
         const [, base, ext] = String(f.name).match(/^(.*?)(\.[^.]+)?$/)
+        const extKey = String(ext || '').replace(/^\./, '').toLowerCase()
+        const extBadge = (extKey || 'FILE').toUpperCase().slice(0, 4)
         const percent = f.state === 'reading' && Number.isFinite(f.percent) ? Math.round(f.percent) : null
         const meta = f.state === 'reading'
           ? `<span class="kdg-ai-bar" ${percent === null ? 'data-indeterminate' : `style="--kdg-ai-percent:${percent}%"`} role="progressbar" aria-label="${escape(f.name)}读取进度" ${percent === null ? '' : `aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"`}><i></i></span><small>${percent === null ? escape(f.message) : percent + '%'}</small>`
           : f.state === 'ready'
             ? `<small>${escape(fileSize(f.size))}</small><small class="kdg-ai-done">上传完成</small>`
             : `<small class="kdg-error">${escape(f.message)}</small>`
-        return `<div class="kdg-file" data-state="${f.state}"><img src="${aiAsset('file.svg')}" width="32" height="32" alt="">
+        return `<div class="kdg-file" data-state="${f.state}"><span class="kdg-ai-ft" style="background:${aiFileTypeColor[extKey] || '#8590ab'}">${escape(extBadge)}</span>
           <div><strong title="${escape(f.name)}"><span>${escape(base)}</span>${escape(ext || '')}</strong><p>${meta}</p></div>
-          <button type="button" class="kdg-ai-text-button" data-act="remove-file" data-index="${index}" aria-label="删除${escape(f.name)}" ${busy ? 'disabled' : ''}>删除</button></div>`
+          <button type="button" class="kdg-ai-text-button" data-act="remove-file" data-index="${index}" aria-label="删除${escape(f.name)}" ${busy ? 'disabled' : ''}>✕</button></div>`
       }).join('')
       this.$('[data-act="upload"]').disabled = busy
 

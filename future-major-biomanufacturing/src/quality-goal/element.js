@@ -116,6 +116,7 @@
     upload: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h-.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 17.6 9 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 12.5v8M9 15l3-3 3 3"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
     closeSm: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
     zoomIn: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>',
     zoomFit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
     zoomOut: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
@@ -438,9 +439,56 @@
         if (this.querySelector?.('dialog[open]') || root.document?.querySelector?.('dialog[open]')) return
         const active = root.document?.activeElement
         const inField = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+        if (event.key === '/' && !inField && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          const input = this.querySelector?.('.qg-search-input')
+          if (input) {
+            event.preventDefault()
+            input.focus?.({ preventScroll: true })
+            return
+          }
+        }
         if ((event.key === 't' || event.key === 'T') && !this.readOnly && !inField && !event.metaKey && !event.ctrlKey && !event.altKey) {
           this.toggleTheme(this.querySelector?.('.vthm'))
           return
+        }
+        if (event.target?.matches?.('.qg-search-input')) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            if (!this.searchOpen) this.searchOpen = true
+            if (!Array.isArray(this.currentSearchItems) || !this.currentSearchItems.length) {
+              this.currentSearchItems = this.searchItems(this.searchQuery)
+            }
+            const len = this.currentSearchItems.length
+            if (len) {
+              const delta = event.key === 'ArrowDown' ? 1 : -1
+              this.searchActiveIdx = this.searchActiveIdx < 0
+                ? (delta > 0 ? 0 : len - 1)
+                : (this.searchActiveIdx + delta + len) % len
+            }
+            this.renderSearchMenu()
+            this.querySelector?.('.qg-search-opt.is-active')?.scrollIntoView?.({ block: 'nearest' })
+            return
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            if (!Array.isArray(this.currentSearchItems) || !this.currentSearchItems.length) {
+              this.currentSearchItems = this.searchItems(this.searchQuery)
+            }
+            const idx = this.searchActiveIdx >= 0 ? this.searchActiveIdx : 0
+            if (this.currentSearchItems[idx]) this.pickSearchItem(this.currentSearchItems[idx])
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            if (this.searchOpen) {
+              this.searchOpen = false
+              this.searchActiveIdx = -1
+              this.renderSearchMenu()
+            } else if (this.searchQuery || this.searchMatch) {
+              this.clearSearch()
+            }
+            return
+          }
         }
         if (event.key === 'Enter' && event.target?.matches?.('.cx-pop input')) {
           event.preventDefault()
@@ -453,7 +501,12 @@
           return
         }
         if (event.key === 'Escape') {
-          if (this.popDraft || this.selection) {
+          if (this.searchOpen) {
+            event.preventDefault()
+            this.searchOpen = false
+            this.searchActiveIdx = -1
+            this.renderSearchMenu()
+          } else if (this.popDraft || this.selection) {
             event.preventDefault()
             this.closePop()
           } else if (this.treeRoot) {
@@ -461,6 +514,9 @@
             this.treeRoot = null
             this.autoFit = true
             this.render()
+          } else if (this.searchMatch) {
+            event.preventDefault()
+            this.clearSearch()
           } else if (this.edit && !this.readOnly && !inField) {
             event.preventDefault()
             this.edit = false
@@ -627,6 +683,11 @@
     onDocClick(event) {
       if (this.exportMenuOpen && !event.target?.closest?.('.qg-export-wrap')) {
         this.closeExportMenu()
+      }
+      if (this.searchOpen && !event.target?.closest?.('.qg-search')) {
+        this.searchOpen = false
+        this.searchActiveIdx = -1
+        this.renderSearchMenu()
       }
     }
 
@@ -968,6 +1029,7 @@
 
     searchItems(rawQuery) {
       const q = String(rawQuery || '').trim().toLowerCase()
+      if (!Array.isArray(this.goals) || !this.goals.length) return []
       if (!q) {
         return this.goals.map((goal, i) => ({
           kind: 'goal',
@@ -976,15 +1038,16 @@
           meta: model.stats([goal]).count + ' 个素质点',
           goal: i,
           point: null,
+          depth: 0,
+          color: QR,
         }))
       }
-      const nameMatches = []
-      const descMatches = []
+      const prefixMatches = []
+      const bodyMatches = []
       this.goals.forEach((goal, i) => {
         const goalCount = model.stats([goal]).count
-        const goalNameHit = goal.name.toLowerCase().includes(q)
-        const goalDescHit = !goalNameHit && (goal.description || '').toLowerCase().includes(q)
-        if (goalNameHit || goalDescHit) {
+        const goalIdx = String(goal.name || '').toLowerCase().indexOf(q)
+        if (goalIdx !== -1) {
           const entry = {
             kind: 'goal',
             tag: '素质目标',
@@ -992,13 +1055,14 @@
             meta: goalCount + ' 个素质点',
             goal: i,
             point: null,
+            depth: 0,
+            color: QR,
           }
-          ;(goalNameHit ? nameMatches : descMatches).push(entry)
+          ;(goalIdx === 0 ? prefixMatches : bodyMatches).push(entry)
         }
         model.visit(goal.points, (point, pathArr) => {
-          const nameHit = point.name.toLowerCase().includes(q)
-          const descHit = !nameHit && (point.description || '').toLowerCase().includes(q)
-          if (!nameHit && !descHit) return
+          const hitIdx = String(point.name || '').toLowerCase().indexOf(q)
+          if (hitIdx === -1) return
           const entry = {
             kind: 'point',
             tag: pathArr.length === 1 ? '素质点' : pathArr.length + ' 级素质点',
@@ -1006,11 +1070,95 @@
             meta: goal.name,
             goal: i,
             point: pathArr.join('.'),
+            depth: pathArr.length,
+            color: QR,
           }
-          ;(nameHit ? nameMatches : descMatches).push(entry)
+          ;(hitIdx === 0 ? prefixMatches : bodyMatches).push(entry)
         })
       })
-      return [...nameMatches, ...descMatches].slice(0, 60)
+      const byDepth = (a, b) => a.depth - b.depth
+      prefixMatches.sort(byDepth)
+      bodyMatches.sort(byDepth)
+      return [...prefixMatches, ...bodyMatches].slice(0, 60)
+    }
+
+    highlightMatchText(text, query) {
+      const str = String(text ?? '')
+      const q = String(query || '').trim()
+      if (!q) return escape(str)
+      const lower = str.toLowerCase()
+      const lowerQ = q.toLowerCase()
+      let out = ''
+      let cursor = 0
+      while (cursor < str.length) {
+        const idx = lower.indexOf(lowerQ, cursor)
+        if (idx === -1) {
+          out += escape(str.slice(cursor))
+          break
+        }
+        if (idx > cursor) out += escape(str.slice(cursor, idx))
+        out += `<mark>${escape(str.slice(idx, idx + q.length))}</mark>`
+        cursor = idx + q.length
+      }
+      return out
+    }
+
+    syncSearchInputUI() {
+      const input = this.querySelector?.('.qg-search-input')
+      if (input && input.value !== this.searchQuery) input.value = this.searchQuery
+      const clearBtn = this.querySelector?.('.qg-search-clear')
+      if (clearBtn) clearBtn.hidden = !(this.searchQuery || this.searchMatch)
+      const combo = this.querySelector?.('.qg-search')
+      if (combo) combo.setAttribute?.('aria-expanded', String(Boolean(this.searchOpen)))
+    }
+
+    renderSearchMenu() {
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.qg-search-menu')
+      if (!menu) return
+      const results = this.searchItems(this.searchQuery)
+      this.currentSearchItems = results
+      if (!this.searchOpen) {
+        menu.hidden = true
+        return
+      }
+      menu.hidden = false
+      if (!results.length) {
+        menu.innerHTML = '<div class="qg-search-empty" role="status">未找到匹配的素质</div>'
+        return
+      }
+      const activeIdx = this.searchActiveIdx >= 0 && this.searchActiveIdx < results.length ? this.searchActiveIdx : -1
+      this.searchActiveIdx = activeIdx
+      menu.innerHTML = results
+        .map(
+          (item, idx) =>
+            `<button type="button" class="qg-search-opt${idx === activeIdx ? ' is-active' : ''}" role="option" aria-selected="${idx === activeIdx}" data-qg="search-pick" data-idx="${idx}" title="${escape(item.label + (item.meta ? ' · ' + item.meta : ''))}">` +
+            `<span class="qg-search-tag" style="--tag-c:${item.color || QR}">${escape(item.tag)}</span>` +
+            `<span class="qg-search-label">${this.highlightMatchText(item.label, this.searchQuery)}</span>` +
+            (item.meta ? `<span class="qg-search-meta">${escape(item.meta)}</span>` : '') +
+            `</button>`,
+        )
+        .join('')
+    }
+
+    bindSearchEvents() {
+      const input = this.querySelector?.('.qg-search-input')
+      const menu = this.querySelector?.('.qg-search-menu')
+      if (input) {
+        const open = () => {
+          this.searchOpen = true
+          this.searchActiveIdx = -1
+          this.renderSearchMenu()
+        }
+        input.addEventListener?.('focus', open)
+        input.addEventListener?.('click', open)
+      }
+      if (menu) {
+        menu.addEventListener?.('mousedown', event => {
+          if (event.target?.closest?.('[data-qg="search-pick"]')) event.preventDefault()
+        })
+      }
+      this.syncSearchInputUI()
     }
 
     pickSearchItem(item) {
@@ -1019,19 +1167,27 @@
       this.searchActiveIdx = -1
       this.searchQuery = item.label
       this.searchMatch = { goal: item.goal, point: item.point }
+      let treeOpened = false
       if (item.point !== null) {
         const parts = pathParts(item.point)
         if (this.layout === 'levels') {
           this.depth = Math.max(this.depth, parts.length)
         } else {
           this.expandAncestors(item.goal, item.point)
-          if (parts.length > 1 || nodeAt(this.goals[item.goal], String(parts[0]))?.children?.length) {
-            this.treeRoot = { goal: item.goal, point: String(parts[0]) }
+          const l1 = String(parts[0])
+          if (parts.length > 1 || nodeAt(this.goals[item.goal], l1)?.children?.length) {
+            treeOpened = !this.treeRoot || this.treeRoot.goal !== item.goal || this.treeRoot.point !== l1
+            this.treeRoot = { goal: item.goal, point: l1 }
+          } else if (this.treeRoot) {
+            this.treeRoot = null
           }
         }
+      } else if (this.treeRoot) {
+        this.treeRoot = null
       }
+      this.popDraft = null
       this.selection = this.edit ? null : { goal: item.goal, point: item.point }
-      this.render(null, { preserveView: true, scrollToAnchor: true })
+      this.render(null, { preserveView: !treeOpened, anim: treeOpened, treeAnim: treeOpened, scrollToAnchor: true })
     }
 
     clearSearch() {
@@ -1040,6 +1196,8 @@
       this.searchOpen = false
       this.searchActiveIdx = -1
       this.selection = null
+      this.treeRoot = null
+      this.autoFit = true
       this.render(null, { preserveView: true })
     }
 
@@ -1879,6 +2037,15 @@
       const thmLabel = dark ? '切换到浅色' : '切换到深色'
       const LVV = this.layout === 'levels'
 
+      const searchBox = has
+        ? `<div class="qg-search" role="combobox" aria-expanded="${this.searchOpen ? 'true' : 'false'}" aria-haspopup="listbox" aria-owns="qg-search-list">` +
+          `${ICONS.search}` +
+          `<input type="text" class="qg-search-input" name="quality-search" value="${escape(this.searchQuery)}" placeholder="搜索素质名称..." autocomplete="off" aria-label="搜索素质名称" aria-autocomplete="list" aria-controls="qg-search-list">` +
+          `<button type="button" class="qg-search-clear" data-qg="clear-search" aria-label="清除搜索"${this.searchQuery || this.searchMatch ? '' : ' hidden'}>${ICONS.closeSm}</button>` +
+          `<div id="qg-search-list" class="qg-search-menu" role="listbox" aria-label="素质搜索结果"${this.searchOpen ? '' : ' hidden'}></div>` +
+          `</div>`
+        : ''
+
       const viewToggle = has
         ? `<div class="vseg" role="group" aria-label="切换视图">` +
           `<button type="button" data-qg="pillars" class="${!LVV ? 'on' : ''}" aria-pressed="${!LVV}">${ICONS.vwPillars}四梁八柱</button>` +
@@ -1947,7 +2114,7 @@
         (!LVV && this.treeData ? ' tree-on' : '')
 
       this.innerHTML =
-        `<header class="vbar"><div class="vt"><b>素质目标图谱</b><span class="sum">${escape(sumText)}</span></div>${viewToggle}${authorControls}</header>` +
+        `<header class="vbar"><div class="vt"><b>素质目标图谱</b><span class="sum">${escape(sumText)}</span></div>${searchBox}${viewToggle}${authorControls}</header>` +
         `<div class="cx-stage qg-work${LVV ? ' lv' : ''}${this.edit ? ' editing' : ''}" tabindex="0" aria-label="素质目标图谱画布">` +
         `<svg class="${svgCls}" xmlns="http://www.w3.org/2000/svg">` +
         `<defs>${this.defsMarkup()}</defs>` +
@@ -1965,6 +2132,7 @@
         `</div>`
 
       this.bindStage()
+      this.bindSearchEvents()
       if ((this.autoFit && !options.preserveView) || this.firstFit) {
         this.fit(!this.firstFit && Boolean(options.anim))
         this.firstFit = false
@@ -2604,7 +2772,20 @@
       }
     }
 
-    onInput() {}
+    onInput(event) {
+      if (event?.target?.matches?.('[name="quality-search"]')) {
+        this.searchQuery = event.target.value
+        this.searchOpen = true
+        this.searchActiveIdx = 0
+        if (!this.searchQuery.trim() && this.searchMatch) {
+          this.searchMatch = null
+          this.render(null, { preserveView: true })
+          const input = this.querySelector?.('.qg-search-input')
+          input?.focus?.({ preventScroll: true })
+        }
+        this.renderSearchMenu()
+      }
+    }
 
     onClick(event) {
       const target = event.target.closest?.('button[data-qg]') || event.target.closest?.('[data-qg]')
@@ -2627,6 +2808,16 @@
       const action = target.dataset.qg
       const i = Number(target.dataset.goal)
       const path = target.dataset.point ?? null
+
+      if (action === 'clear-search') {
+        this.clearSearch()
+        return
+      }
+      if (action === 'search-pick') {
+        const picked = this.currentSearchItems?.[Number(target.dataset.idx)]
+        if (picked) this.pickSearchItem(picked)
+        return
+      }
 
       if (action === 'pillars' || action === 'levels' || action === 'level') {
         if (action === 'level') this.depth = Number(target.dataset.depth)

@@ -24,10 +24,12 @@ import './course-group/element.js'
 import './results-home/industry-editor.js'
 import './results-home/industry-model.js'
 import './results-home/industry-data.js'
+import './results-home/graduate-analysis.js'
 import './results-home/editor.js'
 import './data/industry-chain-descriptions.js'
 import ResultsHome from './components/ResultsHome.vue'
 import ResultsIndustryModel from './components/ResultsIndustryModel.vue'
+import ResultsGraduateAnalysis from './components/ResultsGraduateAnalysis.vue'
 import TalentComparison from './components/TalentComparison.vue'
 import IndustryBusinessPanel from './components/IndustryBusinessPanel.vue'
 import './industry-domain/availability.js'
@@ -317,6 +319,7 @@ const resultsPortalNav = [
   { label: '培养方案' },
   { label: '岗位中心' },
   { label: '产教模型' },
+  { label: '毕业分析' },
   { label: '课程体系' },
   { label: '专业引擎' },
   { label: 'AI工具箱' },
@@ -7118,6 +7121,8 @@ onBeforeUnmount(() => {
     />
 
     <ResultsIndustryModel v-else-if="activeResultsPortalTab === '产教模型'" />
+
+    <ResultsGraduateAnalysis v-else-if="activeResultsPortalTab === '毕业分析'" />
 
     <section v-else-if="activeResultsPortalTab === '知识领域图谱'" class="results-knowledge-domain">
       <knowledge-domain-graph data-presentation="results" :context.prop="domainContext"></knowledge-domain-graph>

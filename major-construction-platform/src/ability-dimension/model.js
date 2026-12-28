@@ -1059,5 +1059,409 @@
       return generated(JSON.parse(output),data.maxDepth)
     } finally {session.destroy()}
   }
-  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, initialTree, aiCourses, composeFromAiCourses, readMaterials, generated, instructions, format, browserAvailable, browserTree}
+  const incKey = value => clean(value).toLowerCase().replace(/[\s（）()·、，,。.；;：:！!？?]/g, '')
+  const incCheckAbort = signal => {
+    if (signal?.aborted) throw new DOMException('已取消生成。', 'AbortError')
+  }
+  const incStepWait = async (signal, onProgress, completed, total, message, delayMs) => {
+    incCheckAbort(signal)
+    onProgress?.({ completed, total, message })
+    if (delayMs > 0) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, delayMs)
+        signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('已取消生成。', 'AbortError')) }, { once: true })
+      })
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    incCheckAbort(signal)
+  }
+  const incExtractConcepts = (text, existingNames = []) => {
+    const raw = clean(text)
+    if (!raw) return []
+    const blocked = new Set(existingNames.map(incKey).filter(Boolean))
+    const cleaned = raw
+      .replace(/(?:请|结合|补充|新增|增加|优化|完善|提升|强化|加入|添加|并|和|与|及|等|相关|关于|针对|面向|围绕|根据|参考|建立|基于|上传|新版|大纲|课程|能力点|核心能力|支撑能力|能力|知识点|专项技能|节点|要求|标准)/g, '，')
+    const out = []
+    const seen = new Set()
+    for (const part of cleaned.split(/[\n\r,，、;；。！？!?|｜/]+/)) {
+      const item = clean(part).replace(/^[\d一二三四五六七八九十]+[.、)\s]+/, '').replace(/^[-*•\s]+/, '').trim()
+      if (item.length < 3 || item.length > 26) continue
+      const k = incKey(item)
+      if (!k || blocked.has(k) || seen.has(k)) continue
+      if (existingNames.some(name => {
+        const nk = incKey(name)
+        return nk && (nk === k || (nk.length >= 4 && k.includes(nk) && Math.abs(k.length - nk.length) <= 1))
+      })) continue
+      seen.add(k)
+      out.push(item)
+    }
+    return out
+  }
+  const incTrimBoundary = (value, maxLen = 14) => {
+    const s = clean(value).replace(/[（）()]/g, '')
+    if (s.length <= maxLen) return s
+    const seg = s.split(/[与及和、·]/).find(p => p.length >= 3 && p.length <= maxLen)
+    if (seg) return seg
+    return s.slice(0, Math.min(maxLen, s.length))
+  }
+  const incBuildMergedName = (a, b) => {
+    const ca = clean(a), cb = clean(b)
+    if (incKey(ca).includes(incKey(cb))) return ca
+    if (incKey(cb).includes(incKey(ca))) return cb
+    const sa = incTrimBoundary(ca, 12)
+    const sb = incTrimBoundary(cb, 12)
+    const combined = `${sa}与${sb}协同应用`
+    return combined.length <= 36 ? combined : `${sa}综合能力`
+  }
+  const incAbilityBank = [
+    [/生物|发酵|蛋白|基因|合成|细胞|菌/, [
+      'AI辅助发酵参数自适应优化',
+      '高通量实验数据自动化解析',
+      '生物制造全流程质量追溯控制',
+      '绿色低碳生物工艺能耗评估',
+    ]],
+    [/建造|BIM|施工|装配|工程|机器人/, [
+      'AI辅助施工进度智能调度',
+      '数字孪生现场协同管控',
+      '建筑碳足迹全周期核算',
+      '智能装备多机协同作业',
+    ]],
+  ]
+  const incNodeAt = (tree, path) => {
+    let list = tree
+    let item = null
+    for (const idx of path) {
+      item = list?.[idx]
+      if (!item) return null
+      list = item.children
+    }
+    return item
+  }
+  const incScore = (text, query) => {
+    const t = incKey(text), q = incKey(query)
+    if (!t || !q) return 0
+    let score = 0
+    for (let i = 0; i <= Math.min(t.length, 24) - 2; i++) {
+      const gram = t.slice(i, i + 2)
+      if (q.includes(gram)) score += 1
+    }
+    return score
+  }
+  async function generateIncremental(currentTree, raw = {}, { signal, onProgress, delayMs = 0 } = {}) {
+    incCheckAbort(signal)
+    if (!Array.isArray(currentTree) || !currentTree.length) {
+      throw new Error('当前图谱暂无有效数据，请使用全新创建模式。')
+    }
+    const scope = raw.scope === 'adjust' ? 'adjust' : 'append'
+    const major = clean(raw.major)
+    const requirements = clean(raw.requirements)
+    const materials = (Array.isArray(raw.materials) ? raw.materials : [])
+      .filter(f => clean(f?.name))
+      .map(f => ({ name: clean(f.name), text: clean(f.text) }))
+
+    await incStepWait(signal, onProgress, 0, 4, '正在解析当前能力结构与参考资料…', delayMs)
+
+    const allNodes = []
+    const existingKeys = new Set()
+    const existingNames = []
+    const walkNodes = (branch, indexes = [], names = []) => {
+      branch.forEach((item, idx) => {
+        const path = [...indexes, idx]
+        const trail = [...names, item.name]
+        existingKeys.add(incKey(item.name))
+        existingNames.push(item.name)
+        allNodes.push({
+          path,
+          trail,
+          depth: path.length,
+          coreName: trail[0],
+          name: item.name,
+          description: item.description || '',
+          children: item.children || [],
+        })
+        if (item.children?.length) walkNodes(item.children, path, trail)
+      })
+    }
+    walkNodes(currentTree)
+
+    const queryBasis = [requirements, ...materials.map(f => f.name.replace(/\.[^.]+$/, ''))].filter(Boolean).join(' ')
+    const rankedCores = currentTree.map((core, ci) => ({
+      ci,
+      core,
+      score: incScore(core.name + ' ' + (core.children || []).map(c => c.name).join(' '), queryBasis),
+    })).sort((a, b) => b.score - a.score || a.ci - b.ci)
+
+    const pickParentFor = concept => {
+      let best = { path: [rankedCores[0].ci], coreName: rankedCores[0].core.name, parentName: rankedCores[0].core.name, score: -1 }
+      for (const node of allNodes) {
+        if (node.depth > 2 || node.depth >= levels.length) continue
+        const s = incScore(node.trail.join(' '), concept) * 2 + (node.depth === 1 ? 1 : 0)
+        if (s > best.score) {
+          best = { path: node.path, coreName: node.coreName, parentName: node.name, score: s }
+        }
+      }
+      return best
+    }
+
+    await incStepWait(signal, onProgress, 1, 4, '正在识别能力缺口与增补方向…', delayMs)
+
+    const addNodes = []
+    const plannedKeys = new Set(existingKeys)
+    const tryAdd = ({ name, parent, description, sourceLabel, fileName }) => {
+      const cleanName = clean(name).slice(0, maxName)
+      if (!cleanName || cleanName.length < 2) return false
+      const k = incKey(cleanName)
+      if (!k || plannedKeys.has(k)) return false
+      const targetParent = parent || pickParentFor(cleanName)
+      plannedKeys.add(k)
+      addNodes.push({
+        id: 'add-node-' + (addNodes.length + 1),
+        type: 'add-node',
+        parentPath: targetParent.path,
+        parentName: targetParent.parentName,
+        coreName: targetParent.coreName,
+        nodeName: cleanName,
+        description: description || '结合当前专业能力结构进行的增量能力补全',
+        sourceLabel: sourceLabel || 'AI 增量增补',
+        ...(fileName ? { fileName } : {}),
+      })
+      return true
+    }
+
+    // 1) Extract per uploaded material with exact per-file provenance
+    if (materials.length) {
+      const perFileQuota = materials.length > 1 ? Math.max(1, Math.ceil(4 / materials.length)) : 4
+      for (const file of materials) {
+        if (addNodes.length >= 4) break
+        const srcText = file.text || file.name.replace(/\.[^.]+$/, '')
+        const concepts = incExtractConcepts(file.name.replace(/\.[^.]+$/, '') + '，' + srcText.slice(0, 800), existingNames)
+        let addedForFile = 0
+        for (const concept of concepts) {
+          if (addNodes.length >= 4 || addedForFile >= perFileQuota) break
+          const ok = tryAdd({
+            name: concept,
+            description: `依据上传资料《${file.name}》提炼并建议归入对应能力分支`,
+            sourceLabel: file.name,
+            fileName: file.name,
+          })
+          if (ok) addedForFile++
+        }
+      }
+    }
+
+    // 2) Extract from user modification requirements (existing node names filtered out)
+    const reqConcepts = incExtractConcepts(requirements, existingNames)
+    for (const concept of reqConcepts) {
+      if (addNodes.length >= 4) break
+      tryAdd({
+        name: concept,
+        description: `响应修改要求「${requirements.slice(0, 36)}${requirements.length > 36 ? '…' : ''}」定向增补`,
+        sourceLabel: '修改要求定向增补',
+      })
+    }
+
+    // 3) Domain frontier bank fill to 3-4 items
+    const targetCount = Math.min(4, Math.max(3, Math.min(currentTree.length, 4)))
+    const signature = [major, ...currentTree.map(c => c.name)].join(' ')
+    const bankMatch = incAbilityBank.find(([pattern]) => pattern.test(signature))
+    const fallbackBank = bankMatch ? bankMatch[1] : [
+      `${major.replace(/专业$/, '') || '专业'}AI智能分析应用`,
+      `${major.replace(/专业$/, '') || '专业'}行业新规范实践`,
+      `${major.replace(/专业$/, '') || '专业'}数字化综合实训`,
+      `${major.replace(/专业$/, '') || '专业'}质量追溯与持续改进`,
+    ]
+    for (let i = 0; i < fallbackBank.length && addNodes.length < targetCount; i++) {
+      const candidate = fallbackBank[i]
+      const matchedFile = materials.find(f => incScore(f.name + ' ' + f.text.slice(0, 400), candidate) > 0) || null
+      tryAdd({
+        name: candidate,
+        parent: {
+          path: [rankedCores[i % rankedCores.length].ci],
+          coreName: rankedCores[i % rankedCores.length].core.name,
+          parentName: rankedCores[i % rankedCores.length].core.name,
+        },
+        description: matchedFile
+          ? `参考《${matchedFile.name}》与当前核心能力脉络补全前沿能力项`
+          : requirements
+            ? '结合修改要求与现有核心能力结构补充前沿能力项'
+            : '基于当前能力体系缺口补充行业前沿能力项',
+        sourceLabel: matchedFile?.name || 'AI 增量增补',
+        ...(matchedFile?.name ? { fileName: matchedFile.name } : {}),
+      })
+    }
+
+    await incStepWait(signal, onProgress, 2, 4, '正在校验修改范围约束与层级映射…', delayMs)
+
+    // 4) Node optimizations strictly only in adjust mode
+    const optimizeNodes = []
+    if (scope === 'adjust') {
+      const usedPaths = new Set()
+      const usedCores = new Set()
+
+      // 4a) Reserve one merge candidate first when a parent has >= 3 children (matches knowledge-domain)
+      for (const node of allNodes) {
+        if (node.depth > 2 || (node.children || []).length < 3) continue
+        const iA = node.children.length - 2
+        const iB = node.children.length - 1
+        const pathA = [...node.path, iA]
+        const pathB = [...node.path, iB]
+        const nameA = node.children[iA].name
+        const nameB = node.children[iB].name
+        const afterName = incBuildMergedName(nameA, nameB)
+        if (plannedKeys.has(incKey(afterName))) continue
+        plannedKeys.add(incKey(afterName))
+        usedPaths.add(pathA.join('.'))
+        usedPaths.add(pathB.join('.'))
+        optimizeNodes.push({
+          id: 'opt-node-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'merge',
+          parentPath: node.path,
+          parentName: node.name,
+          coreName: node.coreName,
+          targetPath: pathA,
+          sourcePath: pathB,
+          beforeNames: [nameA, nameB],
+          afterName,
+          reason: '归并同一父级下粒度相近的能力项，合并保留下级能力子树',
+        })
+        break
+      }
+
+      // 4b) Up to 2 rename candidates on untouched nodes
+      const suffixTag = reqConcepts[0] && reqConcepts[0].length <= 8 ? `${reqConcepts[0]}规范应用` : '规范流程与智能应用'
+      const renameCandidates = allNodes
+        .filter(n => n.depth === 2 && n.name.length <= 18 && !/规范流程与智能应用|协同应用/.test(n.name))
+        .sort((a, b) => incScore(b.name, queryBasis) - incScore(a.name, queryBasis) || a.name.length - b.name.length)
+      let renameCount = 0
+      for (const item of renameCandidates) {
+        if (renameCount >= 2) break
+        const pkey = item.path.join('.')
+        if (usedPaths.has(pkey) || usedCores.has(item.coreName)) continue
+        const afterName = `${item.name}（${renameCount === 0 ? suffixTag : '质量控制与评价'}）`
+        if (plannedKeys.has(incKey(afterName))) continue
+        plannedKeys.add(incKey(afterName))
+        usedPaths.add(pkey)
+        usedCores.add(item.coreName)
+        optimizeNodes.unshift({
+          id: 'opt-node-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'rename',
+          path: item.path,
+          coreName: item.coreName,
+          parentName: item.trail.length > 1 ? item.trail.at(-2) : '',
+          beforeName: item.name,
+          afterName,
+          reason: requirements
+            ? '依据修改要求细化能力项表述，增强可观测行为与评价指向'
+            : '优化能力项命名规范，强化与岗位任务及质量标准的对应关系',
+        })
+        renameCount++
+      }
+    }
+
+    await incStepWait(signal, onProgress, 3, 4, '正在生成增量变更预览方案…', delayMs)
+
+    const items = [...addNodes, ...optimizeNodes]
+    return {
+      major,
+      scope,
+      requirements,
+      fileNames: materials.map(f => f.name),
+      items,
+      counts: {
+        addNode: addNodes.length,
+        optimizeNode: optimizeNodes.length,
+      },
+    }
+  }
+  function applyIncrementalDiff(currentTree, diff, selectedIds) {
+    if (!Array.isArray(currentTree) || !currentTree.length) throw new Error('当前图谱不可用，无法应用增量修改。')
+    if (!diff || !Array.isArray(diff.items)) throw new Error('增量变更方案无效，请重新生成。')
+    const chosen = new Set(Array.isArray(selectedIds) ? selectedIds : diff.items.map(i => i.id))
+    const selectedItems = diff.items.filter(item => chosen.has(item.id))
+    if (!selectedItems.length) throw new Error('请至少勾选 1 项变更后再应用。')
+
+    const tree = structuredClone(currentTree)
+    const allowOptimize = diff.scope === 'adjust'
+    let optimizedNodes = 0
+    let mergedNodes = 0
+    let addedNodes = 0
+
+    // Phase 1: in-place renames
+    if (allowOptimize) {
+      for (const item of selectedItems) {
+        if (item.type !== 'optimize-node' || item.kind !== 'rename') continue
+        const target = incNodeAt(tree, item.path)
+        if (!target) continue
+        target.name = item.afterName
+        target.description = target.description || item.reason
+        optimizedNodes++
+      }
+    }
+
+    // Phase 2: merges (merge source children into target, remove source in reverse index order)
+    if (allowOptimize) {
+      const merges = selectedItems.filter(item => item.type === 'optimize-node' && item.kind === 'merge')
+      const removals = []
+      for (const item of merges) {
+        const target = incNodeAt(tree, item.targetPath)
+        const source = incNodeAt(tree, item.sourcePath)
+        if (!target || !source) continue
+        target.name = item.afterName
+        if (source.description && !target.description) target.description = source.description
+        else if (source.description && target.description && !target.description.includes(source.description)) {
+          target.description = `${target.description}；${source.description}`.slice(0, 1200)
+        }
+        const existingChildNames = new Set((target.children || []).map(c => incKey(c.name)))
+        for (const child of source.children || []) {
+          if (!existingChildNames.has(incKey(child.name))) {
+            target.children.push(structuredClone(child))
+            existingChildNames.add(incKey(child.name))
+          }
+        }
+        removals.push({ parentPath: item.sourcePath.slice(0, -1), index: item.sourcePath.at(-1) })
+        mergedNodes++
+      }
+      removals.sort((a, b) => b.index - a.index)
+      for (const rem of removals) {
+        const parent = incNodeAt(tree, rem.parentPath)
+        if (parent?.children?.[rem.index] !== undefined) parent.children.splice(rem.index, 1)
+      }
+    }
+
+    // Phase 3: add selected nodes (path with name fallback)
+    const findParent = item => {
+      const byPath = incNodeAt(tree, item.parentPath)
+      if (byPath && byPath.name === item.parentName) return byPath
+      let fallback = null
+      const walk = branch => {
+        for (const n of branch) {
+          if (n.name === item.parentName) { fallback = n; return }
+          if (n.children?.length) walk(n.children)
+          if (fallback) return
+        }
+      }
+      walk(tree)
+      return fallback || tree.find(c => c.name === item.coreName) || tree[0]
+    }
+    for (const item of selectedItems) {
+      if (item.type !== 'add-node') continue
+      const parent = findParent(item)
+      if (!parent) continue
+      parent.children ||= []
+      if (parent.children.some(c => incKey(c.name) === incKey(item.nodeName))) continue
+      parent.children.push({
+        name: item.nodeName,
+        description: item.description || '',
+        children: [],
+      })
+      addedNodes++
+    }
+
+    if (stats(tree).nodes > limit) throw new Error('每张图谱最多可容纳 ' + limit + ' 个节点。')
+    return { tree, summary: { addedNodes, optimizedNodes, mergedNodes } }
+  }
+  root.AbilityDimensionModel = {levels, limit, maxName, fromSheet, paths, stats, courseScope, metadata, applyMetadata, merge, workbook, fromWorkbook, context, localTree, initialTree, aiCourses, composeFromAiCourses, readMaterials, generated, instructions, format, browserAvailable, browserTree, generateIncremental, applyIncrementalDiff}
 })(globalThis)

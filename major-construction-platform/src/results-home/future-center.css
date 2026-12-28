@@ -6,6 +6,8 @@
 .results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > results-home,
 .results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > .results-industry-host,
 .results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > results-industry-model,
+.results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > .results-graduate-host,
+.results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > results-graduate-analysis,
 .results-portal-shell:is([data-layout="future"], [data-layout="future2"], [data-layout="future3"], [data-layout="future4"]) > section:not(.flc-host-section) {
   display: none !important;
 }

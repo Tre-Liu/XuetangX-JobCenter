@@ -116,6 +116,7 @@
     upload: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5h-.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 17.6 9 4.5 4.5 0 0 1 17.5 18.5H17"/><path d="M12 12.5v8M9 15l3-3 3 3"/></svg>',
     close: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
     closeSm: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
     zoomIn: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>',
     zoomFit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
     zoomOut: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
@@ -438,9 +439,56 @@
         if (this.querySelector?.('dialog[open]') || root.document?.querySelector?.('dialog[open]')) return
         const active = root.document?.activeElement
         const inField = active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)
+        if (event.key === '/' && !inField && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          const input = this.querySelector?.('.qg-search-input')
+          if (input) {
+            event.preventDefault()
+            input.focus?.({ preventScroll: true })
+            return
+          }
+        }
         if ((event.key === 't' || event.key === 'T') && !this.readOnly && !inField && !event.metaKey && !event.ctrlKey && !event.altKey) {
           this.toggleTheme(this.querySelector?.('.vthm'))
           return
+        }
+        if (event.target?.matches?.('.qg-search-input')) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            if (!this.searchOpen) this.searchOpen = true
+            if (!Array.isArray(this.currentSearchItems) || !this.currentSearchItems.length) {
+              this.currentSearchItems = this.searchItems(this.searchQuery)
+            }
+            const len = this.currentSearchItems.length
+            if (len) {
+              const delta = event.key === 'ArrowDown' ? 1 : -1
+              this.searchActiveIdx = this.searchActiveIdx < 0
+                ? (delta > 0 ? 0 : len - 1)
+                : (this.searchActiveIdx + delta + len) % len
+            }
+            this.renderSearchMenu()
+            this.querySelector?.('.qg-search-opt.is-active')?.scrollIntoView?.({ block: 'nearest' })
+            return
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            if (!Array.isArray(this.currentSearchItems) || !this.currentSearchItems.length) {
+              this.currentSearchItems = this.searchItems(this.searchQuery)
+            }
+            const idx = this.searchActiveIdx >= 0 ? this.searchActiveIdx : 0
+            if (this.currentSearchItems[idx]) this.pickSearchItem(this.currentSearchItems[idx])
+            return
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            if (this.searchOpen) {
+              this.searchOpen = false
+              this.searchActiveIdx = -1
+              this.renderSearchMenu()
+            } else if (this.searchQuery || this.searchMatch) {
+              this.clearSearch()
+            }
+            return
+          }
         }
         if (event.key === 'Enter' && event.target?.matches?.('.cx-pop input')) {
           event.preventDefault()
@@ -453,7 +501,12 @@
           return
         }
         if (event.key === 'Escape') {
-          if (this.popDraft || this.selection) {
+          if (this.searchOpen) {
+            event.preventDefault()
+            this.searchOpen = false
+            this.searchActiveIdx = -1
+            this.renderSearchMenu()
+          } else if (this.popDraft || this.selection) {
             event.preventDefault()
             this.closePop()
           } else if (this.treeRoot) {
@@ -461,6 +514,9 @@
             this.treeRoot = null
             this.autoFit = true
             this.render()
+          } else if (this.searchMatch) {
+            event.preventDefault()
+            this.clearSearch()
           } else if (this.edit && !this.readOnly && !inField) {
             event.preventDefault()
             this.edit = false
@@ -627,6 +683,11 @@
     onDocClick(event) {
       if (this.exportMenuOpen && !event.target?.closest?.('.qg-export-wrap')) {
         this.closeExportMenu()
+      }
+      if (this.searchOpen && !event.target?.closest?.('.qg-search')) {
+        this.searchOpen = false
+        this.searchActiveIdx = -1
+        this.renderSearchMenu()
       }
     }
 
@@ -968,6 +1029,7 @@
 
     searchItems(rawQuery) {
       const q = String(rawQuery || '').trim().toLowerCase()
+      if (!Array.isArray(this.goals) || !this.goals.length) return []
       if (!q) {
         return this.goals.map((goal, i) => ({
           kind: 'goal',
@@ -976,15 +1038,16 @@
           meta: model.stats([goal]).count + ' 个素质点',
           goal: i,
           point: null,
+          depth: 0,
+          color: QR,
         }))
       }
-      const nameMatches = []
-      const descMatches = []
+      const prefixMatches = []
+      const bodyMatches = []
       this.goals.forEach((goal, i) => {
         const goalCount = model.stats([goal]).count
-        const goalNameHit = goal.name.toLowerCase().includes(q)
-        const goalDescHit = !goalNameHit && (goal.description || '').toLowerCase().includes(q)
-        if (goalNameHit || goalDescHit) {
+        const goalIdx = String(goal.name || '').toLowerCase().indexOf(q)
+        if (goalIdx !== -1) {
           const entry = {
             kind: 'goal',
             tag: '素质目标',
@@ -992,13 +1055,14 @@
             meta: goalCount + ' 个素质点',
             goal: i,
             point: null,
+            depth: 0,
+            color: QR,
           }
-          ;(goalNameHit ? nameMatches : descMatches).push(entry)
+          ;(goalIdx === 0 ? prefixMatches : bodyMatches).push(entry)
         }
         model.visit(goal.points, (point, pathArr) => {
-          const nameHit = point.name.toLowerCase().includes(q)
-          const descHit = !nameHit && (point.description || '').toLowerCase().includes(q)
-          if (!nameHit && !descHit) return
+          const hitIdx = String(point.name || '').toLowerCase().indexOf(q)
+          if (hitIdx === -1) return
           const entry = {
             kind: 'point',
             tag: pathArr.length === 1 ? '素质点' : pathArr.length + ' 级素质点',
@@ -1006,11 +1070,95 @@
             meta: goal.name,
             goal: i,
             point: pathArr.join('.'),
+            depth: pathArr.length,
+            color: QR,
           }
-          ;(nameHit ? nameMatches : descMatches).push(entry)
+          ;(hitIdx === 0 ? prefixMatches : bodyMatches).push(entry)
         })
       })
-      return [...nameMatches, ...descMatches].slice(0, 60)
+      const byDepth = (a, b) => a.depth - b.depth
+      prefixMatches.sort(byDepth)
+      bodyMatches.sort(byDepth)
+      return [...prefixMatches, ...bodyMatches].slice(0, 60)
+    }
+
+    highlightMatchText(text, query) {
+      const str = String(text ?? '')
+      const q = String(query || '').trim()
+      if (!q) return escape(str)
+      const lower = str.toLowerCase()
+      const lowerQ = q.toLowerCase()
+      let out = ''
+      let cursor = 0
+      while (cursor < str.length) {
+        const idx = lower.indexOf(lowerQ, cursor)
+        if (idx === -1) {
+          out += escape(str.slice(cursor))
+          break
+        }
+        if (idx > cursor) out += escape(str.slice(cursor, idx))
+        out += `<mark>${escape(str.slice(idx, idx + q.length))}</mark>`
+        cursor = idx + q.length
+      }
+      return out
+    }
+
+    syncSearchInputUI() {
+      const input = this.querySelector?.('.qg-search-input')
+      if (input && input.value !== this.searchQuery) input.value = this.searchQuery
+      const clearBtn = this.querySelector?.('.qg-search-clear')
+      if (clearBtn) clearBtn.hidden = !(this.searchQuery || this.searchMatch)
+      const combo = this.querySelector?.('.qg-search')
+      if (combo) combo.setAttribute?.('aria-expanded', String(Boolean(this.searchOpen)))
+    }
+
+    renderSearchMenu() {
+      this.syncSearchInputUI()
+      const menu = this.querySelector?.('.qg-search-menu')
+      if (!menu) return
+      const results = this.searchItems(this.searchQuery)
+      this.currentSearchItems = results
+      if (!this.searchOpen) {
+        menu.hidden = true
+        return
+      }
+      menu.hidden = false
+      if (!results.length) {
+        menu.innerHTML = '<div class="qg-search-empty" role="status">未找到匹配的素质</div>'
+        return
+      }
+      const activeIdx = this.searchActiveIdx >= 0 && this.searchActiveIdx < results.length ? this.searchActiveIdx : -1
+      this.searchActiveIdx = activeIdx
+      menu.innerHTML = results
+        .map(
+          (item, idx) =>
+            `<button type="button" class="qg-search-opt${idx === activeIdx ? ' is-active' : ''}" role="option" aria-selected="${idx === activeIdx}" data-qg="search-pick" data-idx="${idx}" title="${escape(item.label + (item.meta ? ' · ' + item.meta : ''))}">` +
+            `<span class="qg-search-tag" style="--tag-c:${item.color || QR}">${escape(item.tag)}</span>` +
+            `<span class="qg-search-label">${this.highlightMatchText(item.label, this.searchQuery)}</span>` +
+            (item.meta ? `<span class="qg-search-meta">${escape(item.meta)}</span>` : '') +
+            `</button>`,
+        )
+        .join('')
+    }
+
+    bindSearchEvents() {
+      const input = this.querySelector?.('.qg-search-input')
+      const menu = this.querySelector?.('.qg-search-menu')
+      if (input) {
+        const open = () => {
+          this.searchOpen = true
+          this.searchActiveIdx = -1
+          this.renderSearchMenu()
+        }
+        input.addEventListener?.('focus', open)
+        input.addEventListener?.('click', open)
+      }
+      if (menu) {
+        menu.addEventListener?.('mousedown', event => {
+          if (event.target?.closest?.('[data-qg="search-pick"]')) event.preventDefault()
+        })
+      }
+      this.syncSearchInputUI()
     }
 
     pickSearchItem(item) {
@@ -1019,19 +1167,27 @@
       this.searchActiveIdx = -1
       this.searchQuery = item.label
       this.searchMatch = { goal: item.goal, point: item.point }
+      let treeOpened = false
       if (item.point !== null) {
         const parts = pathParts(item.point)
         if (this.layout === 'levels') {
           this.depth = Math.max(this.depth, parts.length)
         } else {
           this.expandAncestors(item.goal, item.point)
-          if (parts.length > 1 || nodeAt(this.goals[item.goal], String(parts[0]))?.children?.length) {
-            this.treeRoot = { goal: item.goal, point: String(parts[0]) }
+          const l1 = String(parts[0])
+          if (parts.length > 1 || nodeAt(this.goals[item.goal], l1)?.children?.length) {
+            treeOpened = !this.treeRoot || this.treeRoot.goal !== item.goal || this.treeRoot.point !== l1
+            this.treeRoot = { goal: item.goal, point: l1 }
+          } else if (this.treeRoot) {
+            this.treeRoot = null
           }
         }
+      } else if (this.treeRoot) {
+        this.treeRoot = null
       }
+      this.popDraft = null
       this.selection = this.edit ? null : { goal: item.goal, point: item.point }
-      this.render(null, { preserveView: true, scrollToAnchor: true })
+      this.render(null, { preserveView: !treeOpened, anim: treeOpened, treeAnim: treeOpened, scrollToAnchor: true })
     }
 
     clearSearch() {
@@ -1040,6 +1196,8 @@
       this.searchOpen = false
       this.searchActiveIdx = -1
       this.selection = null
+      this.treeRoot = null
+      this.autoFit = true
       this.render(null, { preserveView: true })
     }
 
@@ -1879,6 +2037,15 @@
       const thmLabel = dark ? '切换到浅色' : '切换到深色'
       const LVV = this.layout === 'levels'
 
+      const searchBox = has
+        ? `<div class="qg-search" role="combobox" aria-expanded="${this.searchOpen ? 'true' : 'false'}" aria-haspopup="listbox" aria-owns="qg-search-list">` +
+          `${ICONS.search}` +
+          `<input type="text" class="qg-search-input" name="quality-search" value="${escape(this.searchQuery)}" placeholder="搜索素质名称..." autocomplete="off" aria-label="搜索素质名称" aria-autocomplete="list" aria-controls="qg-search-list">` +
+          `<button type="button" class="qg-search-clear" data-qg="clear-search" aria-label="清除搜索"${this.searchQuery || this.searchMatch ? '' : ' hidden'}>${ICONS.closeSm}</button>` +
+          `<div id="qg-search-list" class="qg-search-menu" role="listbox" aria-label="素质搜索结果"${this.searchOpen ? '' : ' hidden'}></div>` +
+          `</div>`
+        : ''
+
       const viewToggle = has
         ? `<div class="vseg" role="group" aria-label="切换视图">` +
           `<button type="button" data-qg="pillars" class="${!LVV ? 'on' : ''}" aria-pressed="${!LVV}">${ICONS.vwPillars}四梁八柱</button>` +
@@ -1900,7 +2067,7 @@
               `</div>`
             : '') +
           `<button type="button" class="vb" data-qg="import">${ICONS.imp}模板导入</button>` +
-          `<button type="button" class="vb pri" data-qg="ai">${ICONS.ai}AI 创建</button>` +
+          `<button type="button" class="vb pri" data-qg="ai">${ICONS.ai}${has ? 'AI 生成' : 'AI 创建'}</button>` +
           `<span class="vsep"></span>` +
           `<button type="button" class="vthm" data-qg="theme" title="${thmLabel}（T）" aria-label="${thmLabel}">${ICONS.moon}${ICONS.sun}</button>`
 
@@ -1947,7 +2114,7 @@
         (!LVV && this.treeData ? ' tree-on' : '')
 
       this.innerHTML =
-        `<header class="vbar"><div class="vt"><b>素质目标图谱</b><span class="sum">${escape(sumText)}</span></div>${viewToggle}${authorControls}</header>` +
+        `<header class="vbar"><div class="vt"><b>素质目标图谱</b><span class="sum">${escape(sumText)}</span></div>${searchBox}${viewToggle}${authorControls}</header>` +
         `<div class="cx-stage qg-work${LVV ? ' lv' : ''}${this.edit ? ' editing' : ''}" tabindex="0" aria-label="素质目标图谱画布">` +
         `<svg class="${svgCls}" xmlns="http://www.w3.org/2000/svg">` +
         `<defs>${this.defsMarkup()}</defs>` +
@@ -1965,6 +2132,7 @@
         `</div>`
 
       this.bindStage()
+      this.bindSearchEvents()
       if ((this.autoFit && !options.preserveView) || this.firstFit) {
         this.fit(!this.firstFit && Boolean(options.anim))
         this.firstFit = false
@@ -2260,33 +2428,76 @@
       const ai = kind === 'ai'
       const local = location.protocol === 'file:'
       if (ai) {
+        const hasGraph = this.goals.length > 0
+        const modeSection = hasGraph
+          ? `<section class="fs gai-mode-section"><h4>生成方式</h4>` +
+            `<div class="gai-modes" role="radiogroup" aria-label="生成方式">` +
+            `<button type="button" role="radio" class="gai-mode-card" data-qg="ai-mode" data-mode="incremental" aria-checked="true">` +
+            `<span class="gai-mode-top"><span class="gai-radio-dot" aria-hidden="true"></span><strong>基于当前图谱修改</strong><span class="gai-badge is-recommend">推荐</span></span>` +
+            `<small>保留现有素质目标与素质点，结合新资料或要求做局部增补、优化与归并</small>` +
+            `</button>` +
+            `<button type="button" role="radio" class="gai-mode-card is-overwrite" data-qg="ai-mode" data-mode="overwrite" aria-checked="false">` +
+            `<span class="gai-mode-top"><span class="gai-radio-dot" aria-hidden="true"></span><strong>全新覆盖生成</strong><span class="gai-badge is-overwrite">覆盖</span></span>` +
+            `<small>忽略当前图谱数据，按专业资料与上传附件从零重新构建完整图谱</small>` +
+            `</button></div></section>` +
+            `<section class="fs gai-scope-section"><h4>修改范围约束</h4>` +
+            `<div class="gai-scopes" role="radiogroup" aria-label="修改范围约束">` +
+            `<label class="gai-scope-option" data-checked="true"><input type="radio" name="qg-ai-scope" value="append" checked><span>仅增补与补全层级（不删改现有节点）</span></label>` +
+            `<label class="gai-scope-option" data-checked="false"><input type="radio" name="qg-ai-scope" value="adjust"><span>允许调整 / 合并已有节点</span></label>` +
+            `</div></section>`
+          : ''
         const body =
+          modeSection +
           `<section class="fs qg-ai-field"><h4 class="qg-ai-label">上传附件 <em>可选 · 培养方案、课程大纲、思政材料、行业标准等</em></h4>` +
           `<label class="drop qg-dropzone">${ICONS.upload}` +
           `<strong>培养方案/课程大纲/思政材料等</strong>` +
           `<i>拖拽文件到这里，或 <u>点击上传</u>（支持 PDF、Word、Excel、PPT、TXT、MD，单个不超过 10MB）</i>` +
           `<input type="file" name="materials" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.xls,.txt,.md"></label>` +
           `<div class="qg-file-list" aria-live="polite"></div></section>` +
-          `<section class="fs qg-ai-field"><h4 class="qg-ai-label">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
+          `<section class="fs qg-ai-field"><h4 class="qg-ai-label gai-req-head">补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em></h4>` +
           `<textarea name="focus" maxlength="3000" rows="3" placeholder="例如：素质目标对齐培养方案；把思想政治素质放在第一位；素质点用学生可以做到的可观测行为来描述。"></textarea></section>`
 
-        const footNote = this.goals.length ? '新结果将替换当前素质目标图谱' : '将基于专业资料生成素质目标与素质点'
-        const actionBtn = local
-          ? this.original.length
-            ? button('local', '开始生成', 'class="btn-pri qg-primary"')
-            : button('import', '模板导入', 'class="btn-pri qg-primary"')
-          : button('generate', '开始生成', 'class="btn-pri qg-primary"')
+        const footNote = hasGraph ? '基于当前图谱增量生成，生成后可预览变更再应用' : '将基于专业资料生成素质目标与素质点'
+        const actionBtn = hasGraph
+          ? button('ai-submit', '开始优化', 'class="btn-pri qg-primary"')
+          : local
+            ? this.original.length
+              ? button('local', '开始生成', 'class="btn-pri qg-primary"')
+              : button('import', '模板导入', 'class="btn-pri qg-primary"')
+            : button('generate', '开始生成', 'class="btn-pri qg-primary"')
 
         const dialog = this.dialog(
-          'AI智能创建',
+          hasGraph ? 'AI智能生成' : 'AI智能创建',
           body,
           button('cancel', '取消', 'class="btn-sec"') + actionBtn,
-          '基于平台已有的专业数据和上传的资料，生成素质目标与素质点',
+          hasGraph ? '在现有图谱基础上按需增补或优化，保留已沉淀结构' : '基于平台已有的专业数据和上传的资料，生成素质目标与素质点',
           footNote,
           ICONS.aiDlg,
         )
         dialog.classList.add('qg-ai-dialog')
-        this.draft = { kind, files: [] }
+        if (hasGraph) {
+          dialog.classList.add('gai-dialog')
+          dialog.querySelector?.('.df')?.insertAdjacentHTML?.(
+            'beforebegin',
+            `<section class="gai-progress" aria-label="图谱生成进度" hidden>` +
+              `<div class="gai-progress-main"><div class="gai-orb" aria-hidden="true">${ICONS.aiLg}</div>` +
+              `<ol class="gai-steps"></ol><p class="gai-progress-detail" role="status"></p></div></section>` +
+              `<section class="gai-overwrite-confirm" aria-label="确认覆盖当前图谱" hidden></section>` +
+              `<section class="gai-diff" aria-label="增量修改预览确认" hidden></section>`,
+          )
+        }
+        this.draft = {
+          kind,
+          files: [],
+          hasGraph,
+          aiMode: hasGraph ? 'incremental' : 'overwrite',
+          scope: 'append',
+          view: 'form',
+          stage: 0,
+          progress: '',
+          diff: null,
+          selectedDiffIds: new Set(),
+        }
         const drop = dialog.querySelector?.('.qg-dropzone')
         if (drop) {
           drop.addEventListener?.('dragover', event => {
@@ -2302,6 +2513,7 @@
             if (event.dataTransfer?.files?.length) this.addMaterials(event.dataTransfer.files)
           })
         }
+        if (hasGraph) this.updateAiDialog()
         return
       }
 
@@ -2407,6 +2619,307 @@
           )
         })
         .join('')
+    }
+
+    async readDraftMaterials(rawFiles = []) {
+      const out = []
+      for (const file of rawFiles) {
+        if (!file?.name) continue
+        if (typeof file.text === 'string') {
+          out.push({ name: file.name, text: file.text })
+          continue
+        }
+        try {
+          if (root.AbilityDimensionModel?.readMaterials) {
+            const parsed = await root.AbilityDimensionModel.readMaterials([file])
+            if (parsed?.length) { out.push(...parsed); continue }
+          }
+        } catch {}
+        out.push({ name: file.name, text: '' })
+      }
+      return out
+    }
+
+    renderOverwriteConfirm() {
+      const container = this.querySelector?.('.gai-overwrite-confirm')
+      if (!container || !this.draft) return
+      const s = model.stats(this.goals)
+      container.innerHTML =
+        `<div class="gai-confirm-card">` +
+        `<div class="gai-confirm-banner"><span class="gai-confirm-badge">高风险覆盖提示</span>` +
+        `<strong>即将全量替换「${escape(this.context?.major || '当前专业')}」当前素质目标图谱</strong></div>` +
+        `<div class="gai-confirm-stats"><span><b>${this.goals.length}</b> 个素质目标</span><span><b>${s.count}</b> 个素质点</span></div>` +
+        `<p>选择「全新覆盖生成」将忽略当前图谱结构与已有手工修改，根据专业资料与本次上传附件从零重新构建完整图谱。</p>` +
+        `<p class="gai-confirm-tip">如果仅需补充新素质点或局部归并优化，建议点击「返回修改」并选用「基于当前图谱修改」。</p>` +
+        `</div>`
+    }
+
+    renderIncrementalDiff() {
+      const container = this.querySelector?.('.gai-diff')
+      const diff = this.draft?.diff
+      if (!container || !diff) return
+      const selected = this.draft.selectedDiffIds
+      const items = diff.items || []
+      const addItems = items.filter(i => i.type === 'add-point')
+      const optItems = items.filter(i => i.type === 'optimize-node')
+      const totalSelected = items.filter(i => selected.has(i.id)).length
+      const allChecked = items.length > 0 && totalSelected === items.length
+      const groups = [
+        { type: 'add-point', title: '新增素质点', badge: '+', tone: 'add', items: addItems },
+        { type: 'optimize-node', title: '节点优化与合并', badge: '~', tone: 'opt', items: optItems },
+      ].filter(g => g.items.length > 0)
+
+      const renderItem = item => {
+        const checked = selected.has(item.id)
+        if (item.type === 'add-point') {
+          return (
+            `<label class="gai-diff-item" data-selected="${checked}">` +
+            `<input type="checkbox" data-qg-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>` +
+            `<div class="gai-diff-item-body">` +
+            `<div class="gai-diff-item-top"><span class="gai-diff-tag is-add">+ 新增</span><strong>${escape(item.pointName)}</strong>` +
+            `<span class="gai-diff-domain">${escape(item.goalName)}</span></div>` +
+            `<div class="gai-diff-item-meta">归属目标：${escape(item.parentName)}${item.sourceLabel ? ` · 来源：${escape(item.sourceLabel)}` : ''}</div>` +
+            `${item.description ? `<p class="gai-diff-item-desc">${escape(item.description)}</p>` : ''}` +
+            `</div></label>`
+          )
+        }
+        const beforeText = item.kind === 'merge' ? (item.beforeNames || []).join(' + ') : item.beforeName
+        return (
+          `<label class="gai-diff-item" data-selected="${checked}">` +
+          `<input type="checkbox" data-qg-diff-item="${escape(item.id)}" ${checked ? 'checked' : ''}>` +
+          `<div class="gai-diff-item-body">` +
+          `<div class="gai-diff-item-top"><span class="gai-diff-tag is-opt">${item.kind === 'merge' ? '~ 合并' : '~ 优化'}</span>` +
+          `<span class="gai-diff-domain">${escape(item.goalName)}</span></div>` +
+          `<div class="gai-diff-compare"><span class="gai-diff-before">${escape(beforeText)}</span><span class="gai-diff-arrow" aria-hidden="true">→</span><span class="gai-diff-after">${escape(item.afterName)}</span></div>` +
+          `${item.reason ? `<p class="gai-diff-item-desc">${escape(item.reason)}</p>` : ''}` +
+          `</div></label>`
+        )
+      }
+
+      container.innerHTML =
+        `<div class="gai-diff-summary"><div class="gai-diff-stats">` +
+        `<span class="gai-diff-pill is-add">+${addItems.length} 新增素质点</span>` +
+        `${diff.scope === 'adjust' ? `<span class="gai-diff-pill is-opt">~${optItems.length} 节点优化</span>` : '<span class="gai-diff-pill is-guard">现有节点零删改</span>'}` +
+        `</div><label class="gai-diff-select-all"><input type="checkbox" data-qg-diff-all ${allChecked ? 'checked' : ''}>` +
+        `<span>全选（已选 ${totalSelected} / ${items.length} 项）</span></label></div>` +
+        `<div class="gai-diff-groups">${groups.length ? groups.map(g => {
+          const gSel = g.items.filter(i => selected.has(i.id)).length
+          const gAll = gSel === g.items.length
+          return `<section class="gai-diff-group"><header class="gai-diff-group-head">` +
+            `<label class="gai-diff-group-check"><input type="checkbox" data-qg-diff-group="${g.type}" ${gAll ? 'checked' : ''}>` +
+            `<span class="gai-diff-group-mark is-${g.tone}">${g.badge}</span><strong>${g.title}</strong></label>` +
+            `<small>已选 ${gSel} / ${g.items.length}</small></header>` +
+            `<div class="gai-diff-list">${g.items.map(renderItem).join('')}</div></section>`
+        }).join('') : '<p class="gai-diff-empty">未检测到可增量应用的新增或优化项，请返回调整修改要求或补充附件。</p>'}</div>`
+
+      const allBox = container.querySelector('[data-qg-diff-all]')
+      if (allBox) allBox.indeterminate = totalSelected > 0 && totalSelected < items.length
+      for (const g of groups) {
+        const gSel = g.items.filter(i => selected.has(i.id)).length
+        const gBox = container.querySelector(`[data-qg-diff-group="${g.type}"]`)
+        if (gBox) gBox.indeterminate = gSel > 0 && gSel < g.items.length
+      }
+    }
+
+    updateAiDialog() {
+      const dlg = this.querySelector?.('.qg-dialog.gai-dialog')
+      const draft = this.draft
+      if (!dlg || !draft?.hasGraph) return
+      const busy = Boolean(this.job)
+      const isIncremental = draft.aiMode === 'incremental'
+      const currentView = busy ? 'generating' : (draft.view || 'form')
+      dlg.dataset.aiView = currentView
+      dlg.toggleAttribute?.('data-generating', busy)
+
+      const titleEl = dlg.querySelector('.dh h3')
+      const subEl = dlg.querySelector('.dh .qg-dialog-sub')
+      if (titleEl) {
+        if (currentView === 'preview') titleEl.textContent = '增量修改预览确认'
+        else if (currentView === 'confirm-overwrite') titleEl.textContent = '确认覆盖当前图谱？'
+        else titleEl.textContent = 'AI智能生成'
+      }
+      if (subEl) {
+        if (currentView === 'preview') subEl.textContent = `已生成 ${draft.diff?.items?.length || 0} 项增量建议，请勾选要采纳的修改，未涉及的现有结构将完整保留`
+        else if (currentView === 'confirm-overwrite') subEl.textContent = '全新覆盖生成将替换当前图谱中的全部素质目标与素质点'
+        else if (isIncremental) subEl.textContent = '在现有图谱基础上按需增补或优化，保留已沉淀结构'
+        else subEl.textContent = '基于平台已有的专业数据和上传的资料，重新生成完整素质目标图谱'
+      }
+
+      dlg.querySelectorAll('[data-qg="ai-mode"]').forEach(card => {
+        card.setAttribute('aria-checked', String(card.dataset.mode === draft.aiMode))
+        card.disabled = busy
+      })
+      const scopeSection = dlg.querySelector('.gai-scope-section')
+      if (scopeSection) {
+        scopeSection.hidden = !isIncremental
+        scopeSection.querySelectorAll('[name="qg-ai-scope"]').forEach(input => {
+          const checked = input.value === draft.scope
+          input.checked = checked
+          input.disabled = busy
+          input.closest('.gai-scope-option')?.setAttribute('data-checked', String(checked))
+        })
+      }
+
+      const reqHead = dlg.querySelector('.gai-req-head')
+      if (reqHead) {
+        reqHead.innerHTML = isIncremental
+          ? '修改要求 <em>可选 · 告诉 AI 你希望如何增补或优化</em>'
+          : '补充要求 <em>可选 · 告诉 AI 你希望怎么组织</em>'
+      }
+      const focusEl = dlg.querySelector('[name="focus"]')
+      if (focusEl) {
+        focusEl.placeholder = isIncremental
+          ? '例如：结合思政材料补充 AI 伦理与数据合规自觉相关素质点。'
+          : '例如：素质目标对齐培养方案；把思想政治素质放在第一位；素质点用学生可以做到的可观测行为来描述。'
+        focusEl.disabled = busy
+      }
+
+      const body = dlg.querySelector('.db')
+      const foot = dlg.querySelector('.df')
+      const prog = dlg.querySelector('.gai-progress')
+      const conf = dlg.querySelector('.gai-overwrite-confirm')
+      const diff = dlg.querySelector('.gai-diff')
+      if (body) body.hidden = currentView !== 'form'
+      if (prog) prog.hidden = currentView !== 'generating'
+      if (conf) {
+        conf.hidden = currentView !== 'confirm-overwrite'
+        if (currentView === 'confirm-overwrite') this.renderOverwriteConfirm()
+      }
+      if (diff) {
+        diff.hidden = currentView !== 'preview'
+        if (currentView === 'preview') this.renderIncrementalDiff()
+      }
+      if (foot) foot.hidden = currentView === 'generating'
+
+      if (currentView === 'generating' && prog) {
+        const steps = ['解析当前素质目标与参考资料', '识别素质缺口与育人增补方向', '校验修改范围约束与层级映射', '生成增量变更预览方案']
+        const ol = prog.querySelector('.gai-steps')
+        if (ol) {
+          ol.innerHTML = steps
+            .map((label, idx) => `<li data-state="${idx < draft.stage ? 'done' : idx === draft.stage ? 'active' : 'wait'}"${idx === draft.stage ? ' aria-current="step"' : ''}>${label}</li>`)
+            .join('')
+        }
+        const detail = prog.querySelector('.gai-progress-detail')
+        if (detail) detail.textContent = draft.progress || ''
+        return
+      }
+
+      const note = dlg.querySelector('.qg-foot-note')
+      const actions = dlg.querySelector('.df-actions')
+      const errText = dlg.querySelector('[role="alert"]')?.textContent || ''
+      if (note) {
+        note.classList.remove('is-info', 'is-warn')
+        if (currentView === 'form') {
+          note.textContent = isIncremental
+            ? '基于当前图谱增量生成，生成后可预览变更再应用'
+            : `将完全覆盖当前图谱（现有 ${model.stats(this.goals).count} 个素质点将被替换）`
+          note.classList.add(isIncremental ? 'is-info' : 'is-warn')
+        } else if (currentView === 'confirm-overwrite') {
+          note.textContent = '覆盖操作不可撤销，请确认'
+          note.classList.add('is-warn')
+        } else if (currentView === 'preview') {
+          const selCount = (draft.diff?.items || []).filter(i => draft.selectedDiffIds.has(i.id)).length
+          note.textContent = selCount > 0 ? '未涉及的现有素质目标与结构将完整保留' : '请至少勾选 1 项变更后再应用'
+          note.classList.add(selCount > 0 ? 'is-info' : 'is-warn')
+        }
+        note.hidden = Boolean(errText)
+      }
+      if (actions) {
+        if (currentView === 'form') {
+          actions.innerHTML =
+            button('cancel', '取消', 'class="btn-sec"') +
+            button('ai-submit', isIncremental ? '开始优化' : '覆盖生成', isIncremental ? 'class="btn-pri qg-primary"' : 'class="btn-pri qg-primary danger"')
+        } else if (currentView === 'confirm-overwrite') {
+          actions.innerHTML =
+            button('overwrite-back', '返回修改', 'class="btn-sec"') +
+            button('confirm-overwrite', '确认覆盖生成', 'class="btn-pri qg-primary danger"')
+        } else if (currentView === 'preview') {
+          const selCount = (draft.diff?.items || []).filter(i => draft.selectedDiffIds.has(i.id)).length
+          actions.innerHTML =
+            button('diff-back', '返回调整', 'class="btn-sec"') +
+            `<button type="button" class="btn-pri qg-primary" data-qg="diff-apply"${selCount > 0 ? '' : ' disabled'}>应用所选修改${selCount > 0 ? ` (${selCount})` : ''}</button>`
+        }
+      }
+    }
+
+    async runIncremental() {
+      const draft = this.draft
+      if (!draft?.hasGraph || this.job) return
+      const controller = new AbortController()
+      this.job = controller
+      const focus = this.querySelector?.('.qg-dialog [name="focus"]')?.value?.trim() || draft.focus || ''
+      draft.focus = focus
+      draft.stage = 0
+      draft.progress = '正在解析当前素质目标与参考资料…'
+      this.message('')
+      this.updateAiDialog()
+      try {
+        const materials = await this.readDraftMaterials(draft.files || [])
+        if (this.job !== controller || this.draft !== draft) return
+        const diff = await model.generateIncremental(
+          this.goals,
+          { major: this.context?.major || '', scope: draft.scope, requirements: focus, materials },
+          {
+            signal: controller.signal,
+            delayMs: 110,
+            onProgress: ({ completed, message }) => {
+              if (this.job !== controller || this.draft !== draft) return
+              draft.stage = Math.min(3, completed)
+              draft.progress = message
+              this.updateAiDialog()
+            },
+          },
+        )
+        if (this.job !== controller || this.draft !== draft) return
+        this.job = null
+        draft.diff = diff
+        draft.selectedDiffIds = new Set((diff.items || []).map(i => i.id))
+        draft.view = 'preview'
+        draft.stage = 0
+        draft.progress = ''
+        this.updateAiDialog()
+      } catch (e) {
+        if (this.job !== controller || this.draft !== draft) return
+        this.job = null
+        draft.view = 'form'
+        draft.stage = 0
+        draft.progress = ''
+        this.updateAiDialog()
+        this.message(e.message || '增量分析失败，请重试。')
+      }
+    }
+
+    applyIncrementalChanges() {
+      const draft = this.draft
+      if (!draft?.diff || this.job) return
+      const selectedIds = [...draft.selectedDiffIds]
+      if (!selectedIds.length) {
+        this.message('请至少勾选 1 项变更后再应用。')
+        return
+      }
+      try {
+        const { goals, summary } = model.applyIncrementalDiff(this.goals, draft.diff, selectedIds)
+        const basis = {
+          ...(this.basis || {}),
+          mode: 'incremental',
+          scope: draft.diff.scope,
+          materials: [...new Set([...(this.basis?.materials || []), ...(draft.diff.fileNames || [])])],
+          focus: draft.diff.requirements || this.basis?.focus || '',
+          updatedAt: new Date().toISOString(),
+        }
+        this.persist(goals, basis, true, this.hub)
+        this.closeDialog()
+        this.edit = false
+        this.selection = null
+        this.popDraft = null
+        this.treeRoot = null
+        this.treeData = null
+        this.autoFit = true
+        this.render()
+        this.toast(`已应用增量修改（新增 ${summary.addedPoints}，优化 ${summary.optimizedNodes + summary.mergedNodes}）`)
+      } catch (e) {
+        this.message(e.message || '应用增量修改失败，请重试。')
+      }
     }
 
     localGenerationResult() {
@@ -2601,10 +3114,50 @@
         const file = event.target.files?.[0]
         event.target.value = ''
         await this.readWorkbookFile(file)
+        return
+      }
+      if (event.target.name === 'qg-ai-scope' && this.draft?.hasGraph) {
+        this.draft.scope = event.target.value === 'adjust' ? 'adjust' : 'append'
+        this.updateAiDialog()
+        return
+      }
+      if (event.target.matches?.('[data-qg-diff-item]') && this.draft?.diff) {
+        const idVal = event.target.getAttribute('data-qg-diff-item')
+        if (event.target.checked) this.draft.selectedDiffIds.add(idVal)
+        else this.draft.selectedDiffIds.delete(idVal)
+        this.updateAiDialog()
+        return
+      }
+      if (event.target.matches?.('[data-qg-diff-group]') && this.draft?.diff) {
+        const gType = event.target.getAttribute('data-qg-diff-group')
+        for (const item of this.draft.diff.items.filter(i => i.type === gType)) {
+          if (event.target.checked) this.draft.selectedDiffIds.add(item.id)
+          else this.draft.selectedDiffIds.delete(item.id)
+        }
+        this.updateAiDialog()
+        return
+      }
+      if (event.target.matches?.('[data-qg-diff-all]') && this.draft?.diff) {
+        if (event.target.checked) this.draft.selectedDiffIds = new Set(this.draft.diff.items.map(i => i.id))
+        else this.draft.selectedDiffIds.clear()
+        this.updateAiDialog()
       }
     }
 
-    onInput() {}
+    onInput(event) {
+      if (event?.target?.matches?.('[name="quality-search"]')) {
+        this.searchQuery = event.target.value
+        this.searchOpen = true
+        this.searchActiveIdx = 0
+        if (!this.searchQuery.trim() && this.searchMatch) {
+          this.searchMatch = null
+          this.render(null, { preserveView: true })
+          const input = this.querySelector?.('.qg-search-input')
+          input?.focus?.({ preventScroll: true })
+        }
+        this.renderSearchMenu()
+      }
+    }
 
     onClick(event) {
       const target = event.target.closest?.('button[data-qg]') || event.target.closest?.('[data-qg]')
@@ -2627,6 +3180,16 @@
       const action = target.dataset.qg
       const i = Number(target.dataset.goal)
       const path = target.dataset.point ?? null
+
+      if (action === 'clear-search') {
+        this.clearSearch()
+        return
+      }
+      if (action === 'search-pick') {
+        const picked = this.currentSearchItems?.[Number(target.dataset.idx)]
+        if (picked) this.pickSearchItem(picked)
+        return
+      }
 
       if (action === 'pillars' || action === 'levels' || action === 'level') {
         if (action === 'level') this.depth = Number(target.dataset.depth)
@@ -2810,6 +3373,41 @@
           case 'ai':
           case 'import':
             return this.openAuthor(action)
+          case 'ai-mode': {
+            if (!this.draft?.hasGraph || this.job) return
+            this.draft.aiMode = target.dataset.mode === 'overwrite' ? 'overwrite' : 'incremental'
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'ai-submit': {
+            if (!this.draft?.hasGraph || this.job) return
+            if (this.draft.aiMode === 'incremental') return void this.runIncremental()
+            this.draft.view = 'confirm-overwrite'
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'overwrite-back':
+          case 'diff-back': {
+            if (!this.draft?.hasGraph || this.job) return
+            this.draft.view = 'form'
+            this.message('')
+            this.updateAiDialog()
+            return
+          }
+          case 'confirm-overwrite': {
+            if (!this.draft?.hasGraph || this.job) return
+            if (location.protocol === 'file:' && this.original.length) {
+              const { goals, basis } = this.localGenerationResult()
+              return this.applyGenerated(goals, basis)
+            }
+            this.draft.view = 'form'
+            this.updateAiDialog()
+            return void this.generate(target)
+          }
+          case 'diff-apply':
+            return this.applyIncrementalChanges()
           case 'reselect-workbook': {
             if (!this.draft) return
             this.draft.goals = null

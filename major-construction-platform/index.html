@@ -62,6 +62,7 @@
     <script src="./src/results-home/industry-model.js"></script>
     <script src="./src/data/industry-chain-descriptions.js"></script>
     <script src="./src/results-home/industry-data.js"></script>
+    <script src="./src/results-home/graduate-analysis.js"></script>
     <script src="./src/talent-compare/research-data.js"></script>
     <script src="./src/talent-plan/data.js"></script>
     <script src="./src/talent-plan/standards.js"></script>
@@ -366,7 +367,7 @@
         const staticIndustryEducationModelEnabled = !['0', 'off', 'false', 'disabled'].includes(
           (new URLSearchParams(window.location.search).get('cmsIndustryEducationModel') || '').toLowerCase()
         )
-        const resultsPortalNav = ['首页', '培养方案', '岗位中心', '产教模型', '课程体系', '专业引擎', 'AI工具箱', '智能体', '资源地图', '教学百宝箱']
+        const resultsPortalNav = ['首页', '培养方案', '岗位中心', '产教模型', '毕业分析', '课程体系', '专业引擎', 'AI工具箱', '智能体', '资源地图', '教学百宝箱']
         const resultsEngineTabs = ['知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱']
         const staticResultsMajorName = '智能建造工程专业'
         const staticResultsMajorSummary = '智能建造工程专业面向建筑业数字化转型与绿色低碳建造需求，聚焦BIM协同设计、智慧工地管理、装配式建造、智能检测监测与建筑机器人应用等核心方向，培养具备工程识图、数字建模、施工组织、智能装备应用和项目协同管理能力的高素质技术技能人才。'
@@ -1180,6 +1181,7 @@
           jobs: staticJobs.slice(0, 6).map(item => item.name)
         }))}"></results-home>`
         const staticIndustryModelBody = () => '<results-industry-model asset-base="./public/results-assets/"></results-industry-model>'
+        const staticGraduateAnalysisBody = () => '<results-graduate-analysis asset-base="./public/results-assets/"></results-graduate-analysis>'
         const staticResultsJobCards = staticJobs.map((job, index) => {
           const industry = staticIndustries.find((item) => item.id === job.industryNodeId)
           const chain = staticChains.find((item) => item.id === industry?.chainId)
@@ -1586,13 +1588,14 @@
             </header>
             ${activeStaticResultsTab === '首页' ? staticHomeBody() : ''}
             ${activeStaticResultsTab === '产教模型' ? staticIndustryModelBody() : ''}
+            ${activeStaticResultsTab === '毕业分析' ? staticGraduateAnalysisBody() : ''}
             ${activeStaticResultsTab === '岗位中心' ? renderStaticResultsJobCenter() : ''}
             ${activeStaticResultsTab === '知识领域图谱' ? '<section class="results-knowledge-domain" data-results-panel="知识领域图谱"><knowledge-domain-graph data-presentation="results"></knowledge-domain-graph></section>' : ''}
             ${activeStaticResultsTab === '能力维度图谱' ? '<section class="results-ability-dimension" data-results-panel="能力维度图谱"><ability-dimension-graph data-presentation="results"></ability-dimension-graph></section>' : ''}
             ${activeStaticResultsTab === '素质目标图谱' ? '<section class="results-quality-goal" data-results-panel="素质目标图谱"><quality-goal-graph data-presentation="results"></quality-goal-graph></section>' : ''}
             ${activeStaticResultsTab === '专业问题图谱' ? '<section class="results-professional-problem" data-results-panel="专业问题图谱"><professional-problem-graph data-presentation="results"></professional-problem-graph></section>' : ''}
             ${activeStaticResultsTab === '共建课程群图谱' ? '<section class="results-course-group" data-results-panel="共建课程群图谱"><course-group-graph data-presentation="results"></course-group-graph></section>' : ''}
-            ${!['首页', '岗位中心', '产教模型', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
+            ${!['首页', '岗位中心', '产教模型', '毕业分析', '知识领域图谱', '能力维度图谱', '素质目标图谱', '专业问题图谱', '共建课程群图谱'].includes(activeStaticResultsTab) ? renderStaticResultsPlaceholder(activeStaticResultsTab) : ''}
           </main>`
         }
         const resultsMenuHtml = `

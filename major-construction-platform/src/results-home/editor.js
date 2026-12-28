@@ -295,7 +295,7 @@
       const logo=shell.querySelector('.results-logo-card img'); if(logo) { logo.src=s.logo || `${base}school-logo.png`; logo.alt='学校标识'; logo.parentElement.classList.add('results-school-logo'); let crest=logo.parentElement.querySelector('.results-school-crest'); if(!crest){crest=document.createElement('img');crest.className='results-school-crest';crest.alt='学校校徽';logo.after(crest)} crest.src=s.crest||`${base}school-crest.jpg` }
       s.nav.forEach((item,i)=>{ let b=[...nav.children].find(x=>x.dataset.navId===item.id); if(!b){ b=document.createElement('button'); b.type='button'; b.className='results-nav-item'; b.dataset.navId=item.id; b.addEventListener('click',()=>{
           shell.querySelector('.results-custom-page')?.remove()
-          shell.querySelectorAll(':scope > section,:scope > .results-home-host,:scope > results-home,:scope > .results-industry-host,:scope > results-industry-model').forEach(el=>{el.hidden=true;el.dataset.customHidden='true'})
+          shell.querySelectorAll(':scope > section,:scope > .results-home-host,:scope > results-home,:scope > .results-industry-host,:scope > results-industry-model,:scope > .results-graduate-host,:scope > results-graduate-analysis').forEach(el=>{el.hidden=true;el.dataset.customHidden='true'})
           const section=document.createElement('section');section.className='results-empty-panel results-custom-page'
           section.innerHTML=`<h2>${esc(controller.state.nav.find(n=>n.id===item.id)?.label||item.label)}</h2><p>暂无已发布内容</p>`;shell.append(section)
           nav.querySelectorAll('button').forEach(n=>n.classList.toggle('active',n===b))

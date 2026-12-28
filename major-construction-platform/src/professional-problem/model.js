@@ -782,5 +782,401 @@
     if (!items.length || items.some(c => !c.points.length || [c,...c.points].some(n=>!n.answer || !n.description))) throw new Error('生成内容缺少问题描述、答案或二级问题。')
     return items.map(c=>({...c,source,points:c.points.map(p=>({...p,source}))}))
   }
-  root.ProfessionalProblemModel = {dimensions,limit,maxDepth,maxDimensionLen,normalize,normalizeMeta,localCases,aiCourses,composeFromAiCourses,workbook,parseWorkbook,rowsFor,preview,format,instructions,generated}
+  const ppKey = value => clean(value).toLowerCase().replace(/[\s（）()·、，,。.；;：:！!？?]/g, '')
+  const ppCheckAbort = signal => {
+    if (signal?.aborted) throw new DOMException('已取消生成。', 'AbortError')
+  }
+  const ppStepWait = async (signal, onProgress, completed, total, message, delayMs) => {
+    ppCheckAbort(signal)
+    onProgress?.({ completed, total, message })
+    if (delayMs > 0) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, delayMs)
+        signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('已取消生成。', 'AbortError')) }, { once: true })
+      })
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    ppCheckAbort(signal)
+  }
+  const ppExtractConcepts = (text, existingNames = []) => {
+    const raw = clean(text)
+    if (!raw) return []
+    const blocked = new Set(existingNames.map(ppKey).filter(Boolean))
+    const cleaned = raw
+      .replace(/(?:请|结合|补充|新增|增加|优化|完善|提升|强化|加入|添加|并|和|与|及|等|相关|关于|针对|面向|围绕|根据|参考|建立|基于|上传|新版|大纲|课程|一级问题|二级问题|问题|调研|报告|资料|节点|要求|标准)/g, '，')
+    const out = []
+    const seen = new Set()
+    for (const part of cleaned.split(/[\n\r,，、;；。！？!?|｜/]+/)) {
+      const item = clean(part).replace(/^[\d一二三四五六七八九十]+[.、)\s]+/, '').replace(/^[-*•\s]+/, '').trim()
+      if (item.length < 3 || item.length > 26) continue
+      const k = ppKey(item)
+      if (!k || blocked.has(k) || seen.has(k)) continue
+      if (existingNames.some(name => {
+        const nk = ppKey(name)
+        return nk && (nk === k || (nk.length >= 4 && k.includes(nk) && Math.abs(k.length - nk.length) <= 1))
+      })) continue
+      seen.add(k)
+      out.push(item)
+    }
+    return out
+  }
+  const ppTrimBoundary = (value, maxLen = 12) => {
+    const s = clean(value).replace(/[？?（）()]/g, '')
+    if (s.length <= maxLen) return s
+    const seg = s.split(/[与及和、·]/).find(p => p.length >= 3 && p.length <= maxLen)
+    if (seg) return seg
+    return s.slice(0, Math.min(maxLen, s.length))
+  }
+  const ppBuildMergedName = (a, b) => {
+    const ca = clean(a), cb = clean(b)
+    if (ppKey(ca).includes(ppKey(cb))) return ca
+    if (ppKey(cb).includes(ppKey(ca))) return cb
+    const sa = ppTrimBoundary(ca, 11)
+    const sb = ppTrimBoundary(cb, 11)
+    const combined = `${sa}与${sb}怎样协同落地？`
+    return combined.length <= 36 ? combined : `${sa}关键难题如何协同解决？`
+  }
+  const ppScore = (text, query) => {
+    const t = ppKey(text), q = ppKey(query)
+    if (!t || !q) return 0
+    let score = 0
+    for (let i = 0; i <= Math.min(t.length, 24) - 2; i++) {
+      if (q.includes(t.slice(i, i + 2))) score += 1
+    }
+    return score
+  }
+  const ppBank = [
+    [/生物|发酵|蛋白|基因|合成|细胞|菌/, [
+      ['AI辅助补料策略如何实现跨批次稳健泛化？', '不同批次原料波动与菌体状态差异容易导致离线训练模型上线失效。', '结合在线多源传感器数据与迁移学习校准，建立小样本自适应验证与人工接管阈值。'],
+      ['绿色低碳工艺改造怎样兼顾能耗下降与收率稳定？', '降低灭菌与制冷能耗可能压缩培养与纯化安全裕度，引发批次波动。', '按碳排放与单罐净产量双目标建立物料能量衡算模型，在实训装置上验证节能窗口。'],
+      ['高通量实验元数据怎样避免多平台流转失真？', '微孔板、移液工作站与检测仪器格式不一，导致实验记录难以复现与训练模型。', '统一 JSON/SBOL 元件编码与条码校验规则，形成从样本入板到分析报告的追溯链。'],
+      ['生物安全风险如何在研发放大阶段实现前置闭环？', '中试放大涉及高密度菌体与废水废气排放，单靠末梢检测难以及时拦截隐患。', '对照分级防护与环保规范编制 HAZOP 风险清单，并在课程实训中演练应急处置。'],
+    ]],
+    [/建造|BIM|施工|装配|工程|机器人/, [
+      ['AI调度方案怎样应对现场突发变更与资源冲突？', '材料延迟、天气变化和交叉作业会迅速使静态进度模型失效。', '引入滚动窗口重排机制与班组实时反馈表，在虚拟工地沙盘中开展偏差复盘。'],
+      ['数字孪生模型如何与施工现场状态保持持续同步？', '模型更新滞后会导致看板数据与现场实物脱节，削弱管理决策可信度。', '约定点云扫描、物联网传感与构件台账的周度校核流程，保留差异销项记录。'],
+      ['建筑全生命周期碳排放数据怎样实现跨阶段追溯？', '设计算量、建材出厂与施工能耗口径不一，难以形成可审计的碳账单。', '建立分部分项碳因子对照表，组织跨课程联合核算并输出核查报告。'],
+      ['多台建筑机器人协同作业怎样避免路径与工序干涉？', '狭窄楼层内不同作业机器人共享通行走廊，易触发拥堵与停机。', '划定动态作业分区与避让优先级规则，通过仿真回放验证交接节拍与安全距离。'],
+    ]],
+  ]
+  const ppNodeAt = (items, coreIndex, pointPath) => {
+    const core = items?.[coreIndex]
+    if (!core) return null
+    if (!pointPath?.length) return core
+    let list = core.points
+    let node = null
+    for (const idx of pointPath) {
+      node = list?.[idx]
+      if (!node) return null
+      list = node.points
+    }
+    return node
+  }
+  const ppAsQuestion = text => {
+    const s = clean(text)
+    if (!s) return ''
+    return /[？?]$/.test(s) ? s : `${s}如何协同解决？`
+  }
+  async function generateIncremental(currentItems, raw = {}, { signal, onProgress, delayMs = 0 } = {}) {
+    ppCheckAbort(signal)
+    if (!Array.isArray(currentItems) || !currentItems.length) {
+      throw new Error('当前图谱暂无有效数据，请使用全新创建模式。')
+    }
+    const scope = raw.scope === 'adjust' ? 'adjust' : 'append'
+    const major = clean(raw.major)
+    const requirements = clean(raw.requirements)
+    const materials = (Array.isArray(raw.materials) ? raw.materials : [])
+      .filter(f => clean(f?.name))
+      .map(f => ({ name: clean(f.name), text: clean(f.text) }))
+
+    await ppStepWait(signal, onProgress, 0, 4, '正在解析当前问题图谱与参考资料…', delayMs)
+
+    const existingKeys = new Set()
+    const existingNames = []
+    const allPoints = []
+    currentItems.forEach((core, ci) => {
+      existingKeys.add(ppKey(core.name))
+      existingNames.push(core.name)
+      const walk = (list, path = []) => {
+        (list || []).forEach((pt, idx) => {
+          const next = [...path, idx]
+          existingKeys.add(ppKey(pt.name))
+          existingNames.push(pt.name)
+          allPoints.push({
+            coreIndex: ci,
+            coreName: core.name,
+            dimension: core.dimension,
+            pointPath: next,
+            depth: next.length + 1,
+            name: pt.name,
+            description: pt.description || '',
+            answer: pt.answer || '',
+            points: pt.points || [],
+          })
+          if (pt.points?.length) walk(pt.points, next)
+        })
+      }
+      walk(core.points)
+    })
+
+    const queryBasis = [requirements, ...materials.map(f => f.name.replace(/\.[^.]+$/, ''))].filter(Boolean).join(' ')
+    const rankedCores = currentItems.map((core, ci) => ({
+      ci,
+      core,
+      score: ppScore(core.name + ' ' + core.dimension + ' ' + (core.points || []).map(p => p.name).join(' '), queryBasis),
+    })).sort((a, b) => b.score - a.score || a.ci - b.ci)
+
+    await ppStepWait(signal, onProgress, 1, 4, '正在识别问题缺口与研判方向…', delayMs)
+
+    const addPoints = []
+    const plannedKeys = new Set(existingKeys)
+    const tryAdd = ({ name, coreIndex, description, answer, sourceLabel, fileName }) => {
+      const qName = ppAsQuestion(name).slice(0, 160)
+      if (!qName || qName.length < 4) return false
+      const k = ppKey(qName)
+      if (!k || plannedKeys.has(k)) return false
+      const targetCi = Number.isInteger(coreIndex) ? coreIndex : rankedCores[0].ci
+      const targetCore = currentItems[targetCi]
+      plannedKeys.add(k)
+      addPoints.push({
+        id: 'add-pp-' + (addPoints.length + 1),
+        type: 'add-point',
+        coreIndex: targetCi,
+        coreName: targetCore.name,
+        dimension: targetCore.dimension,
+        parentPath: [],
+        pointName: qName,
+        description: description || '结合当前专业发展与岗位痛点补充的关键子问题。',
+        answer: answer || '通过对应核心课程专题教学、案例复盘与项目实践交付物形成闭环回应。',
+        sourceLabel: sourceLabel || 'AI 增量增补',
+        ...(fileName ? { fileName } : {}),
+      })
+      return true
+    }
+
+    // 1) Per-file material extraction
+    if (materials.length) {
+      const perFileQuota = materials.length > 1 ? Math.max(1, Math.ceil(4 / materials.length)) : 4
+      for (const file of materials) {
+        if (addPoints.length >= 4) break
+        const srcText = file.text || file.name.replace(/\.[^.]+$/, '')
+        const concepts = ppExtractConcepts(file.name.replace(/\.[^.]+$/, '') + '，' + srcText.slice(0, 800), existingNames)
+        let added = 0
+        for (const concept of concepts) {
+          if (addPoints.length >= 4 || added >= perFileQuota) break
+          const bestCore = [...rankedCores].sort((a, b) => ppScore(b.core.name, concept) - ppScore(a.core.name, concept))[0]
+          const ok = tryAdd({
+            name: concept,
+            coreIndex: bestCore.ci,
+            description: `依据上传资料《${file.name}》提炼，建议补充至「${bestCore.core.name}」分支。`,
+            answer: `围绕《${file.name}》要求设计专题研讨与实操核查任务，形成可验收交付物。`,
+            sourceLabel: file.name,
+            fileName: file.name,
+          })
+          if (ok) added++
+        }
+      }
+    }
+
+    // 2) Requirements concepts
+    const reqConcepts = ppExtractConcepts(requirements, existingNames)
+    for (let i = 0; i < reqConcepts.length && addPoints.length < 4; i++) {
+      const concept = reqConcepts[i]
+      const bestCore = [...rankedCores].sort((a, b) => ppScore(b.core.name, concept) - ppScore(a.core.name, concept))[0]
+      tryAdd({
+        name: concept,
+        coreIndex: bestCore.ci,
+        description: `响应修改要求「${requirements.slice(0, 36)}${requirements.length > 36 ? '…' : ''}」定向增补的关键问题。`,
+        answer: '结合相关核心课程与实训项目制定分析路径、评价量表与验证记录。',
+        sourceLabel: '修改要求定向增补',
+      })
+    }
+
+    // 3) Fill with domain bank
+    const targetCount = Math.min(4, Math.max(3, Math.min(currentItems.length, 4)))
+    const signature = [major, ...currentItems.map(c => c.name)].join(' ')
+    const bankMatch = ppBank.find(([re]) => re.test(signature))
+    const fallbackBank = bankMatch ? bankMatch[1] : [
+      ['AI辅助分析结果如何在专业场景中完成可信复核？', '自动化分析结论若缺乏人工校验边界，可能引发误判风险。', '在核心课程中加入异常样本识别与人工复核清单训练。'],
+      ['跨课程实践成果的数据口径怎样实现前后衔接？', '不同课程交付物格式不统一，导致综合实训阶段衔接困难。', '制定统一数据接口标准和交接验收表单，按阶段追踪完成质量。'],
+      ['行业新规范更新后怎样快速映射至教学任务？', '标准更新周期短，课程案例与作业要求容易滞后于现场实践。', '建立标准条款对照清单，按学期滚动更新案例与评价要点。'],
+      ['绿色低碳与成本约束冲突时怎样做出工程权衡？', '环保指标与经济成本之间常存在目标张力，需要量化评估依据。', '通过多目标权衡案例引导学生完成方案比选与依据说明。'],
+    ]
+    for (let i = 0; i < fallbackBank.length && addPoints.length < targetCount; i++) {
+      const [qName, desc, ans] = fallbackBank[i]
+      const target = rankedCores[i % rankedCores.length]
+      const matchedFile = materials.find(f => ppScore(f.name + ' ' + f.text.slice(0, 400), qName) > 0) || null
+      tryAdd({
+        name: qName,
+        coreIndex: target.ci,
+        description: desc,
+        answer: ans,
+        sourceLabel: matchedFile?.name || 'AI 增量增补',
+        ...(matchedFile?.name ? { fileName: matchedFile.name } : {}),
+      })
+    }
+
+    await ppStepWait(signal, onProgress, 2, 4, '正在校验修改范围约束与层级映射…', delayMs)
+
+    // 4) Optimizations strictly only in adjust mode
+    const optimizeNodes = []
+    if (scope === 'adjust') {
+      const usedKeys = new Set()
+      const usedCores = new Set()
+
+      // 4a) Reserve one merge candidate first when a core problem has >= 3 level-2 points
+      for (const { ci, core } of rankedCores) {
+        const pts = core.points || []
+        if (pts.length < 3) continue
+        const iA = pts.length - 2
+        const iB = pts.length - 1
+        const afterName = ppBuildMergedName(pts[iA].name, pts[iB].name)
+        if (plannedKeys.has(ppKey(afterName))) continue
+        plannedKeys.add(ppKey(afterName))
+        usedKeys.add(`${ci}:${iA}`)
+        usedKeys.add(`${ci}:${iB}`)
+        optimizeNodes.push({
+          id: 'opt-pp-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'merge',
+          coreIndex: ci,
+          coreName: core.name,
+          dimension: core.dimension,
+          targetPath: [iA],
+          sourcePath: [iB],
+          beforeNames: [pts[iA].name, pts[iB].name],
+          afterName,
+          reason: '归并同一一级问题下高度关联的 2 个子问题，合并保留全部下级问题与答案描述',
+        })
+        break
+      }
+
+      // 4b) Up to 2 rename candidates on untouched level-2 points
+      const renameCandidates = allPoints
+        .filter(p => p.depth === 2 && p.name.length <= 24 && !/如何协同验证|闭环/.test(p.name))
+        .sort((a, b) => ppScore(b.name, queryBasis) - ppScore(a.name, queryBasis) || a.name.length - b.name.length)
+      let renameCount = 0
+      for (const item of renameCandidates) {
+        if (renameCount >= 2) break
+        const idKey = `${item.coreIndex}:${item.pointPath.join('.')}`
+        if (usedKeys.has(idKey) || usedCores.has(item.coreIndex)) continue
+        const stem = item.name.replace(/[？?]+$/, '')
+        const afterName = `${stem}并形成可复核闭环？`
+        if (plannedKeys.has(ppKey(afterName))) continue
+        plannedKeys.add(ppKey(afterName))
+        usedKeys.add(idKey)
+        usedCores.add(item.coreIndex)
+        optimizeNodes.unshift({
+          id: 'opt-pp-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'rename',
+          coreIndex: item.coreIndex,
+          coreName: item.coreName,
+          dimension: item.dimension,
+          pointPath: item.pointPath,
+          beforeName: item.name,
+          afterName,
+          reason: requirements
+            ? '依据修改要求完善问题表述，强化问题边界与可复核验证指向'
+            : '优化二级问题提问角度，突出可交付成果与闭环验证',
+        })
+        renameCount++
+      }
+    }
+
+    await ppStepWait(signal, onProgress, 3, 4, '正在生成增量变更预览方案…', delayMs)
+
+    const items = [...addPoints, ...optimizeNodes]
+    return {
+      major,
+      scope,
+      requirements,
+      fileNames: materials.map(f => f.name),
+      items,
+      counts: {
+        addPoint: addPoints.length,
+        optimizeNode: optimizeNodes.length,
+      },
+    }
+  }
+  function applyIncrementalDiff(currentItems, diff, selectedIds) {
+    if (!Array.isArray(currentItems) || !currentItems.length) throw new Error('当前图谱不可用，无法应用增量修改。')
+    if (!diff || !Array.isArray(diff.items)) throw new Error('增量变更方案无效，请重新生成。')
+    const chosen = new Set(Array.isArray(selectedIds) ? selectedIds : diff.items.map(i => i.id))
+    const selectedItems = diff.items.filter(item => chosen.has(item.id))
+    if (!selectedItems.length) throw new Error('请至少勾选 1 项变更后再应用。')
+
+    const items = structuredClone(currentItems)
+    const allowOptimize = diff.scope === 'adjust'
+    let optimizedNodes = 0
+    let mergedNodes = 0
+    let addedPoints = 0
+
+    // Phase 1: renames
+    if (allowOptimize) {
+      for (const item of selectedItems) {
+        if (item.type !== 'optimize-node' || item.kind !== 'rename') continue
+        const target = ppNodeAt(items, item.coreIndex, item.pointPath)
+        if (!target) continue
+        target.name = item.afterName
+        target.source = target.source || 'AI 增量优化建议 · 待审核'
+        optimizedNodes++
+      }
+    }
+
+    // Phase 2: merges
+    if (allowOptimize) {
+      const merges = selectedItems.filter(item => item.type === 'optimize-node' && item.kind === 'merge')
+      const removals = []
+      for (const item of merges) {
+        const target = ppNodeAt(items, item.coreIndex, item.targetPath)
+        const source = ppNodeAt(items, item.coreIndex, item.sourcePath)
+        if (!target || !source) continue
+        target.name = item.afterName
+        if (source.description && !target.description.includes(source.description)) {
+          target.description = [target.description, source.description].filter(Boolean).join('；').slice(0, 3000)
+        }
+        if (source.answer && !target.answer.includes(source.answer)) {
+          target.answer = [target.answer, source.answer].filter(Boolean).join('；').slice(0, 3000)
+        }
+        if (source.points?.length) {
+          target.points ||= []
+          const seen = new Set(target.points.map(p => ppKey(p.name)))
+          for (const sub of source.points) {
+            if (!seen.has(ppKey(sub.name))) {
+              target.points.push(structuredClone(sub))
+              seen.add(ppKey(sub.name))
+            }
+          }
+        }
+        removals.push({ coreIndex: item.coreIndex, parentPath: item.sourcePath.slice(0, -1), index: item.sourcePath.at(-1) })
+        mergedNodes++
+      }
+      removals.sort((a, b) => b.index - a.index)
+      for (const rem of removals) {
+        const parent = ppNodeAt(items, rem.coreIndex, rem.parentPath)
+        if (parent?.points?.[rem.index] !== undefined) parent.points.splice(rem.index, 1)
+      }
+    }
+
+    // Phase 3: additions
+    for (const item of selectedItems) {
+      if (item.type !== 'add-point') continue
+      const core = items[item.coreIndex] || items.find(c => c.name === item.coreName)
+      if (!core) continue
+      core.points ||= []
+      if (core.points.some(p => ppKey(p.name) === ppKey(item.pointName))) continue
+      core.points.push({
+        name: item.pointName,
+        description: item.description || '',
+        answer: item.answer || '',
+        source: item.fileName ? `AI 增量增补 · ${item.fileName}` : 'AI 增量增补 · 待审核',
+      })
+      addedPoints++
+    }
+
+    return { items: normalize(items), summary: { addedPoints, optimizedNodes, mergedNodes } }
+  }
+  root.ProfessionalProblemModel = {dimensions,limit,maxDepth,maxDimensionLen,normalize,normalizeMeta,localCases,aiCourses,composeFromAiCourses,workbook,parseWorkbook,rowsFor,preview,format,instructions,generated,generateIncremental,applyIncrementalDiff}
 })(globalThis)

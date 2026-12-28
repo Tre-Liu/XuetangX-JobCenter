@@ -372,5 +372,392 @@
     if (!goals.length || goals.some(goal => !goal.points.length)) throw new Error('模型未返回完整的素质目标和素质点。')
     return goals
   }
-  root.QualityGoalModel = {normalize,merge,workbook,parseWorkbook,fromWorkbook,visit,stats,maxDepth,instructions,format,generated}
+  const qgKey = value => clean(value).toLowerCase().replace(/[\s（）()·、，,。.；;：:！!？?]/g, '')
+  const qgCheckAbort = signal => {
+    if (signal?.aborted) throw new DOMException('已取消生成。', 'AbortError')
+  }
+  const qgStepWait = async (signal, onProgress, completed, total, message, delayMs) => {
+    qgCheckAbort(signal)
+    onProgress?.({ completed, total, message })
+    if (delayMs > 0) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, delayMs)
+        signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('已取消生成。', 'AbortError')) }, { once: true })
+      })
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    qgCheckAbort(signal)
+  }
+  const qgExtractConcepts = (text, existingNames = []) => {
+    const raw = clean(text)
+    if (!raw) return []
+    const blocked = new Set(existingNames.map(qgKey).filter(Boolean))
+    const cleaned = raw
+      .replace(/(?:请|结合|补充|新增|增加|优化|完善|提升|强化|加入|添加|并|和|与|及|等|相关|关于|针对|面向|围绕|根据|参考|建立|基于|上传|新版|大纲|课程|素质目标|素质点|素质|思政|节点|要求|标准)/g, '，')
+    const out = []
+    const seen = new Set()
+    for (const part of cleaned.split(/[\n\r,，、;；。！？!?|｜/]+/)) {
+      const item = clean(part).replace(/^[\d一二三四五六七八九十]+[.、)\s]+/, '').replace(/^[-*•\s]+/, '').trim()
+      if (item.length < 3 || item.length > 24) continue
+      const k = qgKey(item)
+      if (!k || blocked.has(k) || seen.has(k)) continue
+      if (existingNames.some(name => {
+        const nk = qgKey(name)
+        return nk && (nk === k || (nk.length >= 4 && k.includes(nk) && Math.abs(k.length - nk.length) <= 1))
+      })) continue
+      seen.add(k)
+      out.push(item)
+    }
+    return out
+  }
+  const qgTrimBoundary = (value, maxLen = 12) => {
+    const s = clean(value).replace(/[（）()]/g, '')
+    if (s.length <= maxLen) return s
+    const seg = s.split(/[与及和、·]/).find(p => p.length >= 3 && p.length <= maxLen)
+    if (seg) return seg
+    return s.slice(0, Math.min(maxLen, s.length))
+  }
+  const qgBuildMergedName = (a, b) => {
+    const ca = clean(a), cb = clean(b)
+    if (qgKey(ca).includes(qgKey(cb))) return ca
+    if (qgKey(cb).includes(qgKey(ca))) return cb
+    const sa = qgTrimBoundary(ca, 11)
+    const sb = qgTrimBoundary(cb, 11)
+    const combined = `${sa}与${sb}协同践行`
+    return combined.length <= 36 ? combined : `${sa}综合素养`
+  }
+  const qgScore = (text, query) => {
+    const t = qgKey(text), q = qgKey(query)
+    if (!t || !q) return 0
+    let score = 0
+    for (let i = 0; i <= Math.min(t.length, 24) - 2; i++) {
+      if (q.includes(t.slice(i, i + 2))) score += 1
+    }
+    return score
+  }
+  const qgBank = [
+    [/生物|发酵|伦理|安全|绿色|兴蒙|北疆/, [
+      'AI伦理与数据合规自觉',
+      '双碳目标下的绿色实验自律',
+      '生物安全风险溯源与应急担当',
+      '产教协同中的跨专业团队信任',
+    ]],
+    [/建造|工程|安全|质量|工匠|规范/, [
+      '智慧建造数据真实性诚信守则',
+      '绿色低碳施工环保自律意识',
+      '危大工程合规审慎与底线思维',
+      '跨专业工程协作与公共责任担当',
+    ]],
+  ]
+  const qgNodeAt = (goals, goalIndex, pointPath) => {
+    const goal = goals?.[goalIndex]
+    if (!goal) return null
+    if (!pointPath?.length) return goal
+    let list = goal.points
+    let item = null
+    for (let d = 0; d < pointPath.length; d++) {
+      item = list?.[pointPath[d]]
+      if (!item) return null
+      list = item.children
+    }
+    return item
+  }
+  const qgChildField = pointPath => (!pointPath?.length ? 'points' : 'children')
+  async function generateIncremental(currentGoals, raw = {}, { signal, onProgress, delayMs = 0 } = {}) {
+    qgCheckAbort(signal)
+    if (!Array.isArray(currentGoals) || !currentGoals.length) {
+      throw new Error('当前图谱暂无有效数据，请使用全新创建模式。')
+    }
+    const scope = raw.scope === 'adjust' ? 'adjust' : 'append'
+    const major = clean(raw.major)
+    const requirements = clean(raw.requirements)
+    const materials = (Array.isArray(raw.materials) ? raw.materials : [])
+      .filter(f => clean(f?.name))
+      .map(f => ({ name: clean(f.name), text: clean(f.text) }))
+
+    await qgStepWait(signal, onProgress, 0, 4, '正在解析当前素质目标与参考资料…', delayMs)
+
+    const existingKeys = new Set()
+    const existingNames = []
+    const allPoints = []
+    currentGoals.forEach((goal, gi) => {
+      existingKeys.add(qgKey(goal.name))
+      existingNames.push(goal.name)
+      visit(goal.points || [], (pt, path) => {
+        existingKeys.add(qgKey(pt.name))
+        existingNames.push(pt.name)
+        allPoints.push({
+          goalIndex: gi,
+          goalName: goal.name,
+          pointPath: path,
+          depth: path.length,
+          name: pt.name,
+          description: pt.description || '',
+          children: pt.children || [],
+        })
+      })
+    })
+
+    const queryBasis = [requirements, ...materials.map(f => f.name.replace(/\.[^.]+$/, ''))].filter(Boolean).join(' ')
+    const rankedGoals = currentGoals.map((goal, gi) => ({
+      gi,
+      goal,
+      score: qgScore(goal.name + ' ' + goal.description + ' ' + (goal.points || []).map(p => p.name).join(' '), queryBasis),
+    })).sort((a, b) => b.score - a.score || a.gi - b.gi)
+
+    await qgStepWait(signal, onProgress, 1, 4, '正在识别素质缺口与育人增补方向…', delayMs)
+
+    const addPoints = []
+    const plannedKeys = new Set(existingKeys)
+    const tryAdd = ({ name, goalIndex, pointPath = [], description, sourceLabel, fileName }) => {
+      const cleanName = clean(name).slice(0, 120)
+      if (!cleanName || cleanName.length < 2) return false
+      const k = qgKey(cleanName)
+      if (!k || plannedKeys.has(k)) return false
+      const targetGi = Number.isInteger(goalIndex) ? goalIndex : rankedGoals[0].gi
+      const targetGoal = currentGoals[targetGi]
+      const parentNode = pointPath.length ? qgNodeAt(currentGoals, targetGi, pointPath) : targetGoal
+      const list = parentNode?.[qgChildField(pointPath)] || []
+      if (pointPath.length >= maxDepth || list.length >= 30) return false
+      plannedKeys.add(k)
+      addPoints.push({
+        id: 'add-qg-' + (addPoints.length + 1),
+        type: 'add-point',
+        goalIndex: targetGi,
+        goalName: targetGoal.name,
+        parentPath: pointPath,
+        parentName: parentNode.name,
+        pointName: cleanName,
+        description: description || '围绕专业育人目标补充可观测、可评价的素质行为要点',
+        sourceLabel: sourceLabel || 'AI 增量增补',
+        ...(fileName ? { fileName } : {}),
+      })
+      return true
+    }
+
+    // 1) Per-file material extraction
+    if (materials.length) {
+      const perFileQuota = materials.length > 1 ? Math.max(1, Math.ceil(4 / materials.length)) : 4
+      for (const file of materials) {
+        if (addPoints.length >= 4) break
+        const srcText = file.text || file.name.replace(/\.[^.]+$/, '')
+        const concepts = qgExtractConcepts(file.name.replace(/\.[^.]+$/, '') + '，' + srcText.slice(0, 800), existingNames)
+        let added = 0
+        for (const concept of concepts) {
+          if (addPoints.length >= 4 || added >= perFileQuota) break
+          const bestGoal = [...rankedGoals].sort((a, b) => qgScore(b.goal.name, concept) - qgScore(a.goal.name, concept))[0]
+          const ok = tryAdd({
+            name: concept,
+            goalIndex: bestGoal.gi,
+            description: `依据上传资料《${file.name}》提炼并建议纳入「${bestGoal.goal.name}」`,
+            sourceLabel: file.name,
+            fileName: file.name,
+          })
+          if (ok) added++
+        }
+      }
+    }
+
+    // 2) Extract from user modification requirements
+    const reqConcepts = qgExtractConcepts(requirements, existingNames)
+    for (let i = 0; i < reqConcepts.length && addPoints.length < 4; i++) {
+      const concept = reqConcepts[i]
+      const bestGoal = [...rankedGoals].sort((a, b) => qgScore(b.goal.name, concept) - qgScore(a.goal.name, concept))[0]
+      tryAdd({
+        name: concept,
+        goalIndex: bestGoal.gi,
+        description: `响应修改要求「${requirements.slice(0, 36)}${requirements.length > 36 ? '…' : ''}」定向增补`,
+        sourceLabel: '修改要求定向增补',
+      })
+    }
+
+    // 3) Fill with domain quality points
+    const targetCount = Math.min(4, Math.max(3, Math.min(currentGoals.length, 4)))
+    const signature = [major, ...currentGoals.map(g => g.name)].join(' ')
+    const bankMatch = qgBank.find(([re]) => re.test(signature))
+    const fallbackBank = bankMatch ? bankMatch[1] : [
+      'AI伦理规范与学术诚信自觉',
+      '绿色低碳发展与可持续意识',
+      '行业合规守正与风险责任担当',
+      '终身学习与跨学科协同素养',
+    ]
+    for (let i = 0; i < fallbackBank.length && addPoints.length < targetCount; i++) {
+      const candidate = fallbackBank[i]
+      const target = rankedGoals[i % rankedGoals.length]
+      const matchedFile = materials.find(f => qgScore(f.name + ' ' + f.text.slice(0, 400), candidate) > 0) || null
+      tryAdd({
+        name: candidate,
+        goalIndex: target.gi,
+        description: matchedFile
+          ? `参考《${matchedFile.name}》与「${target.goal.name}」育人要求补充素质点`
+          : requirements
+            ? '结合修改要求与现有素质框架补充可观测素质行为'
+            : `围绕「${target.goal.name}」补充新时代专业素质要点`,
+        sourceLabel: matchedFile?.name || 'AI 增量增补',
+        ...(matchedFile?.name ? { fileName: matchedFile.name } : {}),
+      })
+    }
+
+    await qgStepWait(signal, onProgress, 2, 4, '正在校验修改范围约束与层级映射…', delayMs)
+
+    // 4) Node optimizations strictly only in adjust mode
+    const optimizeNodes = []
+    if (scope === 'adjust') {
+      const usedKeys = new Set()
+      const usedGoals = new Set()
+
+      // 4a) Reserve one merge candidate first when a goal has >= 3 direct points
+      for (const { gi, goal } of rankedGoals) {
+        const pts = goal.points || []
+        if (pts.length < 3) continue
+        const iA = pts.length - 2
+        const iB = pts.length - 1
+        const afterName = qgBuildMergedName(pts[iA].name, pts[iB].name)
+        if (plannedKeys.has(qgKey(afterName))) continue
+        plannedKeys.add(qgKey(afterName))
+        usedKeys.add(`${gi}:${iA}`)
+        usedKeys.add(`${gi}:${iB}`)
+        optimizeNodes.push({
+          id: 'opt-qg-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'merge',
+          goalIndex: gi,
+          goalName: goal.name,
+          targetPath: [iA],
+          sourcePath: [iB],
+          beforeNames: [pts[iA].name, pts[iB].name],
+          afterName,
+          reason: '归并同一素质目标下相近的 2 个素质点，合并保留下级表现与评价证据',
+        })
+        break
+      }
+
+      // 4b) Up to 2 rename candidates on untouched points
+      const suffixTag = reqConcepts[0] && reqConcepts[0].length <= 8 ? `${reqConcepts[0]}践行` : '可观测行为践行'
+      const renameCandidates = allPoints
+        .filter(p => p.depth === 1 && p.name.length <= 18 && !/可观测行为践行|践行/.test(p.name))
+        .sort((a, b) => qgScore(b.name, queryBasis) - qgScore(a.name, queryBasis) || a.name.length - b.name.length)
+      let renameCount = 0
+      for (const item of renameCandidates) {
+        if (renameCount >= 2) break
+        const idKey = `${item.goalIndex}:${item.pointPath.join('.')}`
+        if (usedKeys.has(idKey) || usedGoals.has(item.goalIndex)) continue
+        const afterName = `${item.name}（${renameCount === 0 ? suffixTag : '规范与自律要求'}）`
+        if (plannedKeys.has(qgKey(afterName))) continue
+        plannedKeys.add(qgKey(afterName))
+        usedKeys.add(idKey)
+        usedGoals.add(item.goalIndex)
+        optimizeNodes.unshift({
+          id: 'opt-qg-' + (optimizeNodes.length + 1),
+          type: 'optimize-node',
+          kind: 'rename',
+          goalIndex: item.goalIndex,
+          goalName: item.goalName,
+          pointPath: item.pointPath,
+          beforeName: item.name,
+          afterName,
+          reason: requirements
+            ? '依据修改要求细化素质点表述，强化学生可观测、可评价的行为特征'
+            : '优化素质点命名规范，突出实践情境与价值引领指向',
+        })
+        renameCount++
+      }
+    }
+
+    await qgStepWait(signal, onProgress, 3, 4, '正在生成增量变更预览方案…', delayMs)
+
+    const items = [...addPoints, ...optimizeNodes]
+    return {
+      major,
+      scope,
+      requirements,
+      fileNames: materials.map(f => f.name),
+      items,
+      counts: {
+        addPoint: addPoints.length,
+        optimizeNode: optimizeNodes.length,
+      },
+    }
+  }
+  function applyIncrementalDiff(currentGoals, diff, selectedIds) {
+    if (!Array.isArray(currentGoals) || !currentGoals.length) throw new Error('当前图谱不可用，无法应用增量修改。')
+    if (!diff || !Array.isArray(diff.items)) throw new Error('增量变更方案无效，请重新生成。')
+    const chosen = new Set(Array.isArray(selectedIds) ? selectedIds : diff.items.map(i => i.id))
+    const selectedItems = diff.items.filter(item => chosen.has(item.id))
+    if (!selectedItems.length) throw new Error('请至少勾选 1 项变更后再应用。')
+
+    const goals = structuredClone(currentGoals)
+    const allowOptimize = diff.scope === 'adjust'
+    let optimizedNodes = 0
+    let mergedNodes = 0
+    let addedPoints = 0
+
+    // Phase 1: renames
+    if (allowOptimize) {
+      for (const item of selectedItems) {
+        if (item.type !== 'optimize-node' || item.kind !== 'rename') continue
+        const target = qgNodeAt(goals, item.goalIndex, item.pointPath)
+        if (!target) continue
+        target.name = item.afterName
+        target.description = target.description || item.reason
+        optimizedNodes++
+      }
+    }
+
+    // Phase 2: merges (reverse removal)
+    if (allowOptimize) {
+      const merges = selectedItems.filter(item => item.type === 'optimize-node' && item.kind === 'merge')
+      const removals = []
+      for (const item of merges) {
+        const target = qgNodeAt(goals, item.goalIndex, item.targetPath)
+        const source = qgNodeAt(goals, item.goalIndex, item.sourcePath)
+        if (!target || !source) continue
+        target.name = item.afterName
+        if (source.description && !target.description) target.description = source.description
+        else if (source.description && target.description && !target.description.includes(source.description)) {
+          target.description = `${target.description}；${source.description}`.slice(0, 3000)
+        }
+        if (source.children?.length) {
+          target.children ||= []
+          const seen = new Set(target.children.map(c => qgKey(c.name)))
+          for (const child of source.children) {
+            if (!seen.has(qgKey(child.name))) {
+              target.children.push(structuredClone(child))
+              seen.add(qgKey(child.name))
+            }
+          }
+        }
+        removals.push({ goalIndex: item.goalIndex, parentPath: item.sourcePath.slice(0, -1), index: item.sourcePath.at(-1) })
+        mergedNodes++
+      }
+      removals.sort((a, b) => b.index - a.index)
+      for (const rem of removals) {
+        const parent = qgNodeAt(goals, rem.goalIndex, rem.parentPath)
+        const field = qgChildField(rem.parentPath)
+        if (parent?.[field]?.[rem.index] !== undefined) parent[field].splice(rem.index, 1)
+      }
+    }
+
+    // Phase 3: additions
+    for (const item of selectedItems) {
+      if (item.type !== 'add-point') continue
+      const goal = goals[item.goalIndex] || goals.find(g => g.name === item.goalName)
+      if (!goal) continue
+      const goalIdx = goals.indexOf(goal)
+      const parent = item.parentPath?.length ? qgNodeAt(goals, goalIdx, item.parentPath) : goal
+      if (!parent) continue
+      const field = qgChildField(item.parentPath)
+      parent[field] ||= []
+      if (parent[field].some(p => qgKey(p.name) === qgKey(item.pointName))) continue
+      parent[field].push({
+        name: item.pointName,
+        description: item.description || '',
+      })
+      addedPoints++
+    }
+
+    return { goals: normalize(goals), summary: { addedPoints, optimizedNodes, mergedNodes } }
+  }
+  root.QualityGoalModel = {normalize,merge,workbook,parseWorkbook,fromWorkbook,visit,stats,maxDepth,instructions,format,generated,generateIncremental,applyIncrementalDiff}
 })(globalThis)
