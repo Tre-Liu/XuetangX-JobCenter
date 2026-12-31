@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="./src/styles.css" />
     <link rel="stylesheet" href="./src/talent-plan/plan-levels.css" />
     <script src="./src/talent-plan/plan-levels.js"></script>
+    <link rel="stylesheet" href="./src/talent-plan/course-matrix.css" />
+    <script src="./src/talent-plan/course-matrix.js"></script>
     <script src="./vendor/xlsx.full.min.js"></script>
     <script src="./node_modules/html2canvas/dist/html2canvas.min.js"></script>
     <script src="./node_modules/jspdf/dist/jspdf.umd.min.js"></script>
@@ -1883,8 +1885,25 @@
               <p>功能准备中，敬请期待~</p>
             </div>`
           const isGraphSection = activeSection === 'major-graph' || engineGraphViews.includes(activeSection)
+          const moduleDataCard = activeSection === 'major-graph' ? `
+              <div class="engine-module-data-card" role="group" aria-label="模块数据状态">
+                <div class="engine-module-data-head">模块数据状态</div>
+                <button type="button" role="switch" class="engine-module-toggle is-on" aria-checked="true" data-panorama-module-toggle="industry">
+                  <span class="engine-module-label"><i class="engine-module-dot" data-module="industry" aria-hidden="true"></i><span>产业图谱</span></span>
+                  <span class="engine-module-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" role="switch" class="engine-module-toggle is-on" aria-checked="true" data-panorama-module-toggle="major">
+                  <span class="engine-module-label"><i class="engine-module-dot" data-module="major" aria-hidden="true"></i><span>专业图谱</span></span>
+                  <span class="engine-module-switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" role="switch" class="engine-module-toggle is-on" aria-checked="true" data-panorama-module-toggle="course">
+                  <span class="engine-module-label"><i class="engine-module-dot" data-module="course" aria-hidden="true"></i><span>课程图谱</span></span>
+                  <span class="engine-module-switch" aria-hidden="true"></span>
+                </button>
+              </div>` : ''
           const graphStateFooter = isGraphSection ? `
             <div class="engine-sidebar-footer">
+              ${moduleDataCard}
               <div class="engine-graph-state-bar" role="group" aria-label="图谱数据状态切换">
                 <button type="button" class="engine-graph-state-btn" data-engine-graph-action="initialize" aria-pressed="false">初始化</button>
                 <button type="button" class="engine-graph-state-btn is-active" data-engine-graph-action="fill" aria-pressed="true" disabled>数据填充</button>
@@ -1962,25 +1981,38 @@
         }
         const staticEngineGraphSelector = 'major-panorama, knowledge-domain-graph, ability-dimension-graph, quality-goal-graph, professional-problem-graph, course-group-graph'
         const getActiveStaticEngineGraph = () => typeof app !== 'undefined' && app?.querySelector ? app.querySelector(staticEngineGraphSelector) : null
-        const syncStaticEngineGraphStateControls = (explicitHasData) => {
+        const syncStaticEngineGraphStateControls = (explicitHasData, explicitModuleState) => {
           if (typeof app === 'undefined' || !app?.querySelector) return
           const initBtn = app.querySelector('[data-engine-graph-action="initialize"]')
           const fillBtn = app.querySelector('[data-engine-graph-action="fill"]')
-          if (!initBtn || !fillBtn) return
           const graph = getActiveStaticEngineGraph()
-          const hasData = typeof explicitHasData === 'boolean'
-            ? explicitHasData
-            : (graph && typeof graph.hasGraphData === 'function' ? Boolean(graph.hasGraphData()) : true)
-          initBtn.disabled = !hasData
-          initBtn.classList.toggle('is-active', !hasData)
-          initBtn.setAttribute('aria-pressed', String(!hasData))
-          fillBtn.disabled = hasData
-          fillBtn.classList.toggle('is-active', hasData)
-          fillBtn.setAttribute('aria-pressed', String(hasData))
+          if (initBtn && fillBtn) {
+            const hasData = typeof explicitHasData === 'boolean'
+              ? explicitHasData
+              : (graph && typeof graph.hasGraphData === 'function' ? Boolean(graph.hasGraphData()) : true)
+            initBtn.disabled = !hasData
+            initBtn.classList.toggle('is-active', !hasData)
+            initBtn.setAttribute('aria-pressed', String(!hasData))
+            fillBtn.disabled = hasData
+            fillBtn.classList.toggle('is-active', hasData)
+            fillBtn.setAttribute('aria-pressed', String(hasData))
+          }
+          const modState = explicitModuleState && typeof explicitModuleState === 'object'
+            ? explicitModuleState
+            : (graph && typeof graph.getModuleDataState === 'function' ? graph.getModuleDataState() : null)
+          if (modState) {
+            ['industry', 'major', 'course'].forEach((key) => {
+              const btn = app.querySelector(`[data-panorama-module-toggle="${key}"]`)
+              if (!btn) return
+              const on = Boolean(modState[key])
+              btn.classList.toggle('is-on', on)
+              btn.setAttribute('aria-checked', String(on))
+            })
+          }
         }
         if (typeof app !== 'undefined' && app?.addEventListener) {
           app.addEventListener('engine-graph-state-change', (event) => {
-            syncStaticEngineGraphStateControls(event?.detail?.hasData)
+            syncStaticEngineGraphStateControls(event?.detail?.hasData, event?.detail?.moduleState)
           })
         }
         let renderEngine = (section = staticEngineSection) => {
@@ -1993,6 +2025,18 @@
           const engineSection = target.closest('[data-engine-section]')
           if (engineSection) {
             renderEngine(engineSection.dataset.engineSection || 'major-graph')
+            return true
+          }
+          const modToggleBtn = target.closest('[data-panorama-module-toggle]')
+          if (modToggleBtn) {
+            const key = modToggleBtn.dataset.panoramaModuleToggle
+            const graph = getActiveStaticEngineGraph()
+            if (graph && typeof graph.setModuleDataState === 'function' && typeof graph.getModuleDataState === 'function') {
+              const cur = graph.getModuleDataState()
+              const next = { ...cur, [key]: !cur[key] }
+              graph.setModuleDataState(next, key)
+              syncStaticEngineGraphStateControls()
+            }
             return true
           }
           const graphActionBtn = target.closest('[data-engine-graph-action]')
@@ -5351,12 +5395,12 @@
           { key: 'requirements', label: '毕业要求', countLabel: '8组 / 30项' },
           { key: 'courses', label: '课程管理', countLabel: '74' },
           { key: 'goalRequirementMatrix', label: '培养目标与毕业要求支撑矩阵', countLabel: '11 × 8' },
-          { key: 'courseRequirementMatrix', label: '课程与毕业要求支撑矩阵', countLabel: '暂无数据' }
+          { key: 'courseRequirementMatrix', label: '课程与毕业要求支撑矩阵', countLabel: '74门 × 30项' }
         ]
         const staticTalentImportFileSuffixes = new Set(['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'])
         let staticTalentPlanCreated = true
         let staticTalentPlanModules = Object.fromEntries(
-          staticTalentImportModuleKeys.map((key) => [key, key !== 'courseRequirementMatrix'])
+          staticTalentImportModuleKeys.map((key) => [key, true])
         )
         let staticTalentImportState = createStaticTalentImportState()
         let staticTalentMatrixTab = 'goalRequirement'
@@ -5394,6 +5438,7 @@
             || staticTalentPlanModules.requirements
             || staticTalentPlanModules.courses
             || staticTalentPlanModules.goalRequirementMatrix
+            || staticTalentPlanModules.courseRequirementMatrix
           staticTalentImportState = createStaticTalentImportState()
           staticTalentMatrixTab = 'goalRequirement'
           closeStaticTalentImportDialog()
@@ -5793,6 +5838,7 @@
           return true
         }
         const researchPlanResults = window.TalentPlanResearchData?.plans || []
+        const researchLibraryPlans = window.TalentPlanResearchData?.researchPlans || researchPlanResults
         const staticCompareModules = [
           ['培养目标', '86%', '需补强', '本地方案已覆盖建筑工程基础、施工管理和数字素养，但对BIM深化设计、智慧工地和智能检测监测等岗位能力表述偏弱。', '对标方案围绕BIM正向设计、装配式建筑、智慧工地平台部署、智能测量与三维扫描、结构健康监测和建筑机器人应用设置培养面向。', '建议把服务辽宁建筑业数字化转型、面向智能建造工程技术人员和建筑信息模型技术员的定位写入培养目标，并要求学生形成可验收的工程成果物。'],
           ['毕业要求', '78%', '建议修订', '毕业要求覆盖价值塑造、工程基础和职业素养，但BIM模型交付、装配式构件深化、现场数据采集和安全质量闭环等可观测指标不足。', '对标方案把复杂工程问题拆解为建筑识图、BIM深化设计、构件深化与生产排程、智慧工地数据治理、智能检测监测和工程协同交付等指标。', '建议将毕业要求整合为8类左右，每类设置2到4个二级指标，并为每个指标绑定课程任务、项目成果物和评价证据。'],
@@ -5860,21 +5906,20 @@ ${advice}`
 
         function staticMatrixEmptyHtml() {
           const isGoalMatrix = staticTalentMatrixTab === 'goalRequirement'
+          if (!isGoalMatrix && staticTalentModuleAvailable('courseRequirementMatrix')) {
+            return '<section class="talent-empty-matrix-page"><div class="csm-host" data-static-csm-host></div></section>'
+          }
           const synced = window.TalentPlanLevels?.getSyncedContent?.() || null
           const syncBanner = synced ? `<div class="talent-sync-banner" role="status"><span>✓ 已由「人培智能修制定」同步更新 · ${staticEscapeText(synced.versionName || '')} › ${staticEscapeText(synced.levelName || '')}</span></div>` : ''
           const mRows = synced?.goalMatrixRows?.length ? synced.goalMatrixRows : staticMatrixRows
           const mGoals = synced?.goals?.length ? Array.from({ length: synced.goals.length }, (_, i) => i + 1) : staticMatrixGoals
-          const cSupport = synced?.courseSupportMatrix || []
-          const cCov = synced?.coverageSummary || null
           let matrixBody = ''
           if (isGoalMatrix && staticTalentModuleAvailable('goalRequirementMatrix')) {
-            matrixBody = `<div class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${mGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${mRows.map((row) => `<tr><th><strong>${staticEscapeText(row.label)}</strong><span>${staticEscapeText(row.title)}</span></th>${mGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-          } else if (!isGoalMatrix && cSupport.length) {
-            matrixBody = `<div class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>课程与岗位核心能力支撑矩阵</strong><span>${cCov ? `核心能力覆盖率 ${cCov.projectedPct}%（${cCov.covered}/${cCov.total} 项 · 已确认 ${cCov.confirmedRelations} 条支撑关系）` : ''}</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>课程名称 \\ 核心岗位</th>${(cCov?.jobs || []).map((job) => `<th>${staticEscapeText(job.name)}</th>`).join('')}</tr></thead><tbody>${cSupport.map((row) => `<tr><th><strong>${staticEscapeText(row.name)}</strong><span>${staticEscapeText(row.code)} · ${row.credits}学分</span></th>${(row.cells || []).map((cell) => `<td>${cell.level ? `<span class="matrix-level-badge lvl-${cell.level.toLowerCase()}">${staticEscapeText(cell.level)}（${cell.count}项）</span>` : '<span class="matrix-level-empty">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+            matrixBody = `<div class="csm-goal-scroll">${syncBanner}<div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${mGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${mRows.map((row) => `<tr><th><strong>${staticEscapeText(row.label)}</strong><span>${staticEscapeText(row.title)}</span></th>${mGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
           } else {
-            matrixBody = `<div class="empty-state talent-matrix-empty-state">${staticTalentIllustrationHtml()}<p>${isGoalMatrix ? '请添加培养目标和毕业要求<br>然后设置支撑体系' : '请添加课程和毕业要求<br>然后设置支撑体系'}</p></div>`
+            matrixBody = `<div class="csm-empty-wrap"><div class="empty-state talent-matrix-empty-state" style="position:static;transform:none;min-height:0;">${staticTalentIllustrationHtml()}<p>${isGoalMatrix ? '请添加培养目标和毕业要求<br>然后设置支撑体系' : '请添加课程和毕业要求<br>然后设置支撑体系'}</p></div></div>`
           }
-          return `<section class="talent-empty-matrix-page"><header class="talent-matrix-empty-header"><div><button type="button" class="${isGoalMatrix ? 'active' : ''}" data-static-talent-matrix-tab="goalRequirement">培养目标与毕业要求支撑矩阵</button><button type="button" class="${isGoalMatrix ? '' : 'active'}" data-static-talent-matrix-tab="courseRequirement">课程与毕业要求支撑矩阵</button></div><button type="button" data-open-talent-import>✦ 智能导入</button></header>${matrixBody}</section>`
+          return `<section class="talent-empty-matrix-page"><header class="csm-header talent-matrix-empty-header"><ul class="csm-tabs" role="tablist" aria-label="支撑矩阵类型"><li><button type="button" role="tab" aria-selected="${isGoalMatrix}" class="csm-tab ${isGoalMatrix ? 'active' : ''}" data-static-talent-matrix-tab="goalRequirement">培养目标与毕业要求支撑矩阵</button></li><li><button type="button" role="tab" aria-selected="${!isGoalMatrix}" class="csm-tab ${isGoalMatrix ? '' : 'active'}" data-static-talent-matrix-tab="courseRequirement">课程与毕业要求支撑矩阵</button></li></ul><div class="csm-actions"><button type="button" class="csm-btn csm-btn--ai" data-open-talent-import><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.2l1.4 4.1L13.5 6.8l-4.1 1.4L8 12.3l-1.4-4.1L2.5 6.8l4.1-1.5L8 1.2zM12.5 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z"/></svg><span class="csm-ai-text">智能导入</span></button></div></header>${matrixBody}</section>`
         }
 
         function staticStudentEmptyHtml() {
@@ -5965,14 +6010,7 @@ ${advice}`
             return staticGraduationRequirementEditing ? staticGraduationEditorHtml() : `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>毕业要求</h2><div class="graduation-view-actions"><button type="button" class="graduation-optimize-button" data-open-graduation-optimizer>智能优化</button><button type="button" class="graduation-import-button" data-open-talent-import>✦ 智能导入</button><button class="edit-link" data-edit-graduation-requirements>✎ 编辑</button></div></header><section class="talent-section-body narrow">${syncBanner}${staticGraduationOptimizeSuccess ? `<p class="graduation-optimize-success" role="status">${staticEscapeText(staticGraduationOptimizeSuccess)}</p>` : ''}<h3>毕业要求概述</h3><p class="talent-overview">${staticEscapeText(rOv)}</p><h3>毕业要求</h3><div class="requirement-list">${rItems.map((item) => `<article class="requirement-group"><div class="requirement-main"><strong>${staticEscapeText(item.code)}</strong><span>${staticEscapeText(item.text)}</span></div>${(item.children || []).map((child, index) => `<div class="requirement-child"><strong>${staticEscapeText(item.code)}.${index + 1}</strong><span>${staticEscapeText(child)}</span></div>`).join('')}</article>`).join('')}</div></section></div>`
           }
           if (section === '课程管理') return window.TalentPlanLevels.courseHtml()
-          if (section === '支撑矩阵') {
-            const mRows = synced?.goalMatrixRows?.length ? synced.goalMatrixRows : staticMatrixRows
-            const mGoals = synced?.goals?.length ? Array.from({ length: synced.goals.length }, (_, i) => i + 1) : staticMatrixGoals
-            const cSupport = synced?.courseSupportMatrix || []
-            const cCov = synced?.coverageSummary || null
-            const courseMatrixHtml = cSupport.length ? `<div class="matrix-title" style="margin-top:24px"><strong>课程与岗位核心能力支撑矩阵</strong><span>${cCov ? `核心能力覆盖率 ${cCov.projectedPct}%（${cCov.covered}/${cCov.total} 项 · 已确认 ${cCov.confirmedRelations} 条支撑关系）` : ''}</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>课程名称 \\ 核心岗位</th>${(cCov?.jobs || []).map((job) => `<th>${staticEscapeText(job.name)}</th>`).join('')}</tr></thead><tbody>${cSupport.map((row) => `<tr><th><strong>${staticEscapeText(row.name)}</strong><span>${staticEscapeText(row.code)} · ${row.credits}学分</span></th>${(row.cells || []).map((cell) => `<td>${cell.level ? `<span class="matrix-level-badge lvl-${cell.level.toLowerCase()}">${staticEscapeText(cell.level)}（${cell.count}项）</span>` : '<span class="matrix-level-empty">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''
-            return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>支撑矩阵</h2><button class="edit-link">✎ 编辑</button></header><section class="talent-section-body full">${syncBanner}<div class="matrix-title"><strong>培养目标与毕业要求支撑矩阵</strong><span>勾选表示该毕业要求对培养目标形成直接或重要支撑</span></div><table class="talent-table talent-matrix-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${mGoals.map((goal) => `<th>目标${goal}</th>`).join('')}</tr></thead><tbody>${mRows.map((row) => `<tr><th><strong>${staticEscapeText(row.label)}</strong><span>${staticEscapeText(row.title)}</span></th>${mGoals.map((goal) => `<td>${row.goals.includes(goal) ? '<span class="matrix-check">✓</span>' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>${courseMatrixHtml}</section></div>`
-          }
+          if (section === '支撑矩阵') return staticMatrixEmptyHtml()
           return `<div class="talent-plan-page"><header class="talent-panel-head">${window.TalentPlanLevels.contextHtml()}<h2>学生管理</h2></header><section class="talent-section-body full"><h3>2026级全部学生(0)</h3><div class="talent-toolbar compact-toolbar"><div class="search-control"><span>⌕</span><input placeholder="搜索学生姓名/学号" readonly><button>搜索</button></div></div><table class="talent-table student-table"><thead><tr><th>学生姓名</th><th>学号</th><th>入学年份</th><th>所属院系</th><th>所修专业</th><th>已修学分/应修学分/总学分</th></tr></thead><tbody><tr><td colspan="6" class="empty-cell">暂无数据</td></tr></tbody></table><div class="pagination"><button>‹</button><button class="active">1</button><button>›</button><span>◎</span><span>跳至</span><input value="1" readonly><span>页</span></div></section></div>`
         }
         const talentPlanDemoHtml = (section = '培养目标') => staticTalentShell(section, talentPlanDemoBody(section))
@@ -5991,9 +6029,10 @@ ${advice}`
           const school = normalizeResearchValue(form.school)
           const major = normalizeResearchValue(form.major)
           const year = normalizeResearchValue(form.year)
-          return researchPlanResults.filter((plan) => {
-            const text = normalizeResearchValue(`${plan.name} ${plan.school} ${plan.major} ${plan.year} ${plan.type} ${plan.summary} ${(plan.keywords || []).join(' ')}`)
-            return (!keyword || text.includes(keyword)) &&
+          const keywordTokens = keyword.split(/\s+/).filter(Boolean)
+          return researchLibraryPlans.filter((plan) => {
+            const text = normalizeResearchValue(`${plan.name} ${plan.school} ${plan.major} ${plan.year} ${plan.type} ${plan.summary} ${(plan.keywords || []).join(' ')} ${(plan.tags || []).join(' ')}`)
+            return keywordTokens.every((token) => text.includes(token)) &&
               (!school || normalizeResearchValue(plan.school).includes(school)) &&
               (!major || normalizeResearchValue(plan.major).includes(major)) &&
               (!year || normalizeResearchValue(plan.year).includes(year))
@@ -6015,18 +6054,18 @@ ${advice}`
           const pageResults = results.slice((researchResultPage - 1) * researchResultPageSize, researchResultPage * researchResultPageSize)
           const pagination = results.length ? `<nav class="pagination research-results-pagination" aria-label="人才培养方案搜索结果分页"><span>共 ${results.length} 条 · 每页 ${researchResultPageSize} 条</span><button type="button" data-research-result-page="${researchResultPage - 1}" ${researchResultPage === 1 ? 'disabled' : ''}>上一页</button>${Array.from({ length: pageCount }, (_, index) => { const page = index + 1; return `<button type="button" data-research-result-page="${page}" class="${researchResultPage === page ? 'active' : ''}" ${researchResultPage === page ? 'aria-current="page"' : ''}>${page}</button>` }).join('')}<button type="button" data-research-result-page="${researchResultPage + 1}" ${researchResultPage === pageCount ? 'disabled' : ''}>下一页</button><span>第 ${researchResultPage} / ${pageCount} 页</span></nav>` : ''
           const resultBody = results.length
-            ? pageResults.map((plan) => `<button class="research-result-card" data-research-plan-preview="${openResearchPlanPreview(plan.id)}"><div><strong>${plan.name}</strong><p>${plan.summary}</p><span>${plan.school} · ${plan.major} · ${plan.type}</span></div><dl><div><dt>年份</dt><dd>${plan.year}</dd></div><div><dt>页数</dt><dd>${plan.pages}页</dd></div><div><dt>更新</dt><dd>${plan.updatedAt}</dd></div></dl></button>`).join('')
+            ? pageResults.map((plan) => `<button class="research-result-card" data-research-plan-preview="${openResearchPlanPreview(plan.id)}"><div><strong>${plan.name}</strong><p>${plan.summary}</p><span>${plan.school} · ${plan.major} · ${plan.type}</span></div><dl><div><dt>年份</dt><dd>${plan.year}</dd></div><div><dt>页数</dt><dd>${plan.pages}页</dd></div><div><dt>类别</dt><dd>${plan.category || plan.type}</dd></div></dl></button>`).join('')
             : '<div class="research-empty-result">暂无匹配的人才培养方案，请调整学校、专业或年份后重试。</div>'
           const resultsStateClass = showResults ? ' has-results' : ''
           const searchCardStateClass = showResults ? ' compact' : ''
           const searchIntro = showResults
             ? ''
-            : '<h3>人才培养方案调研</h3><p>搜索全国优秀职业院校人培方案，支持按学校、专业和年份快速定位。</p>'
-          return `<div class="talent-subsystem-page talent-research-page"><header class="talent-subsystem-head"><h2>人才培养方案调研</h2></header><section class="talent-research-home${resultsStateClass}"><div class="talent-research-search-card${searchCardStateClass}">${searchIntro}<div class="research-master-search"><input data-research-keyword placeholder="输入专业关键词如：智能建造、BIM、装配式建筑" value="${safeResearchValue(form.keyword || '')}"><button data-research-plan-search>✦ 开始调研</button></div></div>${showResults ? `<section class="research-results-panel"><div class="research-results-head"><div><h3>搜索结果</h3><span>共找到 ${results.length} 个人才培养方案</span></div><button data-research-results-collapse>收起结果</button></div><div class="research-result-list">${resultBody}</div>${pagination}</section>` : ''}</section></div>`
+            : '<h3>人才培养方案调研</h3><p>搜索全国优秀院校人才培养方案，支持按学校、专业、技术方向和年份快速定位。</p>'
+          return `<div class="talent-subsystem-page talent-research-page"><section class="talent-research-home${resultsStateClass}"><div class="talent-research-search-card${searchCardStateClass}">${searchIntro}<div class="research-master-search"><input data-research-keyword aria-label="人才培养方案关键词" placeholder="输入学校或专业名称，如：智能建造、清华大学" value="${safeResearchValue(form.keyword || '')}"><button type="button" class="research-search-submit" data-research-plan-search>✦ 开始调研</button></div></div>${showResults ? `<section class="research-results-panel"><div class="research-results-head"><div><h3>搜索结果</h3><span>共找到 ${results.length} 个人才培养方案</span></div><button data-research-results-collapse>收起结果</button></div><div class="research-result-list">${resultBody}</div>${pagination}</section>` : ''}</section></div>`
         }
         const talentResearchPreviewBody = (planId) => {
-          const plan = researchPlanResults.find((item) => item.id === planId) || researchPlanResults[0]
-          return `<div class="talent-subsystem-page talent-research-page"><header class="talent-subsystem-head"><h2>人才培养方案调研</h2></header><section class="research-preview-page"><div class="research-preview-head"><button data-research-preview-back>‹ 返回结果</button><div><span>${plan.school} · ${plan.year}</span><h3>${plan.name}</h3></div></div><talent-pdf-preview name="${safeResearchValue(plan.name)}" school="${safeResearchValue(plan.school)}" year="${safeResearchValue(plan.year)}" major="${safeResearchValue(plan.major)}" pages="${plan.pages}"></talent-pdf-preview></section></div>`
+          const plan = researchLibraryPlans.find((item) => item.id === planId) || researchLibraryPlans[0]
+          return `<div class="talent-subsystem-page talent-research-page"><section class="research-preview-page"><div class="research-preview-head"><button data-research-preview-back>‹ 返回结果</button><div><span>${plan.school} · ${plan.year}</span><h3>${plan.name}</h3></div></div><talent-pdf-preview name="${safeResearchValue(plan.name)}" school="${safeResearchValue(plan.school)}" year="${safeResearchValue(plan.year)}" major="${safeResearchValue(plan.major)}" pages="${plan.pages}"${plan.file ? ` file="${safeResearchValue(plan.file)}" file-name="${safeResearchValue(plan.fileName || plan.name)}" source-url="${safeResearchValue(plan.sourceUrl || '')}"` : ''}></talent-pdf-preview></section></div>`
         }
         const talentCompareSetupBody = (targetMode = 'system') => {
           const systemPlanOptions = researchPlanResults.slice(0, 4).map((plan, index) => `<option ${index === 0 ? 'selected' : ''}>${plan.year} · ${plan.school} · ${plan.major}</option>`).join('')
@@ -6040,7 +6079,7 @@ ${advice}`
         const staticCompareEditorValue = () => staticCompareEditorContents[activeStaticCompareModuleName] || staticCompareEditorText
         const talentCompareWorkbenchBody = (exported = false) => `<div class="talent-subsystem-page talent-compare-page"><header class="talent-subsystem-head"><h2>人才培养方案比对</h2></header><section class="compare-workbench"><div class="compare-summary-strip"><div><span>主方案</span><strong>2026级智能建造工程专业人才培养方案.pdf</strong></div><span class="compare-vs">VS</span><div><span>对标方案</span><strong>${researchPlanResults[0].name}</strong></div><button type="button" data-reset-talent-compare>重新选择</button></div><div class="compare-main-grid"><section class="compare-module-results"><div class="compare-section-title"><span>02</span><div><h3>模块比对结果</h3><p>按培养目标、毕业要求、课程体系、实践教学和支撑矩阵给出修订建议。</p></div></div>${staticCompareModules.map(([name, score, status, source, target, advice]) => `<article class="compare-module-card ${activeStaticCompareModuleName === name ? 'selected' : ''}" role="button" tabindex="0" data-compare-module="${name}"><header><div><strong>${name}</strong><span>${status}</span></div><em>${score}</em></header><dl><div><dt>当前方案</dt><dd>${source}</dd></div><div><dt>对标方案</dt><dd>${target}</dd></div></dl><p><strong>比对建议</strong>${advice}</p></article>`).join('')}</section><section class="compare-editor-panel"><div class="compare-section-title compact"><span>03</span><div><h3 data-compare-editor-title>${activeStaticCompareModuleName}编辑器</h3><p>正在编辑「${activeStaticCompareModuleName}」模块，定稿后导出新的 PDF。</p></div></div><div class="compare-editor-toolbar"><label>字号<select><option>小四</option><option>四号</option><option>小三</option></select></label><button type="button"><strong>B</strong></button><button type="button" data-insert-compare-heading>标题</button><button type="button" data-insert-compare-table>插入表格</button><button type="button" data-insert-compare-advice>插入建议</button></div><textarea class="compare-editor-area" data-compare-editor>${staticCompareEditorValue()}</textarea><footer class="compare-editor-footer">${exported ? '<span class="compare-export-status">已生成：新版人才培养方案（比对修订稿）.pdf</span>' : ''}<button type="button" data-export-compare-pdf>导出新PDF</button></footer></section></div></section></div>`
         const talentSubsystemBody = (key = 'research') => {
-          if (key === 'ai' || key === 'results') return `<talent-plan-workbench mode="${key === 'results' ? 'results' : 'workbench'}" actor-id="local-professional-lead" actor-name="专业负责人" actor-role="professional-lead" identity-preview="true"></talent-plan-workbench>`
+          if (key === 'ai' || key === 'results') return `<talent-plan-workbench mode="${key === 'results' ? 'results' : 'workbench'}" actor-id="actor-zhangming" actor-name="张明" actor-role="professional-lead" identity-preview="true"></talent-plan-workbench>`
           if (key === 'research') return talentResearchSearchBody(false)
           if (key === 'compare') return '<talent-comparison></talent-comparison>'
           const item = staticTalentSubsystems.find((entry) => entry.key === key) || staticTalentSubsystems[0]
@@ -6622,11 +6661,37 @@ ${advice}`
           }
         }
         window.addEventListener('pagehide', invalidateStaticReportGeneration)
+        const mountStaticCourseMatrix = () => {
+          const host = app.querySelector('[data-static-csm-host]')
+          if (!host || !window.CourseSupportMatrix) return
+          window.CourseSupportMatrix.mount(host, {
+            majorName: '智能建造工程专业',
+            requirements: staticSavedGraduationRequirements,
+            getCourses: () => (window.TalentPlanLevels?.levelCourses ? window.TalentPlanLevels.levelCourses() : staticTalentCourses),
+            getActiveTab: () => staticTalentMatrixTab,
+            hasGoalMatrixData: () => staticTalentModuleAvailable('goalRequirementMatrix'),
+            hasCourseMatrixData: () => staticTalentModuleAvailable('courseRequirementMatrix'),
+            onTabChange: (tab) => {
+              staticTalentMatrixTab = tab === 'courseRequirement' ? 'courseRequirement' : 'goalRequirement'
+              renderTalent('支撑矩阵')
+            },
+            onSmartImport: () => {
+              staticTalentImportState = createStaticTalentImportState()
+              renderStaticTalentImportDialog()
+            },
+            onOpenAttainment: () => {
+              activeDecisionGroup = 'quality'
+              activeDecisionPage = 'outcome-analysis'
+              renderDecisionCenter()
+            }
+          })
+        }
         const renderTalent = (section = '') => {
           if (staticReportGenerationPending) invalidateStaticReportGeneration()
           syncStaticViewUrl()
           const activeSection = staticTalentSections.includes(section) ? section : '培养目标'
           app.innerHTML = staticTalentShell(activeSection, staticTalentSectionBody(activeSection))
+          if (activeSection === '支撑矩阵') mountStaticCourseMatrix()
         }
         const renderTalentSubsystem = (key = 'research') => {
           if (staticReportGenerationPending) invalidateStaticReportGeneration()
@@ -7061,7 +7126,7 @@ ${advice}`
               requirements: staticTalentModuleAvailable('requirements') ? staticSavedGraduationRequirements : [],
               courseCount: staticTalentModuleAvailable('courses') ? staticTalentCourses.length : 0,
               courses: staticTalentModuleAvailable('courses') ? staticTalentCourses : [],
-              hasWeights: staticTalentModuleAvailable('courseRequirementMatrix'),
+              hasWeights: staticTalentModuleAvailable('courseRequirementMatrix') && (window.CourseSupportMatrix?.hasConfiguredWeights ? window.CourseSupportMatrix.hasConfiguredWeights() : true),
             }] : []
           }
         }
@@ -7945,7 +8010,13 @@ ${advice}`
             return `<h3>培养目标与毕业要求支撑矩阵</h3><table class="talent-import-matrix-table talent-import-preview-table"><thead><tr><th>毕业要求 \\ 培养目标</th>${staticMatrixGoals.map((goal) => `<th>培养目标${goal}</th>`).join('')}</tr></thead><tbody>${staticMatrixRows.map((row) => `<tr><th>${row.label}</th>${staticMatrixGoals.map((goal) => `<td>${row.goals.includes(goal) ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>`
           }
           if (staticTalentImportState.activeModule === 'courseRequirementMatrix') {
-            return '<div class="talent-import-empty-preview"><div class="empty-illustration" aria-hidden="true"><div class="hill"></div><div class="box"><span class="box-face front"></span><span class="box-face side"></span><span class="box-face top"></span></div><div class="plane"></div><span class="tree tree-left"></span><span class="tree tree-mid"></span><span class="tree tree-right"></span></div><p>请添加课程和毕业要求<br>然后设置支撑体系</p></div>'
+            const sample = window.CourseSupportMatrix?.getPreviewSample
+              ? window.CourseSupportMatrix.getPreviewSample(staticTalentCourses, staticSavedGraduationRequirements, 8)
+              : { reqs: [], rows: [] }
+            if (!sample.rows.length) {
+              return '<div class="talent-import-empty-preview"><div class="empty-illustration" aria-hidden="true"><div class="hill"></div><div class="box"><span class="box-face front"></span><span class="box-face side"></span><span class="box-face top"></span></div><div class="plane"></div><span class="tree tree-left"></span><span class="tree tree-mid"></span><span class="tree tree-right"></span></div><p>请添加课程和毕业要求<br>然后设置支撑体系</p></div>'
+            }
+            return `<h3>课程与毕业要求支撑矩阵</h3><table class="talent-import-matrix-table talent-import-preview-table"><thead><tr><th>课程 \\ 毕业要求</th>${sample.reqs.map((r) => `<th>${staticEscapeText(r.code)}</th>`).join('')}</tr></thead><tbody>${sample.rows.map((row) => `<tr><th>${staticEscapeText(row.name)}</th>${row.cells.map((cell) => `<td>${cell.level ? `<span class="csm-tag csm-tag--${cell.level}" style="width:22px;height:22px;font-size:12px;">${cell.level}</span>` : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>`
           }
           return `<h3>培养目标概述</h3><p class="talent-import-overview">${staticTalentGoalOverview}</p><h3>培养目标</h3><div class="talent-import-goal-list">${staticTalentGoals.map((goal, index) => `<article class="talent-import-goal-row"><strong>培养目标${index + 1}</strong><span>${goal}</span></article>`).join('')}</div>`
         }
@@ -8354,6 +8425,9 @@ ${advice}`
           if (trigger) openStaticIndustryNodeDetail(trigger.dataset.industryNodeDetail)
         })
         app.addEventListener('keydown', event => {
+          if (event.key === 'Enter' && event.target.matches?.('[data-research-keyword]')) {
+            event.preventDefault(); app.querySelector('[data-research-plan-search]')?.click(); return
+          }
           const trigger = event.target.closest('[data-industry-node-detail]')
           if (trigger && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault(); openStaticIndustryNodeDetail(trigger.dataset.industryNodeDetail)
@@ -8951,11 +9025,19 @@ ${advice}`
           }
           if (handleStaticEngineInteraction(target)) return
           if (target.closest('[data-course-name-model]')) {
-            openStaticView(courseModelUrl())
+            const workspaceUrl = globalThis.TalentPlanLevels?.buildCourseWorkspaceUrl
+              ? globalThis.TalentPlanLevels.buildCourseWorkspaceUrl()
+              : courseModelUrl()
+            openStaticView(workspaceUrl)
             return
           }
           if (target.closest('[data-open-course-model]')) {
             openStaticView(courseModelUrl())
+            return
+          }
+          const courseGoalBtn = target.closest('[data-open-course-goals]')
+          if (courseGoalBtn && globalThis.TalentPlanLevels?.buildCourseGoalsUrl) {
+            openStaticView(globalThis.TalentPlanLevels.buildCourseGoalsUrl(courseGoalBtn, { plan: '智能建造工程专业培养方案' }))
             return
           }
           const industryChainTab = target.closest('[data-current-industry-chain-tab]')
@@ -9745,7 +9827,7 @@ ${advice}`
               requirements: true,
               courses: true,
               goalRequirementMatrix: true,
-              courseRequirementMatrix: false
+              courseRequirementMatrix: true
             }
             staticTalentImportState = createStaticTalentImportState()
             staticTalentMatrixTab = 'goalRequirement'

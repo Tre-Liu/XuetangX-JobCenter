@@ -191,12 +191,12 @@
       <td><input type="checkbox" aria-label="选择课程${esc(course.name)}"></td>
       <td class="tpl-code">${esc(course.code)}</td>
       <td class="tpl-name-cell"><button class="course-name-link" type="button" data-course-name-model>${esc(course.name)}</button>${srcMark(course)}</td>
-      <td>${course.ai ? `<button class="ai-course-link" type="button" data-open-course-model><span class="ai-course">AI</span>${esc(course.ai)}</button>` : '<span class="tpl-muted">—</span>'}</td>
+      <td>${course.ai ? `<button class="ai-course-link" type="button" data-course-name-model><span class="ai-course">AI</span>${esc(course.ai)}</button>` : '<span class="tpl-muted">—</span>'}</td>
       <td>${esc(course.team)}</td>
       <td class="tpl-num">${esc(course.credit)}</td>
       <td>${esc(catLabel(course.catId))}</td>
       <td>${esc(course.term)}</td>
-      <td class="tpl-num"><a class="tpl-goal-link">${esc(course.goals || 0)}</a></td>
+      <td class="tpl-num"><button type="button" class="tpl-goal-link" data-open-course-goals data-course-code="${esc(course.code)}" data-course-name="${esc(course.name)}" data-course-team="${esc(course.team)}" data-course-credit="${esc(course.credit)}" data-course-term="${esc(course.term)}" data-course-cat="${esc(catLabel(course.catId))}" data-course-goals="${esc(course.goals || 0)}" title="进入课程管理维护课程教学目标">${esc(course.goals || 0)}</button></td>
       <td><div class="tpl-row-ops"><button type="button" class="tpl-link" data-tpl-action="open-course-edit" data-code="${esc(course.code)}">编辑</button><button type="button" class="tpl-link danger" data-tpl-action="open-course-remove" data-code="${esc(course.code)}">移除</button></div></td>
     </tr>`
 
@@ -1103,6 +1103,41 @@
   restoreSyncState()
   install()
 
+  const buildCourseWorkspaceUrl = () => {
+    const baseHref = typeof window !== 'undefined' && window.location ? window.location.href : 'file:///index.html'
+    const url = new URL('../ai-course/index.html', baseHref)
+    url.hash = 'workspace'
+    return url.toString()
+  }
+
+  const buildCourseGoalsUrl = (triggerEl, options = {}) => {
+    const baseHref = typeof window !== 'undefined' && window.location ? window.location.href : 'file:///index.html'
+    const url = new URL('../ai-course/index.html', baseHref)
+    const ds = triggerEl?.dataset || {}
+    const version = options.version || currentVersion()?.name || '2026版本'
+    const level = options.level || currentLevel()?.name || '普通班'
+    const params = new URLSearchParams()
+    const entries = {
+      course: options.course || ds.courseName || '',
+      code: options.code || ds.courseCode || '',
+      team: options.team || ds.courseTeam || '',
+      credit: options.credit || ds.courseCredit || '',
+      term: options.term || ds.courseTerm || '',
+      cat: options.cat || ds.courseCat || '',
+      goals: options.goals || ds.courseGoals || '',
+      plan: options.plan || '智能建造工程专业培养方案',
+      version,
+      level
+    }
+    Object.entries(entries).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim() !== '') {
+        params.set(key, String(value).trim())
+      }
+    })
+    url.hash = `course-admin/objectives?${params.toString()}`
+    return url.toString()
+  }
+
   global.TalentPlanLevels = {
     setCourses,
     sidebarHtml,
@@ -1115,6 +1150,8 @@
     currentVersion,
     currentLevel,
     syncPublishedPlan,
+    buildCourseWorkspaceUrl,
+    buildCourseGoalsUrl,
     getSyncedContent: (levelId) => {
       const found = levelId ? findLevel(levelId)?.level : currentLevel()
       return found?.syncedContent || null

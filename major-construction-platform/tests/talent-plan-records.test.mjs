@@ -92,7 +92,7 @@ test('release-note dialog exposes editing only to the responsible role while ope
  assert.match(editable,/data-tp="new-revision"/);assert.match(editable,/data-tp="edit-revision"/)
  assert.doesNotMatch(readonly,/data-tp="(?:new|edit|save)-revision"/);assert.match(readonly,/只读/)
  const activity=V.recordDialog({...base,identity:leader,recordDialog:{kind:'activity',planId:s.draft.id,keyword:'',type:''}})
- assert.match(activity,/data-record-search/);assert.doesNotMatch(activity,/data-record-filter/);assert.doesNotMatch(activity,/tp-record-identity/);assert.doesNotMatch(activity,/data-tp="save-revision"/)
+ assert.doesNotMatch(activity,/data-record-search/);assert.doesNotMatch(activity,/data-record-filter/);assert.doesNotMatch(activity,/tp-record-identity/);assert.doesNotMatch(activity,/data-tp="save-revision"/)
  assert.match(activity,/<table class="tp-activity-table">/)
  for(const header of ['操作内容','操作人','功能模块','操作说明','操作时间'])assert.match(activity,new RegExp(`<th[^>]*>${header}</th>`))
  assert.doesNotMatch(activity,/<th[^>]*>操作类型<\/th>/)
@@ -346,24 +346,52 @@ test('an initialization marker without any generated notes recovers eligible pla
  assert.equal(M.initializeRevisionNotes(partial),false);assert.equal(M.planRecord(partial,partial.draft.id).revisionNotes.length,0)
 })
 
-test('activity presets populate existing plans with all talent-plan operations once and without forbidden demo wording',()=>{
+test('activity presets populate existing plans with all 50 talent-plan operations once and without forbidden demo wording',()=>{
+ const fs=awaitImportFs()
  const s=state();delete s.draft.activitySeedPolicy
  M.appendActivity(s,s.draft.id,{type:'generate',action:'生成方案建议稿',module:'方案管理',detail:'按结构化规则组织12个章节'},leader)
  assert.equal(M.initializeActivityPresets(s),true)
  const list=M.activityList(s,s.draft.id,{})
- assert.equal(list.length,36)
- assert.equal(M.activityList(s,'existing',{}).length,35)
+ assert.equal(list.length,51)
+ assert.equal(M.activityList(s,'existing',{}).length,50)
  const modules=new Set(list.map(x=>x.module))
- for(const mod of ['培养目标','毕业要求','课程管理','培养目标与毕业要求矩阵','课程与毕业要求矩阵','支撑等级权重规则','版本管理'])assert.ok(modules.has(mod),mod)
- assert.equal(M.activityList(s,s.draft.id,{keyword:'课程管理'}).length,9)
+ for(const mod of ['培养目标','毕业要求','课程管理','培养目标与毕业要求矩阵','课程与毕业要求矩阵','支撑等级权重规则','学生管理','版本管理','操作记录'])assert.ok(modules.has(mod),mod)
+ assert.equal(M.activityList(s,s.draft.id,{keyword:'课程管理'}).length,12)
+ assert.equal(M.activityList(s,'existing',{keyword:'课程管理'}).length,12)
+ assert.equal(M.activityList(s,'existing',{keyword:'学生管理'}).length,2)
+ assert.equal(M.activityList(s,'existing',{keyword:'校验拦截'}).length,1)
  const html=V.recordDialog({state:s,identity:leader,recordDialog:{kind:'activity',planId:s.draft.id,keyword:'',type:''}})
- assert.match(html,/共 36 条操作记录/)
+ assert.match(html,/共 51 条操作记录/)
  assert.doesNotMatch(html,/演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
  const restored=M.sanitize(s)
- assert.equal(restored.activitySeedVersion,1)
+ assert.equal(restored.activitySeedVersion,2)
  assert.equal(M.initializeActivityPresets(restored),false)
- assert.equal(M.activityList(restored,s.draft.id,{}).length,36)
+ assert.equal(M.activityList(restored,s.draft.id,{}).length,51)
+
+ // Verify upgrade from legacy v1 (35 items) backfills missing items and before/after without duplicating
+ const v1=state()
+ v1.activitySeedVersion=1
+ v1.planRecords={existing:{revisionNotes:[],activity:globalThis.TalentPlanData.activityPresets.slice(0,35).map(p=>({id:'preset-'+p.id,planId:'existing',type:p.type,action:p.action,module:p.module,object:p.object,detail:p.detail,at:p.at,actor:p.actor,provenance:{kind:'generated-activity-scenario',version:1,source:'TalentPlanData.activityPresets',generatedAt:'2026-12-14'}}))}}
+ assert.equal(M.initializeActivityPresets(v1),true)
+ assert.equal(v1.activitySeedVersion,2)
+ assert.equal(M.activityList(v1,'existing',{}).length,50)
+ const ruleItem=M.activityList(v1,'existing',{keyword:'修改支撑等级权重规则'}).find(x=>x.id==='preset-ev037')
+ assert.ok(ruleItem?.before&&ruleItem?.after,'升级后应补齐关键修改项的操作前后对比')
+
+ // Verify existing plan badge, card styling and placement right after active draft
+ const homeHtml=V.home({state:s,identity:leader})
+ assert.match(homeHtml,/class="tp-badge existing">现行方案<\/span>/)
+ const activeIdx=homeHtml.indexOf('tp-plan-card is-active-draft')
+ const existingIdx=homeHtml.indexOf('tp-plan-card existing')
+ const savedDraftIdx=homeHtml.indexOf('草稿 · ')
+ assert.ok(activeIdx>-1 && existingIdx>activeIdx,'现行方案卡片应位于进行中卡片之后')
+ if(savedDraftIdx>-1)assert.ok(existingIdx<savedDraftIdx,'现行方案卡片应位于草稿卡片之前')
+ const css=fs.readFileSync(new URL('../src/talent-plan/feishu-theme.css',import.meta.url),'utf8')
+ assert.match(css,/\.tp-badge\.existing\s*\{/)
+ assert.match(css,/\.tp-plan-card\.existing\s*\{/)
 })
+
+function awaitImportFs(){return process.getBuiltinModule('node:fs')}
 
 test('plan cards display only the single latest operation record',()=>{
  const s=state()
@@ -377,4 +405,170 @@ test('plan cards display only the single latest operation record',()=>{
  assert.equal(previews.length,1)
  assert.match(html,/生成方案建议稿/)
  assert.doesNotMatch(html,/载入现有培养方案/)
+})
+
+test('activity dialog paginates 10 rows per page, omits search bar, clamps page numbers, and keeps scroll bounded',async()=>{
+ const fs=awaitImportFs()
+ const {el}=panel()
+ assert.equal(M.initializeActivityPresets(el.state),true)
+ const total=M.activityList(el.state,'existing',{}).length
+ assert.equal(total,50)
+ await click(el,'open-activity','existing')
+ assert.equal(el.recordDialog.page,1)
+ assert.equal(el.recordDialog.pageSize,10)
+
+ const page1=V.recordDialog(el)
+ assert.doesNotMatch(page1,/data-record-search/)
+ assert.match(page1,/共 50 条操作记录/)
+ assert.equal((page1.match(/<tbody><tr>|<tr><td class="tp-activity-col-action">/g)||[]).length,10)
+ assert.match(page1,/data-tp="activity-page" data-page="0" disabled aria-label="上一页"/)
+ assert.match(page1,/data-tp="activity-page" data-page="2"  aria-label="下一页"/)
+ assert.doesNotMatch(page1,/演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+
+ // Navigate to page 2 and page 5 via element click handler
+ const clickPage=page=>el.click({target:{closest:()=>({dataset:{tp:'activity-page',page:String(page)},disabled:false,matches:()=>false})},stopPropagation(){}})
+ await clickPage(2)
+ assert.equal(el.recordDialog.page,2)
+ const page2=V.recordDialog(el)
+ assert.equal((page2.match(/<tr><td class="tp-activity-col-action">/g)||[]).length,10)
+ assert.notEqual(page1.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1],page2.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1])
+ assert.match(page2,/data-tp="activity-page" data-page="2" aria-current="page"/)
+
+ await clickPage(5)
+ assert.equal(el.recordDialog.page,5)
+ const page5=V.recordDialog(el)
+ assert.equal((page5.match(/<tr><td class="tp-activity-col-action">/g)||[]).length,10)
+ assert.match(page5,/data-tp="activity-page" data-page="6" disabled aria-label="下一页"/)
+
+ // Out-of-range page numbers clamp cleanly into [1, totalPages]
+ const clampedLow=V.recordDialog({...el,recordDialog:{...el.recordDialog,page:0}})
+ assert.match(clampedLow,/data-tp="activity-page" data-page="1" aria-current="page"/)
+ const clampedHigh=V.recordDialog({...el,recordDialog:{...el.recordDialog,page:99}})
+ assert.match(clampedHigh,/data-tp="activity-page" data-page="5" aria-current="page"/)
+
+ // Scroll container CSS guarantees bounded vertical scrolling without trapping wheel events
+ const css=fs.readFileSync(new URL('../src/talent-plan/workbench.css',import.meta.url),'utf8')
+ assert.match(css,/\.tpw \.tp-activity-table-wrap\{[^}]*flex:1 1 auto[^}]*min-height:0[^}]*overflow:auto[^}]*overscroll-behavior:contain/)
+ assert.match(css,/\.tpw \.tp-record-dialog\.tp-record-dialog-activity \.tp-record-scroll\{[^}]*overflow:hidden/)
+})
+
+test('summarizeActivities builds structured business summaries with diffs, ID resolution, version suggestion, and no raw IDs',()=>{
+ const s=state()
+ M.initializeActivityPresets(s)
+ const existing=M.activityList(s,'existing',{})
+ const edits=existing.filter(row=>row.before!==undefined&&row.after!==undefined).slice(0,3)
+ assert.ok(edits.length>=2)
+ assert.throws(()=>M.summarizeActivities(s,'existing',[]),/至少选择/)
+ const summary=M.summarizeActivities(s,'existing',edits.map(x=>x.id))
+ assert.ok(summary.title.length>0&&summary.title.length<=120)
+ assert.match(summary.version,/^2026\.\d+$/)
+ assert.match(summary.content,/修订概述：/)
+ assert.match(summary.content,/由「.*」调整为「.*」/)
+ assert.match(summary.content,/后续衔接说明：/)
+ assert.deepEqual(summary.sourceActivityIds.sort(),edits.map(x=>x.id).sort())
+ assert.doesNotMatch([summary.title,summary.version,summary.content].join('\n'),/activity-|preset-|plan-|local-|actor-|sourcePlanId|jobId|courseId|abilityIds|演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+
+ // Single-item ID resolution test
+ const job=globalThis.TalentPlanData.jobs[0],course=globalThis.TalentPlanData.courses[0]
+ const assoc=M.appendActivity(s,s.draft.id,{type:'associate',action:'关联岗位与课程',module:'修订蓝图',before:{jobId:job.id},after:{jobId:job.id,courseId:course.id,abilityIds:[job.abilities[0].id]}},leader)
+ const single=M.summarizeActivities(s,s.draft.id,[assoc.id])
+ assert.ok(single.content.includes(course.name))
+ assert.ok(single.content.includes(job.abilities[0].name))
+ assert.doesNotMatch(single.content,/job-|course-|ability-|activity-/)
+
+ // Read-only items generate核查 summary instead of pretending edits happened
+ const readItem=existing.find(row=>row.type==='read')
+ const readSummary=M.summarizeActivities(s,'existing',[readItem.id])
+ assert.doesNotMatch(readSummary.content,/后续衔接说明：/)
+})
+
+test('revision composer supports picking activities, filtering, AI summarize, append/undo, free edit, persistence, and role gating',async()=>{
+ const {el,reload}=panel()
+ el.aiSummaryDelay=0
+ M.initializeActivityPresets(el.state)
+ el.storage.setItem(M.storageKey,JSON.stringify(el.state))
+
+ // Read-only member sees no AI generate or create buttons and cannot summarize
+ await click(el,'open-revisions','existing')
+ el.identityContext=member
+ const roHtml=V.recordDialog(el)
+ assert.doesNotMatch(roHtml,/data-tp="new-revision-from-activity"/)
+ assert.doesNotMatch(roHtml,/data-tp="new-revision"/)
+ el.revisionDraft={title:'',version:'',content:'',sourceActivityIds:[M.activityList(el.state,'existing',{})[0].id],pickerOpen:true}
+ await el.summarizeRevisionActivities('replace')
+ assert.equal(el.revisionDraft.content,'')
+
+ // Lead opens composer from activity button
+ el.identityContext=leader;el.revisionDraft=null
+ const toolbarHtml=V.recordDialog(el)
+ assert.match(toolbarHtml,/data-tp="new-revision-from-activity"/)
+ assert.match(toolbarHtml,/data-tp="new-revision"/)
+ await click(el,'new-revision-from-activity')
+ assert.equal(el.revisionDraft.pickerOpen,true)
+ assert.equal(el.revisionDraft.pickerChangesOnly,true)
+ const composerHtml=V.recordDialog(el)
+ assert.match(composerHtml,/tp-record-dialog-compose/)
+ assert.match(composerHtml,/data-revision-activity-module/)
+ assert.match(composerHtml,/data-revision-activity-search/)
+ assert.match(composerHtml,/data-revision-activity-changes-only/)
+ assert.doesNotMatch(composerHtml,/演示|Demo|demo|模拟数据|示例数据|测试数据|无演示样本/)
+
+ // Filter by module and select all visible
+ el.change({target:{dataset:{},value:'课程管理',matches:sel=>sel==='[data-revision-activity-module]'}})
+ const expectedCourseIds=el.filteredRevisionActivities().map(r=>r.id)
+ assert.ok(expectedCourseIds.length>0)
+ await click(el,'select-all-revision-activities')
+ assert.deepEqual(el.revisionDraft.sourceActivityIds.sort(),expectedCourseIds.sort())
+
+ // Run AI summary, verify banner + undo, then test append and undo
+ const summarizeBtn=mode=>el.click({target:{closest:()=>({dataset:{tp:'summarize-revision-activities',mode},disabled:false,matches:()=>false})},stopPropagation(){}})
+ await summarizeBtn('replace')
+ assert.match(el.revisionDraft.title,/课程管理/)
+ assert.match(el.revisionDraft.content,/课程管理：/)
+ assert.ok(el.revisionDraft.aiMeta?.count===expectedCourseIds.length)
+ const generatedContent=el.revisionDraft.content
+
+ // Append mode appends instead of replacing existing edited text
+ el.revisionDraft.content='人工导语：本次课程调整背景。'
+ await summarizeBtn('append')
+ assert.match(el.revisionDraft.content,/^人工导语：本次课程调整背景。\n\n修订概述：/)
+
+ // Undo restores pre-append content
+ await click(el,'undo-revision-ai')
+ assert.equal(el.revisionDraft.content,'人工导语：本次课程调整背景。')
+ assert.equal(el.revisionDraft.aiUndo,null)
+
+ // Regenerate, freely edit, save, reload, and verify clean card + audit trail
+ await summarizeBtn('replace')
+ assert.equal(el.revisionDraft.content,generatedContent)
+ el.revisionDraft.title='2026年课程体系与学分专项修订'
+ el.revisionDraft.content=generatedContent+'\n\n补充说明：经教研室讨论确认实施。'
+ await click(el,'save-revision')
+
+ const reloaded=reload()
+ const savedNotes=M.planRecord(reloaded,'existing').revisionNotes
+ assert.equal(savedNotes.length,1)
+ assert.equal(savedNotes[0].title,'2026年课程体系与学分专项修订')
+ assert.match(savedNotes[0].content,/经教研室讨论确认实施/)
+ assert.deepEqual(savedNotes[0].sourceActivityIds.sort(),expectedCourseIds.sort())
+
+ const cardHtml=V.recordDialog(el)
+ assert.match(cardHtml,new RegExp(`关联 ${expectedCourseIds.length} 条操作记录`))
+ const latestAct=M.activityList(reloaded,'existing',{})[0]
+ assert.equal(latestAct.action,'新增修订记录')
+ assert.match(latestAct.detail,new RegExp(`基于所选 ${expectedCourseIds.length} 条操作记录整理`))
+ assert.doesNotMatch(JSON.stringify(latestAct.after),/activity-|preset-/)
+ const actHtml=V.recordDialog({...el,recordDialog:{kind:'activity',planId:'existing',page:1,pageSize:10}})
+ assert.doesNotMatch(actHtml.replace(/<[^>]*>/g,''),/activity-|preset-/)
+})
+
+test('revision composer handles plans with zero operations gracefully',async()=>{
+ const {el}=panel(),id=el.draft.id
+ await click(el,'open-revisions',id)
+ await click(el,'new-revision-from-activity')
+ assert.equal(el.revisionDraft.pickerChangesOnly,false)
+ const html=V.recordDialog(el)
+ assert.match(html,/当前方案暂无可选操作记录，可直接填写修订内容/)
+ await click(el,'summarize-revision-activities')
+ assert.match(el.recordError,/请先勾选至少 1 条操作记录/)
 })

@@ -85,9 +85,17 @@ test('confirmation maps only selected modules to available content', () => {
     goalRequirementMatrix: false,
     courseRequirementMatrix: false
   })
+  const withoutCourseMatrix = {
+    goals: true,
+    requirements: true,
+    courses: true,
+    goalRequirementMatrix: true,
+    courseRequirementMatrix: false
+  }
   assert.equal(hasTalentPlanModule(false, createFilledTalentPlanModules(), 'goals'), false)
   assert.equal(hasTalentPlanModule(true, createEmptyTalentPlanModules(), 'goals'), false)
   assert.equal(hasTalentPlanModule(true, createFilledTalentPlanModules(), 'goals'), true)
+  assert.equal(hasTalentPlanModule(true, withoutCourseMatrix, 'courseRequirementMatrix'), false)
 })
 
 test('reset transition atomically returns every talent plan control to empty goals', () => {
@@ -124,29 +132,41 @@ test('import transition replaces availability with only the confirmed modules', 
   assert.equal(transition.importDialogOpen, false)
 })
 
-test('importing only modules without renderable data keeps the talent plan in its empty state', () => {
-  for (const selectedModules of [[], ['courseRequirementMatrix']]) {
-    const transition = createTalentPlanImportTransition(selectedModules)
-    assert.equal(transition.talentPlanCreated, false)
-    assert.equal(
-      resolveTalentPlanSectionMode(
-        transition.talentPlanCreated,
-        transition.modules,
-        '培养目标',
-        transition.activeMatrixTab
-      ),
-      'goals-empty'
-    )
-    assert.equal(
-      resolveTalentPlanSectionMode(
-        transition.talentPlanCreated,
-        transition.modules,
-        '支撑矩阵',
-        'courseRequirement'
-      ),
-      'matrix-course-empty'
-    )
-  }
+test('importing no modules keeps the talent plan in its empty state', () => {
+  const transition = createTalentPlanImportTransition([])
+  assert.equal(transition.talentPlanCreated, false)
+  assert.equal(
+    resolveTalentPlanSectionMode(
+      transition.talentPlanCreated,
+      transition.modules,
+      '培养目标',
+      transition.activeMatrixTab
+    ),
+    'goals-empty'
+  )
+  assert.equal(
+    resolveTalentPlanSectionMode(
+      transition.talentPlanCreated,
+      transition.modules,
+      '支撑矩阵',
+      'courseRequirement'
+    ),
+    'matrix-course-empty'
+  )
+})
+
+test('importing only course requirement matrix creates the plan with matrix data', () => {
+  const transition = createTalentPlanImportTransition(['courseRequirementMatrix'])
+  assert.equal(transition.talentPlanCreated, true)
+  assert.equal(
+    resolveTalentPlanSectionMode(
+      transition.talentPlanCreated,
+      transition.modules,
+      '支撑矩阵',
+      'courseRequirement'
+    ),
+    'matrix-course-data'
+  )
 })
 
 test('manual creation fills existing demo modules and opens the requested section', () => {
@@ -176,6 +196,10 @@ test('section mode ignores filled flags after a full reset', () => {
 test('matrix and student modes reflect the available demo data', () => {
   const filled = createFilledTalentPlanModules()
   assert.equal(resolveTalentPlanSectionMode(true, filled, '支撑矩阵', 'goalRequirement'), 'matrix-goal-data')
-  assert.equal(resolveTalentPlanSectionMode(true, filled, '支撑矩阵', 'courseRequirement'), 'matrix-course-empty')
+  assert.equal(resolveTalentPlanSectionMode(true, filled, '支撑矩阵', 'courseRequirement'), 'matrix-course-data')
+  assert.equal(
+    resolveTalentPlanSectionMode(true, { ...filled, courseRequirementMatrix: false }, '支撑矩阵', 'courseRequirement'),
+    'matrix-course-empty'
+  )
   assert.equal(resolveTalentPlanSectionMode(true, filled, '学生管理', 'goalRequirement'), 'students-empty')
 })

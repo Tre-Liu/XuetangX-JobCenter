@@ -27,6 +27,7 @@
 @import './styles/cms-major-association.css';
 @import './industry-domain/business.css';
 @import './talent-plan/workbench.css';
+@import './talent-plan/feishu-theme.css';
 @import './talent-compare/comparison.css';
 @import './employment/panel.css';
 @import './graduate-analysis/panel.css';

@@ -38,6 +38,8 @@ import './industry-domain/node-detail.js'
 import './industry-domain/region-companies.js'
 import './talent-plan/plan-levels.js'
 import './talent-plan/plan-levels.css'
+import './talent-plan/course-matrix.js'
+import './talent-plan/course-matrix.css'
 import {
   createFilledTalentPlanModules,
   createTalentPlanImportTransition,
@@ -253,6 +255,7 @@ import {
   professionalTrendSchoolCounts,
   professionalTrendYears,
   researchPlanResults,
+  researchLibraryPlans,
   talentCourses,
   talentGoalOverview,
   talentGoals,
@@ -654,16 +657,29 @@ const decisionReportContext = computed<DecisionReportContext>(() => ({
 }))
 const decisionReportPages = new Set<DecisionPageKey>(['overview', 'plan-analysis', 'course-diagnosis', 'ai-course', 'runtime-monitor'])
 const useDecisionReports = computed(() => Boolean(customElements.get('decision-reports')) && decisionReportPages.has(activeDecisionPage.value))
-const decisionAttainmentPlans = computed<DecisionAttainmentPlan[]>(() => talentPlanCreated.value ? [{
-  majorName: cmsProfessionalName.value,
-  version: '2026版本',
-  requirementCount: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.length : 0,
-  requirementCodes: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.map(requirement => requirement.code) : [],
-  requirements: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements : [],
-  courseCount: talentPlanModules.value.courses ? talentCourses.length : 0,
-  courses: talentPlanModules.value.courses ? talentCourses : [],
-  hasWeights: talentPlanModules.value.courseRequirementMatrix,
-}] : [])
+const courseMatrixApi = (globalThis as unknown as {
+  CourseSupportMatrix?: {
+    mount: (host: HTMLElement, context?: Record<string, unknown>) => void
+    setContext: (context?: Record<string, unknown>) => void
+    refresh: () => void
+    hasConfiguredWeights: () => boolean
+  }
+}).CourseSupportMatrix
+const courseMatrixHost = ref<HTMLElement | null>(null)
+const courseMatrixWeightsVersion = ref(0)
+const decisionAttainmentPlans = computed<DecisionAttainmentPlan[]>(() => {
+  void courseMatrixWeightsVersion.value
+  return talentPlanCreated.value ? [{
+    majorName: cmsProfessionalName.value,
+    version: '2026版本',
+    requirementCount: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.length : 0,
+    requirementCodes: talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements.map(requirement => requirement.code) : [],
+    requirements: talentPlanCreated.value && talentPlanModules.value.requirements ? savedGraduationRequirementState.value.requirements : [],
+    courseCount: talentPlanModules.value.courses ? talentCourses.length : 0,
+    courses: talentPlanModules.value.courses ? talentCourses : [],
+    hasWeights: talentPlanModules.value.courseRequirementMatrix && (courseMatrixApi ? courseMatrixApi.hasConfiguredWeights() : true),
+  }] : []
+})
 const activeTalentSectionMode = computed(() =>
   resolveTalentPlanSectionMode(
     talentPlanCreated.value,
@@ -802,13 +818,23 @@ const currentEngineContentMode = computed(() =>
 )
 const ENGINE_GRAPH_SELECTOR =
   'major-panorama, knowledge-domain-graph, ability-dimension-graph, quality-goal-graph, professional-problem-graph, course-group-graph'
+type PanoramaModuleKey = 'industry' | 'major' | 'course'
+type PanoramaModuleState = Record<PanoramaModuleKey, boolean>
+const PANORAMA_MODULE_CONTROLS: ReadonlyArray<{ key: PanoramaModuleKey; label: string }> = [
+  { key: 'industry', label: '产业图谱' },
+  { key: 'major', label: '专业图谱' },
+  { key: 'course', label: '课程图谱' },
+]
 type EngineGraphElement = HTMLElement & {
   hasGraphData?: () => boolean
   initializeData?: () => void
   fillData?: () => void
+  getModuleDataState?: () => PanoramaModuleState
+  setModuleDataState?: (next: PanoramaModuleState, changedKey?: PanoramaModuleKey) => void
 }
 const engineBoardRef = ref<HTMLElement | null>(null)
 const engineGraphHasData = ref(true)
+const panoramaModuleState = ref<PanoramaModuleState>({ industry: true, major: true, course: true })
 const isEngineGraphMode = computed(() =>
   ['graph', 'domain', 'ability', 'quality', 'problem', 'course-group'].includes(currentEngineContentMode.value),
 )
@@ -819,13 +845,38 @@ const syncEngineGraphState = () => {
   if (el && typeof el.hasGraphData === 'function') {
     engineGraphHasData.value = Boolean(el.hasGraphData())
   }
+  if (el && typeof el.getModuleDataState === 'function') {
+    const ms = el.getModuleDataState()
+    panoramaModuleState.value = {
+      industry: Boolean(ms?.industry),
+      major: Boolean(ms?.major),
+      course: Boolean(ms?.course),
+    }
+  }
 }
 const onEngineGraphStateChange = (event: Event) => {
-  const detail = (event as CustomEvent<{ hasData?: boolean }>).detail
+  const detail = (event as CustomEvent<{ hasData?: boolean; moduleState?: PanoramaModuleState }>).detail
   if (typeof detail?.hasData === 'boolean') {
     engineGraphHasData.value = detail.hasData
+  }
+  if (detail?.moduleState && typeof detail.moduleState === 'object') {
+    panoramaModuleState.value = {
+      industry: Boolean(detail.moduleState.industry),
+      major: Boolean(detail.moduleState.major),
+      course: Boolean(detail.moduleState.course),
+    }
     return
   }
+  if (typeof detail?.hasData !== 'boolean') syncEngineGraphState()
+}
+const togglePanoramaModuleData = (key: PanoramaModuleKey) => {
+  const el = getActiveEngineGraphElement()
+  if (!el || typeof el.setModuleDataState !== 'function') return
+  const next: PanoramaModuleState = {
+    ...panoramaModuleState.value,
+    [key]: !panoramaModuleState.value[key],
+  }
+  el.setModuleDataState(next, key)
   syncEngineGraphState()
 }
 const handleEngineGraphDataAction = (action: 'initialize' | 'fill') => {
@@ -3756,14 +3807,14 @@ const activeTalentSubsystemMeta = computed(() =>
   talentSubsystemItems.find((item) => item.key === activeTalentSubsystem.value)
 )
 const filteredResearchPlanResults = computed(() => {
-  const keyword = researchSearchForm.value.keyword.trim().toLowerCase()
+  const keywordTokens = researchSearchForm.value.keyword.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const school = researchSearchForm.value.school.trim().toLowerCase()
   const major = researchSearchForm.value.major.trim().toLowerCase()
   const year = researchSearchForm.value.year.trim()
 
-  return researchPlanResults.filter((plan) => {
-    const haystack = `${plan.name} ${plan.school} ${plan.major} ${plan.year} ${plan.keywords?.join(' ') ?? ''}`.toLowerCase()
-    return (!keyword || haystack.includes(keyword))
+  return researchLibraryPlans.filter((plan) => {
+    const haystack = `${plan.name} ${plan.school} ${plan.major} ${plan.year} ${plan.type} ${plan.summary} ${plan.keywords?.join(' ') ?? ''} ${plan.tags?.join(' ') ?? ''}`.toLowerCase()
+    return keywordTokens.every((token) => haystack.includes(token))
       && (!school || plan.school.toLowerCase().includes(school))
       && (!major || plan.major.toLowerCase().includes(major))
       && (!year || plan.year === year)
@@ -3780,7 +3831,7 @@ const changeResearchResultPage = (page: number) => {
   resetResearchScroll()
 }
 const selectedResearchPlan = computed(() =>
-  researchPlanResults.find((plan) => plan.id === selectedResearchPlanId.value)
+  researchLibraryPlans.find((plan) => plan.id === selectedResearchPlanId.value)
 )
 const selectedCompareSystemPlan = computed(() =>
   researchPlanResults.find((plan) => plan.id === selectedCompareSystemPlanId.value) ?? researchPlanResults[0]
@@ -4863,6 +4914,9 @@ type TalentPlanLevelsApi = {
   sidebarHtml: () => string
   contextHtml: () => string
   courseHtml: () => string
+  levelCourses?: () => unknown[]
+  buildCourseWorkspaceUrl?: () => string
+  buildCourseGoalsUrl?: (triggerEl: Element | null, options?: Record<string, string>) => string
   getSyncedContent?: (levelId?: string) => TalentPlanSyncedContent | null
   refresh?: () => void
 }
@@ -4958,10 +5012,61 @@ const handleTalentPlanSync = (payload: Record<string, unknown>) => {
 }
 const handleTalentLevelsChanged = () => {
   refreshSyncedTalentContent()
+  courseMatrixWeightsVersion.value += 1
 }
+const handleCourseMatrixChanged = () => {
+  courseMatrixWeightsVersion.value += 1
+}
+const syncCourseMatrixMount = () => {
+  const host = courseMatrixHost.value
+  if (!host || !courseMatrixApi) return
+  courseMatrixApi.mount(host, {
+    majorName: cmsProfessionalName.value,
+    requirements: savedGraduationRequirementState.value.requirements,
+    getCourses: () => (talentLevels.levelCourses ? talentLevels.levelCourses() : talentCourses),
+    getActiveTab: () => activeTalentMatrixTab.value,
+    hasGoalMatrixData: () => talentPlanCreated.value && talentPlanModules.value.goalRequirementMatrix,
+    hasCourseMatrixData: () => talentPlanCreated.value && talentPlanModules.value.courseRequirementMatrix,
+    onTabChange: (tab: 'goalRequirement' | 'courseRequirement') => {
+      activeTalentMatrixTab.value = tab
+    },
+    onSmartImport: () => {
+      openTalentImportDialog()
+    },
+    onOpenAttainment: () => {
+      currentModule.value = '决策中心'
+      activeDecisionGroup.value = 'quality'
+      activeDecisionPage.value = 'outcome-analysis'
+      persistDecisionState()
+    }
+  })
+}
+watch(
+  [courseMatrixHost, activeTalentSectionMode, activeTalentMatrixTab, savedGraduationRequirementState, cmsProfessionalName, talentPlanCreated, talentPlanModules],
+  async () => {
+    await nextTick()
+    if (courseMatrixHost.value && activeTalentMatrixTab.value === 'courseRequirement' && activeTalentSectionMode.value === 'matrix-course-data') {
+      syncCourseMatrixMount()
+    }
+  },
+  { flush: 'post', deep: true }
+)
 const handleTalentLevelHostClick = (event: MouseEvent) => {
   const target = event.target instanceof Element ? event.target : null
-  if (target?.closest('[data-course-name-model], [data-open-course-model]')) openCourseModelPage()
+  const goalBtn = target?.closest('[data-open-course-goals]')
+  if (goalBtn && talentLevels.buildCourseGoalsUrl) {
+    openStandaloneView(talentLevels.buildCourseGoalsUrl(goalBtn, { plan: '智能建造工程专业培养方案' }))
+    return
+  }
+  if (target?.closest('[data-course-name-model]')) {
+    if (talentLevels.buildCourseWorkspaceUrl) {
+      openStandaloneView(talentLevels.buildCourseWorkspaceUrl())
+    } else {
+      openCourseModelPage()
+    }
+    return
+  }
+  if (target?.closest('[data-open-course-model]')) openCourseModelPage()
 }
 
 const openCourseModelPage = () => {
@@ -6886,6 +6991,7 @@ onMounted(() => {
   refreshSyncedTalentContent()
   window.addEventListener('storage', handleIndustryResearchStorage)
   window.addEventListener('talent-plan-levels-changed', handleTalentLevelsChanged)
+  window.addEventListener('course-support-matrix-changed', handleCourseMatrixChanged)
   updateAbilityLines()
   updateGraphLines()
   updateGraphAbilityLines()
@@ -6894,6 +7000,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (renpeiHandoffTimer !== undefined) window.clearTimeout(renpeiHandoffTimer)
   window.removeEventListener('talent-plan-levels-changed', handleTalentLevelsChanged)
+  window.removeEventListener('course-support-matrix-changed', handleCourseMatrixChanged)
   cancelJobMatching()
   cleanupPortraitCompetencyExplorer()
   document.body.classList.remove('portrait-competency-modal-open')
@@ -8841,12 +8948,8 @@ onBeforeUnmount(() => {
 
         <section v-if="currentModule === '人才方案管理'" class="canvas-card">
           <div v-if="renpeiHandoffToast" class="renpei-handoff-toast" role="status">{{ renpeiHandoffToast }}</div>
-          <TalentPlanWorkspace v-if="activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'" :mode="activeTalentSubsystem === 'results' ? 'results' : 'workbench'" :actor="{ id: 'local-professional-lead', name: '专业负责人', role: 'professional-lead' }" :identity-preview="true" @navigate="handleTalentPlanNavigate" @sync="handleTalentPlanSync" />
+          <TalentPlanWorkspace v-if="activeTalentSubsystem === 'ai' || activeTalentSubsystem === 'results'" :mode="activeTalentSubsystem === 'results' ? 'results' : 'workbench'" :actor="{ id: 'actor-zhangming', name: '张明', role: 'professional-lead' }" :identity-preview="true" @navigate="handleTalentPlanNavigate" @sync="handleTalentPlanSync" />
           <div v-else-if="activeTalentSubsystem === 'research'" class="talent-subsystem-page talent-research-page">
-            <header class="talent-subsystem-head">
-              <h2>人才培养方案调研</h2>
-            </header>
-
             <section
               v-if="!selectedResearchPlan"
               class="talent-research-home"
@@ -8858,15 +8961,17 @@ onBeforeUnmount(() => {
               >
                 <template v-if="!researchHasSearched">
                   <h3>人才培养方案调研</h3>
-                  <p>搜索全国优秀职业院校人培方案，支持按学校、专业和年份快速定位。</p>
+                  <p>搜索全国优秀院校人才培养方案，支持按学校、专业、技术方向和年份快速定位。</p>
                 </template>
                 <div class="research-master-search">
                   <input
                     v-model="researchSearchForm.keyword"
-                    placeholder="输入专业关键词如：智能建造、BIM、装配式建筑"
+                    aria-label="人才培养方案关键词"
+                    placeholder="输入学校或专业名称，如：智能建造、清华大学"
                     @keyup.enter="searchResearchPlans"
                   >
-                  <button type="button" @click="searchResearchPlans">✦ 开始调研</button>
+                  <button v-if="researchSearchForm.keyword" type="button" class="research-search-clear" aria-label="清空关键词" @click="researchSearchForm.keyword = ''">×</button>
+                  <button type="button" class="research-search-submit" @click="searchResearchPlans">✦ 开始调研</button>
                 </div>
               </div>
 
@@ -8900,7 +9005,7 @@ onBeforeUnmount(() => {
                       <dl>
                         <div><dt>年份</dt><dd>{{ plan.year }}</dd></div>
                         <div><dt>页数</dt><dd>{{ plan.pages }}页</dd></div>
-                        <div><dt>更新</dt><dd>{{ plan.updatedAt }}</dd></div>
+                        <div><dt>类别</dt><dd>{{ plan.category || plan.type }}</dd></div>
                       </dl>
                     </button>
                     <button
@@ -9158,71 +9263,59 @@ onBeforeUnmount(() => {
           ></div>
 
           <section
-            v-else-if="activeTalentSectionMode === 'matrix-goal-empty' || activeTalentSectionMode === 'matrix-goal-data' || activeTalentSectionMode === 'matrix-course-empty'"
+            v-else-if="activeTalentSectionMode === 'matrix-goal-empty' || activeTalentSectionMode === 'matrix-goal-data' || activeTalentSectionMode === 'matrix-course-empty' || activeTalentSectionMode === 'matrix-course-data'"
             class="talent-empty-matrix-page"
           >
-            <header class="talent-matrix-empty-header">
-              <div>
-                <button type="button" :class="{ active: activeTalentMatrixTab === 'goalRequirement' }" @click="activeTalentMatrixTab = 'goalRequirement'">培养目标与毕业要求支撑矩阵</button>
-                <button type="button" :class="{ active: activeTalentMatrixTab === 'courseRequirement' }" @click="activeTalentMatrixTab = 'courseRequirement'">课程与毕业要求支撑矩阵</button>
+            <div
+              v-if="activeTalentMatrixTab === 'courseRequirement' && activeTalentSectionMode === 'matrix-course-data'"
+              ref="courseMatrixHost"
+              class="csm-host"
+            ></div>
+            <template v-else>
+            <header class="csm-header talent-matrix-empty-header">
+              <ul class="csm-tabs" role="tablist" aria-label="支撑矩阵类型">
+                <li><button type="button" role="tab" :aria-selected="activeTalentMatrixTab === 'goalRequirement'" class="csm-tab" :class="{ active: activeTalentMatrixTab === 'goalRequirement' }" @click="activeTalentMatrixTab = 'goalRequirement'">培养目标与毕业要求支撑矩阵</button></li>
+                <li><button type="button" role="tab" :aria-selected="activeTalentMatrixTab === 'courseRequirement'" class="csm-tab" :class="{ active: activeTalentMatrixTab === 'courseRequirement' }" @click="activeTalentMatrixTab = 'courseRequirement'">课程与毕业要求支撑矩阵</button></li>
+              </ul>
+              <div class="csm-actions">
+                <button type="button" class="csm-btn csm-btn--ai" @click="openTalentImportDialog"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.2l1.4 4.1L13.5 6.8l-4.1 1.4L8 12.3l-1.4-4.1L2.5 6.8l4.1-1.5L8 1.2zM12.5 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z"/></svg><span class="csm-ai-text">智能导入</span></button>
               </div>
-              <button type="button" @click="openTalentImportDialog">✦ 智能导入</button>
             </header>
-            <div v-if="activeTalentSectionMode === 'matrix-goal-empty'" class="empty-state talent-matrix-empty-state">
-              <div class="empty-illustration">
-                <div class="hill"></div>
-                <div class="box">
-                  <span class="box-face front"></span>
-                  <span class="box-face side"></span>
-                  <span class="box-face top"></span>
+            <div v-if="activeTalentSectionMode === 'matrix-goal-empty'" class="csm-empty-wrap">
+              <div class="empty-state talent-matrix-empty-state" style="position:static;transform:none;min-height:0;">
+                <div class="empty-illustration">
+                  <div class="hill"></div>
+                  <div class="box">
+                    <span class="box-face front"></span>
+                    <span class="box-face side"></span>
+                    <span class="box-face top"></span>
+                  </div>
+                  <div class="plane"></div>
+                  <span class="tree tree-left"></span>
+                  <span class="tree tree-mid"></span>
+                  <span class="tree tree-right"></span>
                 </div>
-                <div class="plane"></div>
-                <span class="tree tree-left"></span>
-                <span class="tree tree-mid"></span>
-                <span class="tree tree-right"></span>
+                <p>请添加培养目标和毕业要求<br>然后设置支撑体系</p>
               </div>
-              <p>请添加培养目标和毕业要求<br>然后设置支撑体系</p>
             </div>
-            <div v-else-if="activeTalentSectionMode === 'matrix-course-empty' && !displayCourseSupportMatrix.length" class="empty-state talent-matrix-empty-state">
-              <div class="empty-illustration">
-                <div class="hill"></div>
-                <div class="box">
-                  <span class="box-face front"></span>
-                  <span class="box-face side"></span>
-                  <span class="box-face top"></span>
+            <div v-else-if="activeTalentSectionMode === 'matrix-course-empty'" class="csm-empty-wrap">
+              <div class="empty-state talent-matrix-empty-state" style="position:static;transform:none;min-height:0;">
+                <div class="empty-illustration">
+                  <div class="hill"></div>
+                  <div class="box">
+                    <span class="box-face front"></span>
+                    <span class="box-face side"></span>
+                    <span class="box-face top"></span>
+                  </div>
+                  <div class="plane"></div>
+                  <span class="tree tree-left"></span>
+                  <span class="tree tree-mid"></span>
+                  <span class="tree tree-right"></span>
                 </div>
-                <div class="plane"></div>
-                <span class="tree tree-left"></span>
-                <span class="tree tree-mid"></span>
-                <span class="tree tree-right"></span>
+                <p>请添加课程和毕业要求<br>然后设置支撑体系</p>
               </div>
-              <p>请添加课程和毕业要求<br>然后设置支撑体系</p>
             </div>
-            <div v-else-if="activeTalentMatrixTab === 'courseRequirement' && displayCourseSupportMatrix.length" class="talent-section-body full">
-              <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
-                <span>✓ 已由「人培智能修制定」同步课程与岗位能力支撑矩阵 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
-                <small v-if="displayCoverageSummary">核心能力覆盖率 {{ displayCoverageSummary.projectedPct }}%（{{ displayCoverageSummary.covered }}/{{ displayCoverageSummary.total }} 项 · 已确认 {{ displayCoverageSummary.confirmedRelations }} 条支撑关系）</small>
-              </div>
-              <div class="matrix-title"><strong>课程与岗位核心能力支撑矩阵</strong><span>H 强支撑 · M 中支撑 · L 弱支撑（由人培智能修制定微调并同步）</span></div>
-              <table class="talent-table talent-matrix-table">
-                <thead>
-                  <tr>
-                    <th>课程名称 \ 核心岗位</th>
-                    <th v-for="job in (displayCoverageSummary?.jobs || [])" :key="job.id">{{ job.name }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in displayCourseSupportMatrix" :key="row.code">
-                    <th><strong>{{ row.name }}</strong><span>{{ row.code }} · {{ row.credits }}学分 · {{ row.tag }}</span></th>
-                    <td v-for="cell in row.cells" :key="`${row.code}-${cell.jobId}`">
-                      <span v-if="cell.level" class="matrix-level-badge" :class="`lvl-${cell.level.toLowerCase()}`" :title="cell.abilityNames.join('、')">{{ cell.level }}（{{ cell.count }}项）</span>
-                      <span v-else class="matrix-level-empty">—</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-else class="talent-section-body full">
+            <div v-else class="csm-goal-scroll">
               <div v-if="syncedTalentContent" class="talent-sync-banner" role="status">
                 <span>✓ 已由「人培智能修制定」同步更新 · {{ syncedTalentContent.versionName }} › {{ syncedTalentContent.levelName }}</span>
               </div>
@@ -9232,6 +9325,7 @@ onBeforeUnmount(() => {
                 <tbody><tr v-for="row in displayMatrixRows" :key="row.code"><th><strong>{{ row.label }}</strong><span>{{ row.title }}</span></th><td v-for="goal in displayMatrixGoals" :key="`${row.code}-${goal}`"><span v-if="row.goals.includes(goal)" class="matrix-check">✓</span></td></tr></tbody>
               </table>
             </div>
+            </template>
           </section>
 
           <section v-else-if="activeTalentSectionMode === 'students-empty'" class="talent-empty-student-page">
@@ -9275,6 +9369,31 @@ onBeforeUnmount(() => {
               </template>
             </nav>
             <div v-if="isEngineGraphMode" class="engine-sidebar-footer">
+              <div
+                v-if="currentEngineContentMode === 'graph'"
+                class="engine-module-data-card"
+                role="group"
+                aria-label="模块数据状态"
+              >
+                <div class="engine-module-data-head">模块数据状态</div>
+                <button
+                  v-for="mod in PANORAMA_MODULE_CONTROLS"
+                  :key="mod.key"
+                  type="button"
+                  role="switch"
+                  class="engine-module-toggle"
+                  :class="{ 'is-on': panoramaModuleState[mod.key] }"
+                  :aria-checked="panoramaModuleState[mod.key]"
+                  :data-panorama-module-toggle="mod.key"
+                  @click="togglePanoramaModuleData(mod.key)"
+                >
+                  <span class="engine-module-label">
+                    <i class="engine-module-dot" :data-module="mod.key" aria-hidden="true"></i>
+                    <span>{{ mod.label }}</span>
+                  </span>
+                  <span class="engine-module-switch" aria-hidden="true"></span>
+                </button>
+              </div>
               <div class="engine-graph-state-bar" role="group" aria-label="图谱数据状态切换">
                 <button
                   type="button"

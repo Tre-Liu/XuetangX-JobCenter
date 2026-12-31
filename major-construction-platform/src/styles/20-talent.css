@@ -59,9 +59,124 @@
 }
 
 .engine-sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: calc(100% + 24px);
   margin: auto -12px 0;
-  padding: 14px 0 2px;
+  padding: 12px 0 2px;
+}
+
+.engine-module-data-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 8px 6px;
+  border: 1px solid #c3d3f4;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 2px 8px rgba(72, 102, 178, 0.08);
+}
+
+.engine-module-data-head {
+  padding: 0 2px 4px;
+  color: #5b709c;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.engine-module-toggle {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 0;
+  border-radius: 7px;
+  color: #4f6694;
+  font-size: 12px;
+  font-weight: 500;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.engine-module-toggle:hover {
+  background: rgba(86, 119, 255, 0.08);
+  color: #283f70;
+}
+
+.engine-module-toggle:focus-visible {
+  outline: 2px solid #5677ff;
+  outline-offset: 1px;
+}
+
+.engine-module-toggle.is-on {
+  color: #1f2e4d;
+  font-weight: 600;
+}
+
+.engine-module-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.engine-module-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #3d6bf3;
+}
+
+.engine-module-dot[data-module="industry"] {
+  background: #0f9e96;
+}
+
+.engine-module-dot[data-module="major"] {
+  background: #3d6bf3;
+}
+
+.engine-module-dot[data-module="course"] {
+  background: #8a55ee;
+}
+
+.engine-module-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  flex: 0 0 28px;
+  border-radius: 999px;
+  background: #c7d1e6;
+  transition: background-color 0.18s ease;
+}
+
+.engine-module-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(24, 42, 86, 0.22);
+  transition: transform 0.18s ease;
+}
+
+.engine-module-toggle.is-on .engine-module-switch {
+  background: linear-gradient(135deg, #4b73ff 0%, #6d5eff 100%);
+}
+
+.engine-module-toggle.is-on .engine-module-switch::after {
+  transform: translateX(12px);
 }
 
 .engine-graph-state-bar {
@@ -222,13 +337,23 @@ major-panorama .panorama-empty[hidden] {
 
 .talent-plan-empty-page,
 .talent-empty-course-page,
-.talent-empty-matrix-page,
 .talent-empty-student-page {
   position: relative;
   width: 100%;
   height: 100%;
   min-height: 100%;
   overflow: auto;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.talent-empty-matrix-page {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
   border-radius: 8px;
   background: #ffffff;
 }
@@ -495,28 +620,31 @@ major-panorama .panorama-empty[hidden] {
 }
 
 .talent-empty-matrix-page {
-  padding-top: 52px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding-top: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .talent-matrix-empty-header {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  z-index: 1;
-  min-height: 52px;
-  padding: 0 28px;
-  border-bottom: 1px solid #e7ecf4;
+  position: relative;
+  flex: 0 0 46px;
+  min-height: 46px;
+  padding: 0 32px;
+  border-bottom: 1px solid rgba(45, 74, 148, 0.07);
   background: #ffffff;
 }
 
 .talent-matrix-empty-header > div {
-  height: 52px;
+  height: 46px;
 }
 
 .talent-matrix-empty-header > div button {
   position: relative;
-  height: 52px;
+  height: 46px;
   padding: 0 4px;
   border: 0;
   color: #7a8498;
@@ -529,11 +657,12 @@ major-panorama .panorama-empty[hidden] {
 
 .talent-matrix-empty-header > div button.active::after {
   position: absolute;
-  right: 4px;
-  bottom: 0;
-  left: 4px;
+  left: 50%;
+  bottom: 6px;
+  width: 20px;
   height: 2px;
-  background: #2c6cff;
+  background: #306df2;
+  transform: translateX(-50%);
   content: "";
 }
 

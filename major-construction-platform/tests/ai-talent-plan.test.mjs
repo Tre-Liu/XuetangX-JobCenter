@@ -10,9 +10,9 @@ test('source snapshot retains all existing jobs, tasks, abilities and courses wi
  assert.ok(D.courses.every(c=>c.hours===null))
 })
 test('parsing is content based, preserves original text and handles varied section numbering',()=>{
- const text='一、专业名称\n智能建造工程\n二、专业代码\n240302\n六、培养目标及规格\n培养数字建造人才。\n七、课程设置\n建筑信息模型应用\n十二、毕业要求\n完成课程与实习。'
+ const text='一、专业名称及代码\n智能建造工程（240302）\n二、基本修业年限\n四年\n六、培养目标\n培养数字建造人才。\n七、课程设置及要求\n建筑信息模型应用\n十二、毕业要求及学位授予\n完成课程与实习。'
  const result=M.parseText(text)
- assert.equal(result.text,text); assert.match(result.chapters.goals,/数字建造人才/); assert.match(result.chapters.requirements,/完成课程/); assert.equal(result.recognized,5)
+ assert.equal(result.text,text); assert.match(result.chapters.nameCode,/智能建造工程/); assert.match(result.chapters.duration,/四年/); assert.match(result.chapters.goals,/数字建造人才/); assert.match(result.chapters.graduation,/完成课程/); assert.equal(result.recognized,5)
  assert.equal(M.parseText('没有章节的原始资料').recognized,0)
 })
 test('file validation rejects unsupported, empty and over-limit files',()=>{
@@ -25,9 +25,9 @@ test('draft cannot advance without a source, a job or a course',()=>{
  const d=M.createDraft('upload'); assert.ok(M.validateStep(d,1))
  d.source={text:'源正文',chapters:{},recognized:0}; assert.equal(M.validateStep(d,1),'')
  d.standardIds=[]; d.standardId=''; d.jobIds=[]; d.benchmarkIds=[]
- assert.ok(M.validateStep(d,1), '0 evidence must block Step 1')
  assert.ok(M.validateStep(d,2), '0 evidence must block Step 2')
- d.jobIds=[D.jobs[0].id]; assert.equal(M.validateStep(d,1),''); assert.equal(M.validateStep(d,2),'')
+ assert.ok(M.validateStep(d,3), '0 evidence must block Step 3')
+ d.jobIds=[D.jobs[0].id]; assert.equal(M.validateStep(d,2),''); assert.equal(M.validateStep(d,3),'')
 })
 test('matching creates candidates only; no candidate counts as confirmed coverage',()=>{
  const d=draft();d.relations=M.match(d)
@@ -48,8 +48,8 @@ test('coverage counts distinct valid abilities and never exceeds its denominator
 test('generation keeps uploaded content and selected jobs and courses, using actual credit totals',()=>{
  const d=draft();d.source={text:'原始原文',chapters:{goals:'原方案独有目标'},recognized:1}
  d.chapters=M.generate(d)
- assert.match(d.chapters.goals,/原方案独有目标/);assert.match(d.chapters.requirements,new RegExp(D.jobs[0].name))
- assert.ok(!M.chapterDefs(d).some(c=>c.id==='occupation')); assert.equal(d.chapters.occupation,undefined)
+ assert.match(d.chapters.goals,/原方案独有目标/);assert.match(d.chapters.specs,new RegExp(D.jobs[0].name))
+ assert.ok(M.chapterDefs(d).some(c=>c.id==='occupation')); assert.ok(d.chapters.occupation)
  for(const id of d.courseIds)assert.ok(d.chapters.courses.includes(D.courses.find(c=>c.id===id).name))
  assert.match(d.chapters.schedule,/学时待补充/)
 })
@@ -69,22 +69,33 @@ test('persistence validates corrupt state and independent result copies',()=>{
  assert.deepEqual(restored.draft.jobIds,[]);assert.deepEqual(restored.draft.courseIds,[])
 })
 test('exports escape untrusted text while preserving plain content and source metadata',()=>{
- const d=draft();d.chapters={name:'<img src=x onerror=alert(1)>',goals:'内容'}
+ const d=draft();d.chapters={nameCode:'<img src=x onerror=alert(1)>',goals:'内容'}
  const html=M.exportHtml(d);assert.ok(!html.includes('<img src=x'));assert.match(html,/&lt;img/);assert.match(html,/内容/)
 })
 
-test('only non-undergraduate levels have occupational orientation chapters and exports',()=>{
- const d=draft(); d.level='普通本科';d.chapters=M.generate(d);assert.doesNotMatch(M.exportHtml(d),/职业面向/);
- d.level='高职专科';d.chapters=M.generate(d);assert.ok(M.chapterDefs(d).some(c=>c.id==='occupation'));assert.ok(d.chapters.occupation)
+test('general undergraduate excludes occupational orientation while vocational bachelor and college include it',()=>{
+ const d=draft(); d.level='普通本科'; d.templateId='undergraduate-school'; d.chapters=M.generate(d)
+ assert.ok(!M.chapterDefs(d).some(c=>c.id==='occupation'))
+ assert.doesNotMatch(M.exportHtml(d),/职业面向/)
+ assert.ok(!M.buildChapterDiffs(d).quality)
+
+ d.level='职业本科'; d.templateId='vocational-bachelor'; d.chapters=M.generate(d)
+ assert.ok(M.chapterDefs(d).some(c=>c.id==='occupation')); assert.ok(d.chapters.occupation)
+ assert.match(d.chapters.graduation,/学位/)
+
+ d.level='高职专科'; d.templateId='vocational-2025'; d.chapters=M.generate(d)
+ assert.ok(M.chapterDefs(d).some(c=>c.id==='occupation')); assert.ok(d.chapters.occupation)
+ assert.doesNotMatch(d.chapters.graduation,/学士学位/)
 })
-test('engineering undergraduate template uses the 2024 graduation structure and traceable chapter rules',()=>{
- const d=draft();d.templateId='engineering-2024'
- assert.equal(M.engineeringOutcomes.length,11)
- const defs=M.chapterDefs(d);assert.ok(defs.some(c=>c.id==='support'));assert.ok(defs.some(c=>c.id==='students'))
- assert.ok(defs.some(c=>c.title==='评价与持续改进'));assert.ok(!defs.some(c=>c.title==='职业面向'))
- assert.match(M.chapterRules(d,'requirements').join(' '),/4.3/)
- const text=M.generate(d);assert.match(text.requirements,/工程与可持续发展/);assert.match(text.goals,/5年/)
- assert.match(text.courses,/15%/);assert.match(text.courses,/20%/);assert.doesNotMatch(text.courses,/至少.*30%/)
+test('legacy template IDs migrate cleanly to the three canonical templates',()=>{
+ const migEng=M.sanitize({version:1,draft:{...draft(),templateId:'engineering-2024',level:'普通本科'},results:[]}).draft
+ assert.equal(migEng.templateId,'undergraduate-school')
+ const migMod=M.sanitize({version:1,draft:{...draft(),templateId:'modular-vocational',level:'高职专科'},results:[]}).draft
+ assert.equal(migMod.templateId,'vocational-2025')
+ const defs=M.chapterDefs(migEng)
+ assert.ok(defs.some(c=>c.id==='overview')); assert.ok(defs.some(c=>c.id==='coreCourses'))
+ assert.ok(!defs.some(c=>c.id==='faculty')); assert.ok(!defs.some(c=>c.id==='occupation'))
+ assert.match(M.chapterRules(migEng,'requirements').join(' '),/指标点/)
 })
 test('regeneration reapplies existing citations without losing manual text or duplicating references',()=>{
  const d=draft();d.mode='standard';d.chapters=M.generate(d);M.insertReference(d,'goals','eng-goals')
@@ -125,13 +136,13 @@ test('confirming or rematching relations invalidates previously generated docume
  delete globalThis.HTMLElement;delete globalThis.customElements
 })
 test('imported duration, schedule and quality facts remain in generated documents',()=>{
- const d=draft();d.templateId='engineering-2024';d.source=M.parseText('一、修业年限\n基本学制四年。\n二、教学进程安排\n第一学期：语文108学时，数学144学时。\n三、质量保障\n原方案每学年开展一次课程评价。')
+ const d=draft();d.templateId='vocational-bachelor';d.source=M.parseText('一、基本修业年限\n基本学制四年。\n二、教学进程总体安排\n第一学期：语文108学时，数学144学时。\n三、质量保障\n原方案每学年开展一次课程评价。')
  d.chapters=M.generate(d);assert.match(d.chapters.duration,/基本学制四年/);assert.match(d.chapters.schedule,/语文108学时/);assert.match(d.chapters.quality,/每学年/)
  assert.match(M.exportHtml(d),/数学144学时/)
 })
-test('chapter parser recognizes the engineering template headings and detects original course hours',()=>{
- const result=M.parseText('05 学生发展与学业支持\n支持措施\n09 毕业要求支撑矩阵\n支撑表\n12 支持条件\n校内设施\n13 评价与持续改进\n年度评价')
- assert.equal(result.recognized,4);assert.equal(result.chapters.students,'支持措施');assert.equal(result.chapters.quality,'年度评价')
+test('chapter parser recognizes high-frequency database headings and detects original course hours',()=>{
+ const result=M.parseText('01 专业简介\n简介内容\n02 主干学科\n土木工程\n03 实施保障\n保障措施\n04 教学条件\n校内设施\n05 毕业要求及学位授予\n毕业说明')
+ assert.equal(result.recognized,5);assert.equal(result.chapters.overview,'简介内容');assert.equal(result.chapters.coreCourses,'土木工程');assert.equal(result.chapters.quality,'保障措施');assert.equal(result.chapters.graduation,'毕业说明')
  const d=draft();d.source={text:'第六学期：建筑信息模型应用48学时。'};const c=D.courses.find(c=>c.name==='建筑信息模型应用')
  assert.equal(M.courseHours(d,c),48)
  d.courseIds=[c.id];assert.match(M.generate(d).schedule,/48学时（原文识别/)

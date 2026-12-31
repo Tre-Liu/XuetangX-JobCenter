@@ -11,6 +11,7 @@ export function readShellRoute(){
  const hash=location.hash;
  if(hash==='#classes')return 'classes';
  if(hash.startsWith('#class/'))return loadVersions(getVersionStorage()).some(v=>`#class/${v.id}`===hash.split('?')[0])?'class':'classes';
+ if(hash.startsWith('#course-admin'))return 'course-admin';
  return 'workspace';
 }
 export function GlobalRail({view,onNavigate,onAssistant,onExport}){
@@ -20,6 +21,7 @@ export function GlobalRail({view,onNavigate,onAssistant,onExport}){
    <button aria-label="资源库" disabled><Icon name="resource" size={27}/><span>资源库</span></button>
    <button className={view==='workspace'?'active':''} aria-label="AI工作台" aria-current={view==='workspace'?'page':undefined} onClick={()=>onNavigate('workspace')}><Icon name="ai" size={27}/><span>AI工作台</span></button>
    <button aria-label="AI空间" disabled><Icon name="sparkle" size={27}/><span>AI空间</span></button>
+   <button className={view==='course-admin'?'active':''} aria-label="课程管理" aria-current={view==='course-admin'?'page':undefined} onClick={()=>onNavigate('course-admin')}><Icon name="course-admin" size={27}/><span>课程管理</span></button>
   </nav>
   <div className="rail-bottom"><button title="教学助手" aria-label="教学助手" onClick={onAssistant}><Icon name="robot" size={26}/></button><button title="导出项目草稿" aria-label="导出项目草稿" onClick={onExport}><Icon name="download" size={25}/></button><div className="rail-line"/><span>AI 课程</span></div>
  </aside>;

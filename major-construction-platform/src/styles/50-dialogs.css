@@ -2497,25 +2497,31 @@
 
 .talent-research-page {
   overflow: auto;
+  overscroll-behavior: contain;
   background:
-    radial-gradient(circle at 50% -8%, rgba(116, 238, 198, 0.16), transparent 28%),
+    radial-gradient(ellipse 60% 42% at 50% 18%, rgba(79, 124, 255, 0.1), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 78% 70%, rgba(116, 238, 198, 0.12), transparent 70%),
+    linear-gradient(rgba(64, 96, 170, 0.045) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(64, 96, 170, 0.045) 1px, transparent 1px) 0 0 / 32px 32px,
     #ffffff;
 }
 
 .talent-research-home {
   display: grid;
-  min-height: calc(100vh - 150px);
+  flex: 1 0 auto;
+  box-sizing: border-box;
   align-content: center;
   justify-items: center;
   gap: 34px;
-  padding: 48px 36px 70px;
+  padding: 40px 36px 72px;
 }
 
 .talent-research-search-card {
   display: grid;
-  width: min(860px, 72vw);
+  width: 100%;
+  max-width: 900px;
   justify-items: center;
-  gap: 16px;
+  gap: 14px;
   text-align: center;
 }
 
@@ -2534,16 +2540,20 @@
 }
 
 .talent-research-search-card h3 {
-  margin: 0;
-  color: #0f1b37;
-  font-size: 36px;
+  margin: 4px 0 0;
+  background: linear-gradient(120deg, #0f1b37 30%, #2f5fd8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 38px;
   font-weight: 900;
+  letter-spacing: 0.02em;
 }
 
 .talent-research-search-card p {
-  margin: 0;
+  margin: 0 0 14px;
   color: #65718b;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 /* Job detail follows the shared portrait specification. */

@@ -4536,7 +4536,8 @@ test('Vue manual entry opens the full talent plan demo sections', () => {
 
 test('Vue talent course names bind directly to the course model navigation', () => {
   assert.match(appVue, /@click="handleTalentLevelHostClick"\s+v-html="talentLevels\.courseHtml\(\)"/)
-  assert.match(appVue, /closest\('\[data-course-name-model\], \[data-open-course-model\]'\)\) openCourseModelPage\(\)/)
+  assert.match(appVue, /closest\('\[data-course-name-model\]'\)/)
+  assert.match(appVue, /talentLevels\.buildCourseWorkspaceUrl/)
 })
 
 test('static talent course names open the course model view', () => {
@@ -4551,7 +4552,7 @@ test('static talent course names open the course model view', () => {
   )
 
   harness.click('[data-course-name-model]')
-  assert.match(harness.openedUrl, /view=course-model/)
+  assert.match(harness.openedUrl, /ai-course\/index\.html#workspace$/)
 })
 
 test('talent plan demo is mocked from intelligent construction source materials', () => {
@@ -5305,7 +5306,14 @@ test('talent research subsystem supports search results and PDF preview in Vue a
   for (const source of [appSource, staticHtml]) {
     assert.match(source, /researchPlanResults/)
     assert.match(source, /talent-research-search-card/)
-    assert.match(source, /搜索全国优秀职业院校人培方案/)
+    assert.match(source, /搜索全国优秀院校人才培养方案/)
+    assert.match(source, /placeholder="输入学校或专业名称，如：智能建造、清华大学"/)
+    assert.doesNotMatch(source, /输入学校或专业名称，如：智能建造、沈阳建筑大学/)
+    assert.doesNotMatch(source, /research-hot-keywords/)
+    assert.doesNotMatch(source, /research-hot-chip/)
+    assert.doesNotMatch(source, /research-hot-label/)
+    assert.doesNotMatch(source, /applyResearchHotKeyword/)
+    assert.doesNotMatch(source, /data-research-hot-keyword/)
     assert.match(source, /搜索结果/)
     assert.match(source, /TalentPdfPreview|talent-pdf-preview/)
     assert.match(source, /openResearchPlanPreview/)
@@ -5317,6 +5325,8 @@ test('talent research subsystem supports search results and PDF preview in Vue a
   assert.doesNotMatch(appSource, /research-search-icon/)
   assert.doesNotMatch(staticHtml, /research-search-icon/)
   assert.doesNotMatch(stylesCss, /\.research-search-icon/)
+  assert.doesNotMatch(stylesCss, /\.research-hot-keywords/)
+  assert.doesNotMatch(stylesCss, /\.research-hot-chip/)
   assert.match(stylesCss, /talent-research-search-card/)
   assert.match(stylesCss, /pdf-preview-page/)
 })
@@ -5325,6 +5335,9 @@ test('talent research removes discovery copy and renders state-specific search l
   for (const source of [appSource, staticHtml]) {
     assert.doesNotMatch(source, /猜你想搜/)
     assert.doesNotMatch(source, /已收录 235 篇院校人才培养方案/)
+    assert.doesNotMatch(source, /全国院校人培方案库/)
+    assert.doesNotMatch(source, /research-hero-badge/)
+    assert.doesNotMatch(source, /talent-subsystem-head[\s\S]{0,80}人才培养方案调研/)
   }
 
   assert.match(
@@ -5341,6 +5354,7 @@ test('talent research removes discovery copy and renders state-specific search l
   assert.doesNotMatch(staticHtml, /data-research-suggestion/)
   assert.doesNotMatch(stylesCss, /\.research-suggestion-row/)
   assert.doesNotMatch(stylesCss, /\.research-count/)
+  assert.doesNotMatch(stylesCss, /\.research-hero-badge/)
 })
 
 test('talent research results use a compact full-width flat layout', () => {
@@ -5389,6 +5403,9 @@ test('talent compare and research reuse the same complete catalog', async () => 
   assert.ok(plans.some(p=>p.school==='沈阳建筑大学'))
   assert.match(appTalentIndustryData,/TalentPlanResearchData.plans/)
   assert.match(staticHtml,/const researchPlanResults = window.TalentPlanResearchData\?\.plans \|\| \[\]/)
+  const library = globalThis.TalentPlanResearchData.researchPlans
+  assert.ok(library.length >= 30)
+  assert.ok(library.every(p=>p.file&&p.school&&p.major&&p.pages>0))
 })
 
 test('talent compare report exposes all requested dimensions with no legacy editor', async () => {

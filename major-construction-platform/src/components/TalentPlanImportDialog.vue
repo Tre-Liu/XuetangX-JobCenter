@@ -107,6 +107,7 @@ import {
   talentGoalOverview,
   talentGoals
 } from '../app/talent-industry-data'
+import '../talent-plan/course-matrix.js'
 import {
   TALENT_IMPORT_MODULES,
   beginTalentImportReview,
@@ -137,6 +138,29 @@ const selectedModuleLabels = computed(() =>
     .filter((module) => props.modelValue.selectedModules.includes(module.key))
     .map((module) => module.label)
 )
+
+const courseMatrixPreview = computed(() => {
+  const api = (globalThis as unknown as {
+    CourseSupportMatrix?: {
+      getPreviewSample?: (
+        courses: unknown[],
+        requirements: unknown[],
+        limit?: number
+      ) => {
+        reqs: Array<{ code: string }>
+        rows: Array<{
+          code: string
+          name: string
+          cells: Array<{ code: string; level: string; maxWeight: number | null }>
+        }>
+      }
+    }
+  }).CourseSupportMatrix
+  if (api?.getPreviewSample) {
+    return api.getPreviewSample(talentCourses, graduationRequirements, 8)
+  }
+  return { reqs: [], rows: [] }
+})
 
 const updateState = (nextState: TalentImportDialogState) =>
   emit('update:modelValue', nextState)
@@ -340,21 +364,28 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="modelValue.activeModule === 'courseRequirementMatrix'">
-            <div class="talent-import-empty-preview">
-              <div class="empty-illustration" aria-hidden="true">
-                <div class="hill"></div>
-                <div class="box">
-                  <span class="box-face front"></span>
-                  <span class="box-face side"></span>
-                  <span class="box-face top"></span>
-                </div>
-                <div class="plane"></div>
-                <span class="tree tree-left"></span>
-                <span class="tree tree-mid"></span>
-                <span class="tree tree-right"></span>
-              </div>
-              <p>请添加课程和毕业要求<br>然后设置支撑体系</p>
-            </div>
+            <h3>课程与毕业要求支撑矩阵</h3>
+            <table v-if="courseMatrixPreview.rows.length" class="talent-import-matrix-table">
+              <thead>
+                <tr>
+                  <th>课程 \ 毕业要求</th>
+                  <th v-for="req in courseMatrixPreview.reqs" :key="req.code">{{ req.code }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in courseMatrixPreview.rows" :key="row.code">
+                  <th>{{ row.name }}</th>
+                  <td v-for="cell in row.cells" :key="`${row.code}-${cell.code}`">
+                    <span
+                      v-if="cell.level"
+                      class="csm-tag"
+                      :class="`csm-tag--${cell.level}`"
+                      style="width:22px;height:22px;font-size:12px;"
+                    >{{ cell.level }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </template>
           </section>
         </div>

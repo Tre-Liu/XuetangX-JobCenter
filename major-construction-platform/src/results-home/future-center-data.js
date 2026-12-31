@@ -2136,7 +2136,6 @@ R与SPSS实战｜数据清洗与缺失值规范处理、发酵批间一致性方
       addNode(course.id, 5, course.name, `${course.meta} · 编号 ${course.code} · 来源：内蒙古大学《生物制造专业教学计划表》`, {
         module: course.module || course.meta.split('·')[0].trim(),
       })
-      course.reqs.forEach(code => connect(`req:${code}`, course.id))
 
       // 解析课程教学单元与全部知识点
       const units = []
@@ -2164,12 +2163,17 @@ R与SPSS实战｜数据清洗与缺失值规范处理、发酵批间一致性方
         addNode(objId, 6, `课程目标${uIdx + 1}`, desc, {
           courseId: course.id,
           objectiveIndex: uIdx,
-          unitName: unit.name,
         })
         connect(course.id, objId)
         allObjectiveSummaries.push(`${course.name} · 课程目标${uIdx + 1}：${unit.name}`)
         return objId
       })
+      if (course.reqs.length && objIds.length) {
+        const pairCount = Math.max(course.reqs.length, objIds.length)
+        for (let i = 0; i < pairCount; i++) {
+          connect(`req:${course.reqs[i % course.reqs.length]}`, objIds[i % objIds.length])
+        }
+      }
 
       // 课程目标 <-> 知识点 多对多关联（每个知识点归属主教学单元目标，并协同支撑同课程相关目标）
       let kpIndex = 0
@@ -2188,7 +2192,6 @@ R与SPSS实战｜数据清洗与缺失值规范处理、发酵批间一致性方
               courseId: course.id,
               primaryObjectiveId: primaryObjId,
               unitIndex: uIdx,
-              unitName: unit.name,
               level: itemIdx === 0 ? 1 : 2,
             }
           )

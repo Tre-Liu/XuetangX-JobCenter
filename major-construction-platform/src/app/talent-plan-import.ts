@@ -21,6 +21,7 @@ export type TalentPlanSectionMode =
   | 'matrix-goal-empty'
   | 'matrix-goal-data'
   | 'matrix-course-empty'
+  | 'matrix-course-data'
   | 'students-empty'
 
 export const TALENT_IMPORT_MODULES: ReadonlyArray<{
@@ -32,7 +33,7 @@ export const TALENT_IMPORT_MODULES: ReadonlyArray<{
   { key: 'requirements', label: '毕业要求', countLabel: '8组 / 30项' },
   { key: 'courses', label: '课程管理', countLabel: '74' },
   { key: 'goalRequirementMatrix', label: '培养目标与毕业要求支撑矩阵', countLabel: '11 × 8' },
-  { key: 'courseRequirementMatrix', label: '课程与毕业要求支撑矩阵', countLabel: '暂无数据' }
+  { key: 'courseRequirementMatrix', label: '课程与毕业要求支撑矩阵', countLabel: '74门 × 30项' }
 ]
 
 export interface TalentImportDialogState {
@@ -70,7 +71,7 @@ export const createFilledTalentPlanModules = (): TalentPlanModuleAvailability =>
   requirements: true,
   courses: true,
   goalRequirementMatrix: true,
-  courseRequirementMatrix: false
+  courseRequirementMatrix: true
 })
 
 export const createTalentImportDialogState = (): TalentImportDialogState => ({
@@ -151,6 +152,7 @@ export const createTalentPlanImportTransition = (
     || modules.requirements
     || modules.courses
     || modules.goalRequirementMatrix
+    || modules.courseRequirementMatrix
   return createTalentPlanTransition(talentPlanCreated, modules, '培养目标')
 }
 
@@ -175,7 +177,11 @@ export const resolveTalentPlanSectionMode = (
   if (section === '毕业要求') return hasTalentPlanModule(talentPlanCreated, modules, 'requirements') ? 'requirements-data' : 'requirements-empty'
   if (section === '课程管理') return hasTalentPlanModule(talentPlanCreated, modules, 'courses') ? 'courses-data' : 'courses-empty'
   if (section === '学生管理') return 'students-empty'
-  if (matrixTab === 'courseRequirement') return 'matrix-course-empty'
+  if (matrixTab === 'courseRequirement') {
+    return hasTalentPlanModule(talentPlanCreated, modules, 'courseRequirementMatrix')
+      ? 'matrix-course-data'
+      : 'matrix-course-empty'
+  }
   return hasTalentPlanModule(talentPlanCreated, modules, 'goalRequirementMatrix')
     ? 'matrix-goal-data'
     : 'matrix-goal-empty'

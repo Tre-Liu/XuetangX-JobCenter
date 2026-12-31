@@ -288,8 +288,12 @@ export const talentCourses = [
   ["B260034", "创新创业实践", "", "教务处、各学院", "2", "第二课堂", "第8学期", "3"],
   ["B260035", "综合素养", "", "相关单位", "2", "第二课堂", "第8学期", "2"]
 ]
-type ResearchPlan = { id: string; name: string; year: string; school: string; major: string; type: string; pages: number; updatedAt: string; keywords?: string[]; summary: string }
-export const researchPlanResults = (globalThis as typeof globalThis & { TalentPlanResearchData: { plans: ResearchPlan[] } }).TalentPlanResearchData.plans
+type ResearchPlan = { id: string; name: string; year: string; school: string; major: string; type: string; pages: number; updatedAt?: string; category?: string; file?: string; fileName?: string; sourceUrl?: string; keywords?: string[]; tags?: string[]; summary: string }
+type ResearchCatalog = { plans: ResearchPlan[]; researchPlans?: ResearchPlan[] }
+const researchGlobals = globalThis as typeof globalThis & { TalentPlanResearchData: ResearchCatalog }
+const researchCatalog = researchGlobals.TalentPlanResearchData
+export const researchPlanResults = researchGlobals.TalentPlanResearchData.plans
+export const researchLibraryPlans = researchCatalog.researchPlans ?? researchCatalog.plans
 export const compareModules = [
   {
     name: '培养目标',

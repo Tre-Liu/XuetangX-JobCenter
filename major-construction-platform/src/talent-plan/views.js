@@ -8,19 +8,20 @@
  const empty=text=>`<div class="tp-empty">${icon('file',30)}<p>${e(text)}</p></div>`
  const header=(title,desc,actions='')=>`<div class="tp-section-head"><div><h2>${title}</h2>${desc?`<p>${desc}</p>`:''}</div><div class="tp-actions">${actions}</div></div>`
  const stamp=date=>date?new Date(date).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):''
- const template=d=>M.templates.find(t=>t.id===d.templateId)||M.templates[0]
+ const template=(d,state)=>{const list=M.allTemplates?M.allTemplates(d,state):M.templates;return list.find(t=>t.id===d.templateId)||list[0]}
 
  const steps=[
-  { id: 1, title: '汇聚依据', sub: '底稿与三大参考依据' },
-  { id: 2, title: '诊断与修订蓝图', sub: '三维差距与增量审批' },
-  { id: 3, title: '溯源精修与发布', sub: '逐条采纳并同步成果' }
+  { id: 1, title: '选择修订底稿', sub: '基础信息与底稿来源' },
+  { id: 2, title: '确认参考依据', sub: '标准、岗位与标杆方案' },
+  { id: 3, title: '诊断与修订蓝图', sub: '三维差距与增量审批' },
+  { id: 4, title: '溯源精修与发布', sub: '逐条采纳并同步成果' }
  ]
  const stepLabel = n => (steps.find(x => x.id === n) || steps[0]).title
 
- const stepper = d => `<nav class="tp-stepper tp-stepper-3" aria-label="人培修制定步骤">${steps.map(st=>{
+ const stepper = d => `<nav class="tp-stepper tp-stepper-4" aria-label="人培修制定步骤">${steps.map(st=>{
   const current = d.step === st.id
   const done = d.step > st.id
-  const disabled = st.id > (d.maxStep || d.step) && !(st.id === 3 && d.generated)
+  const disabled = st.id > (d.maxStep || d.step) && !(st.id === 4 && d.generated)
   return `<button type="button" data-tp-step="${st.id}" class="${current?'active':done?'done':''}" aria-current="${current?'step':'false'}" ${disabled?'disabled':''}>
    <span>${done?icon('check',15):st.id}</span>
    <div><strong>${st.title}</strong><small>${st.sub}</small></div>
@@ -51,7 +52,7 @@
  }
 
  const cardHeader=(label,tone,id,name)=>`<div class="tp-plan-card-head">${badge(label,tone)}${button('delete-plan','删除','link tp-delete-plan',`data-id="${e(id)}" aria-label="删除${e(label)}：${e(name)}"`)}</div>`
- const recordFieldNames={title:'修订标题',version:'适用版本',content:'修订内容',name:'名称',status:'状态',sourcePlanId:'来源方案',planId:'培养方案',jobId:'岗位',courseId:'课程',abilityIds:'支撑能力',confirmed:'已确认',manual:'人工维护',reason:'确认依据',confirmedAt:'确认时间',code:'课程代码',credits:'学分',semester:'开课学期',college:'开课单位',type:'类别',templateId:'章节框架',standardId:'参考依据',fileName:'文件名称',recognized:'识别章节数'}
+ const recordFieldNames={title:'修订标题',version:'适用版本',content:'修订内容',name:'名称',status:'状态',classType:'培养班型',sourcePlanId:'来源方案',planId:'培养方案',jobId:'岗位',courseId:'课程',abilityIds:'支撑能力',confirmed:'已确认',manual:'人工维护',reason:'确认依据',confirmedAt:'确认时间',code:'课程代码',credits:'学分',semester:'开课学期',college:'开课单位',type:'类别',templateId:'章节框架',standardId:'参考依据',fileName:'文件名称',recognized:'识别章节数'}
  const recordText=(value,s,field='')=>{
   if(value==null||value==='')return '未填写'
   if(typeof value==='boolean')return value?'是':'否'
@@ -61,7 +62,7 @@
   if(field==='jobId')return D.jobs.find(j=>j.id===value)?.name||'岗位信息已不可用'
   if(field==='courseId')return M.courseCatalog(M.planById?.(s?.state||{},s?.recordDialog?.planId)||{}).find(c=>c.id===value)?.name||'课程信息已不可用'
   if(field==='abilityIds')return D.jobs.flatMap(j=>j.abilities).find(a=>a.id===value)?.name||'能力信息已不可用'
-  if(field==='templateId')return M.templates.find(t=>t.id===value)?.name||'章节框架已不可用'
+  if(field==='templateId')return (M.allTemplates?M.allTemplates(null,s?.state):M.templates).find(t=>t.id===value)?.name||'章节框架已不可用'
   if(field==='standardId')return M.references.find(r=>r.id===value)?.title||'参考依据已不可用'
   if(field==='confirmedAt')return recordTime(value)
   if(value==='existing'||/^(?:plan|result)-[a-z0-9]+-/.test(String(value)))return M.planById?.(s?.state||{},value)?.name||'关联方案已不可用'
@@ -69,10 +70,17 @@
  }
  const activityType=type=>(M.activityTypes||[]).find(x=>x.id===type)?.label||type||'方案操作'
  const activityTitle=x=>x.action||x.title||activityType(x.type)
- const actorName=actor=>M.actorLabel?M.actorLabel(actor):actor?.name||'未记录'
+ const actorName=actor=>{
+  const raw=M.actorLabel?M.actorLabel(actor):actor?.name||'未记录'
+  if(raw==='专业负责人')return '张明'
+  if(raw==='专业成员')return '陈思远'
+  return raw
+ }
  const defaultActivityActors=['张明','陈思远','林静怡','周建华','李文博','赵晓峰']
  const activityActorName=x=>{
   const raw=x?.actor?.name
+  if(raw==='专业负责人')return '张明'
+  if(raw==='专业成员')return '陈思远'
   if(raw&&raw!=='未记录')return raw
   const seed=String(x?.id||x?.at||x?.action||x?.title||'0')
   let hash=0;for(let i=0;i<seed.length;i++)hash=(hash*31+seed.charCodeAt(i))>>>0
@@ -86,81 +94,139 @@
   if(!keyword)return list
   return list.filter(row=>[row.action,row.module,row.object,row.detail,activityActorName(row),M.actorLabel?.(row.actor),M.roleLabel?.(row.actor?.role),JSON.stringify(row.before??''),JSON.stringify(row.after??'')].join(' ').toLowerCase().includes(keyword))
  }
- const activityPreview=x=>`<li class="tp-activity-preview"><span class="tp-activity-dot" aria-hidden="true"></span><div><strong>${e(activityTitle(x))}</strong>${x.object?`<p>${e(recordText(x.object))}</p>`:''}<small><span>${e(activityActorName(x))}</span><time datetime="${e(x.at||'')}">${e(recordTime(x.at))}</time></small></div></li>`
+ const activityPreview=x=>`<li class="tp-activity-preview"><span class="tp-activity-label">最近</span><strong>${e(activityTitle(x))}</strong><small><span>${e(activityActorName(x))}</span><time datetime="${e(x.at||'')}">${e(recordTime(x.at))}</time></small></li>`
  const cardActions=(s,id,primary)=>{
   const name=M.planById?.(s.state,id)?.name||''
-  return `<div class="tp-card-actions">${primary}${button('open-revisions','修订记录','link tp-revision-trigger',`data-id="${e(id)}" aria-label="查看${e(name)}的修订记录"`)}</div>`
+  return `<div class="tp-card-actions">${primary}<span class="tp-card-links">${button('open-revisions','修订记录','link tp-revision-trigger',`data-id="${e(id)}" aria-label="查看${e(name)}的修订记录"`)}${button('open-activity','操作记录','link',`data-id="${e(id)}" aria-label="查看${e(name)}的全部操作记录"`)}</span></div>`
  }
  const cardRecords=(s,id)=>{
   const activity=planActivity(s,id).slice(0,1),name=M.planById?.(s.state,id)?.name||''
-  return `<section class="tp-card-records" aria-label="${e(name)}的操作记录"><div class="tp-card-activity-head"><h4>最近操作</h4>${button('open-activity','查看更多','link',`data-id="${e(id)}" aria-label="查看更多${e(name)}的操作记录"`)}</div>${activity.length?`<ol class="tp-activity-preview-list">${activity.map(activityPreview).join('')}</ol>`:'<p class="tp-card-records-empty">暂无操作记录</p>'}</section>`
+  return `<section class="tp-card-records" aria-label="${e(name)}的最近操作">${activity.length?`<ol class="tp-activity-preview-list">${activity.map(activityPreview).join('')}</ol>`:'<p class="tp-card-records-empty">暂无操作记录</p>'}</section>`
+ }
+ const cardProgress=step=>{const n=Math.max(1,Math.min(steps.length,step||1));return `<div class="tp-card-step"><div class="tp-card-progress"><span style="width:${Math.round(n/steps.length*100)}%"></span></div><small>${n}/${steps.length}</small></div>`}
+
+ const cardClassTypeControl=item=>{
+  const current=String(item.classType||'普通班').trim()||'普通班'
+  const options=M.classTypeOptions?M.classTypeOptions(item.year,current):['普通班','现代学徒制班','订单班','中外合作班','卓越工程师班','专升本班']
+  return `<div class="tp-card-class-row"><label class="tp-card-class-field"><span class="tp-card-class-label">培养班型</span><select class="tp-card-class-select" data-plan-class-type="${e(item.id)}" aria-label="${e(item.name)}的培养班型">${options.map(opt=>`<option value="${e(opt)}" ${opt===current?'selected':''}>${e(opt)}</option>`).join('')}</select></label></div>`
  }
 
- /* ================= 0. 极简工作台 ================= */
+ /* ================= 0. 工作台 ================= */
  const home=s=>{
   const d=s.state.draft,drafts=s.state.drafts||[],results=s.state.results||[]
-  const bmCount=(root.TalentPlanResearchData?.plans||[]).length
-  return `<div class="tp-home tp-home-v2">
-   <section class="tp-hero-banner">
-    <div class="tp-hero-main">
-     <div class="tp-hero-eyebrow">${icon('spark',15)} 3 步依据驱动 · 零门槛修制定闭环</div>
-     <h1>人培智能修制定工作台</h1>
-     <p>以 <strong>📘 标准文件</strong>、<strong>📊 产业数据</strong>、<strong>🏛️ 其他人培</strong> 三大依据交叉驱动，默认预载本校现行方案与区域高需岗位，先看 AI 诊断蓝图，再逐条溯源精修并同步至建设成果。</p>
-     <div class="tp-hero-cta">
-      ${button('start-round','＋ 开始新一轮人培修制定 '+icon('arrow',16),'primary large')}
-      ${button('start-blank','从空白 / 国标新建','tp-btn-subtle large')}
-      ${button('results',icon('layers',16)+' 查看归档与建设成果','tp-btn-ghost')}
-     </div>
-    </div>
-    <div class="tp-hero-pillars" aria-label="三大参考依据概览">
-     <div class="tp-pillar standard"><span>📘 标准文件</span><strong>${M.references.length} 项权威标准</strong><small>国标 / 工程认证 / 支持上传校标</small></div>
-     <div class="tp-pillar industry"><span>📊 产业数据</span><strong>${D.jobs.length} 个产业岗位</strong><small>直连产教模型 · 默认带出 Top 3</small></div>
-     <div class="tp-pillar benchmark"><span>🏛️ 其他人培</span><strong>${bmCount} 份标杆方案</strong><small>直连调研比对库 · 支持上传他校</small></div>
-    </div>
-   </section>
-
-   ${header('我的草稿与归档','展示各方案当前所在步骤与已挂载三大依据点亮状态，点击即可继续编辑或查看修订审计。')}
-   <div class="tp-plan-grid">
-    ${d?`<article class="tp-plan-card is-active-draft">
-     ${cardHeader(`Step ${d.step} · ${stepLabel(d.step)}`,'blue',d.id,d.name)}
+  const getYear=plan=>M.planYear?M.planYear(plan):(String(plan?.year??'').match(/(\d{4})/)?.[1]||String(plan?.name??'').match(/(20\d{2}|19\d{2})/)?.[1]||'')
+  const entries=[]
+  if(d){
+   const year=getYear(d),classType=d.classType||'普通班'
+   entries.push({kind:'active',id:d.id,name:d.name,year,classType,html:`<article class="tp-plan-card is-active-draft">
+     ${cardHeader(`进行中 · ${stepLabel(d.step)}`,'blue',d.id,d.name)}
      <h3>${e(d.name)}</h3>
-     <p class="tp-card-meta-line">${e(d.year)}级 · ${e(d.level)} · ${M.isBlankMode(d)?'从零新建':'基于底稿修订'} · 更新于 ${stamp(d.updatedAt)}</p>
-     ${evidencePills(d)}
-     <div class="tp-card-progress"><span style="width:${Math.round(d.step/3*100)}%"></span></div>
-     ${cardActions(s,d.id,button('resume','继续编辑 '+icon('arrow',14),'primary sm'))}
+     <p class="tp-card-meta-line">${e(year||d.year||'未标注')}级 · ${e(d.level)} · 更新于 ${stamp(d.updatedAt)}</p>
+     ${cardClassTypeControl({id:d.id,name:d.name,year,classType})}
+     ${cardProgress(d.step)}
+     ${cardActions(s,d.id,button('resume','继续编辑','primary sm'))}
      ${cardRecords(s,d.id)}
-    </article>`:''}
-    ${drafts.slice().reverse().map(x=>`<article class="tp-plan-card">
-     ${cardHeader(`Step ${x.step||1} · ${stepLabel(x.step||1)}`,'blue',x.id,x.name)}
-     <h3>${e(x.name)}</h3>
-     <p class="tp-card-meta-line">${e(x.year)}级 · ${e(x.level)} · 更新于 ${stamp(x.updatedAt)}</p>
-     ${evidencePills(x)}
-     <div class="tp-card-progress"><span style="width:${Math.round((x.step||1)/3*100)}%"></span></div>
-     ${cardActions(s,x.id,button('resume','继续编辑','link',`data-id="${e(x.id)}"`))}
-     ${cardRecords(s,x.id)}
-    </article>`).join('')}
-    ${!s.state.existingPlanHidden?`<article class="tp-plan-card existing">
-     ${cardHeader('本校现行方案','','existing',D.existing.name)}
+    </article>`})
+  }
+  if(!s.state.existingPlanHidden){
+   const year=getYear(D.existing),classType=s.state.existingClassType||D.existing.classType||'普通班'
+   entries.push({kind:'existing',id:'existing',name:D.existing.name,year,classType,html:`<article class="tp-plan-card existing">
+     ${cardHeader('现行方案','existing','existing',D.existing.name)}
      <h3>${e(D.existing.name)}</h3>
-     <p class="tp-card-meta-line">${e(D.existing.level)} · ${D.courses.length} 门教务课程 · 可作为默认底稿一键开启修订</p>
-     <div class="tp-ev-lights"><span class="tp-ev-light standard on">📘 自动匹配国标</span><span class="tp-ev-light industry on">📊 Top 3 岗位</span><span class="tp-ev-light benchmark on">🏛️ 标杆推荐</span></div>
-     ${cardActions(s,'existing',button('start-round','以此底稿开始修制定 '+icon('arrow',14),'link'))}
+     <p class="tp-card-meta-line">${e(D.existing.level)} · ${D.courses.length} 门教务课程</p>
+     ${cardClassTypeControl({id:'existing',name:D.existing.name,year,classType})}
+     ${cardActions(s,'existing',button('start-round','以此为底稿修订','sm','data-from="existing"'))}
      ${cardRecords(s,'existing')}
-    </article>`:''}
-    ${results.slice(-3).reverse().map(x=>`<article class="tp-plan-card archived">
-     ${cardHeader('已归档成果','green',x.id,x.name)}
+    </article>`})
+  }
+  drafts.slice().reverse().forEach(x=>{
+   const year=getYear(x),classType=x.classType||'普通班'
+   entries.push({kind:'draft',id:x.id,name:x.name,year,classType,html:`<article class="tp-plan-card">
+     ${cardHeader(`草稿 · ${stepLabel(x.step||1)}`,'',x.id,x.name)}
+     <h3>${e(x.name)}</h3>
+     <p class="tp-card-meta-line">${e(year||x.year||'未标注')}级 · ${e(x.level)} · 更新于 ${stamp(x.updatedAt)}</p>
+     ${cardClassTypeControl({id:x.id,name:x.name,year,classType})}
+     ${cardProgress(x.step||1)}
+     ${cardActions(s,x.id,button('resume','继续编辑','sm',`data-id="${e(x.id)}"`))}
+     ${cardRecords(s,x.id)}
+    </article>`})
+  })
+  results.slice(-3).reverse().forEach(x=>{
+   const year=getYear(x),classType=x.classType||'普通班'
+   entries.push({kind:'archived',id:x.id,name:x.name,year,classType,html:`<article class="tp-plan-card archived">
+     ${cardHeader('已归档','green',x.id,x.name)}
      <h3>${e(x.name)}</h3>
      <p class="tp-card-meta-line">${e(x.level)} · 归档于 ${stamp(x.savedAt)}</p>
-     ${evidencePills(x)}
-     ${cardActions(s,x.id,button('view-result','查看归档','link',`data-id="${e(x.id)}"`))}
+     ${cardClassTypeControl({id:x.id,name:x.name,year,classType})}
+     ${cardActions(s,x.id,button('view-result','查看归档','sm',`data-id="${e(x.id)}"`))}
      ${cardRecords(s,x.id)}
-    </article>`).join('')}
+    </article>`})
+  })
+  const total=entries.length
+  const groupMap=new Map()
+  for(const item of entries){
+   const key=item.year||'other'
+   if(!groupMap.has(key))groupMap.set(key,{key,year:item.year,label:item.year?`${item.year}年`:'其他年份',items:[]})
+   groupMap.get(key).items.push(item)
+  }
+  const yearGroups=[...groupMap.values()].sort((a,b)=>{
+   if(a.key==='other')return 1
+   if(b.key==='other')return -1
+   return Number(b.year)-Number(a.year)
+  })
+  const activeYear=s.yearFilter&&yearGroups.some(g=>g.key===s.yearFilter)?s.yearFilter:''
+  const visibleGroups=activeYear?yearGroups.filter(g=>g.key===activeYear):yearGroups
+  const collapsedYears=s.collapsedYears||{}
+  return `<div class="tp-home tp-home-v2 tp-home-lark">
+   <header class="tp-lark-head tp-lark-hero">
+    <div class="tp-lark-head-main">
+     <h1>人培智能修制定工作台</h1>
+     <p>汇聚本校方案与产业岗位，由 AI 生成修订蓝图，确认后同步至建设成果。</p>
+     <div class="tp-actions tp-lark-hero-cta">
+      ${button('start-round','开始修订 '+icon('arrow',16),'primary large')}
+      ${button('results',icon('layers',16)+' 查看建设成果','tp-btn-ghost large')}
+     </div>
+    </div>
+    <div class="tp-lark-hero-art" aria-hidden="true">
+     <svg viewBox="0 0 240 168" fill="none">
+      <rect x="44" y="18" width="132" height="132" rx="12" fill="#fff" stroke="#d1dffd"/>
+      <rect x="62" y="40" width="64" height="8" rx="4" fill="#3370ff"/>
+      <rect x="62" y="60" width="96" height="6" rx="3" fill="#e1eaff"/>
+      <rect x="62" y="74" width="80" height="6" rx="3" fill="#e1eaff"/>
+      <rect x="62" y="88" width="90" height="6" rx="3" fill="#e1eaff"/>
+      <rect x="62" y="110" width="40" height="18" rx="4" fill="#f0f4ff" stroke="#bacefd"/>
+      <rect x="150" y="70" width="70" height="70" rx="12" fill="#3370ff"/>
+      <path d="m185 86 4.5 11.5L201 102l-11.5 4.5L185 118l-4.5-11.5L169 102l11.5-4.5Z" fill="#fff"/>
+      <circle cx="30" cy="42" r="6" fill="#bacefd"/><circle cx="212" cy="34" r="4" fill="#bacefd"/>
+     </svg>
+    </div>
+   </header>
+
+   <div class="tp-lark-section-head">
+    <div class="tp-lark-section-title"><h2>我的方案</h2><span>${total}</span></div>
+    ${yearGroups.length?`<div class="tp-year-filters" role="tablist" aria-label="按年份筛选方案">
+     <button type="button" role="tab" aria-selected="${activeYear===''}" class="tp-year-filter-btn ${activeYear===''?'active':''}" data-tp="filter-year" data-year=""><span>全部</span><small>${total}</small></button>
+     ${yearGroups.map(g=>`<button type="button" role="tab" aria-selected="${activeYear===g.key}" class="tp-year-filter-btn ${activeYear===g.key?'active':''}" data-tp="filter-year" data-year="${e(g.key)}"><span>${e(g.label)}</span><small>${g.items.length}</small></button>`).join('')}
+    </div>`:''}
    </div>
-   <div class="tp-workflow-note">${icon('link',16)}<span>1 汇聚依据</span><i>→</i><span>2 AI 诊断与修订蓝图</span><i>→</i><span>3 溯源精修与同步发布</span></div>
+   ${total?`<div class="tp-year-groups">${visibleGroups.map(g=>{
+    const collapsed=!activeYear&&!!collapsedYears[g.key]
+    return `<section class="tp-year-group ${collapsed?'is-collapsed':''}" data-year-group="${e(g.key)}" aria-label="${e(g.label)}培养方案">
+     <div class="tp-year-group-head">
+      <button type="button" class="tp-year-toggle" data-tp="toggle-year-group" data-year="${e(g.key)}" aria-expanded="${!collapsed}">
+       <span class="tp-year-caret" aria-hidden="true">▾</span>
+       <strong class="tp-year-title">${e(g.label)}</strong>
+       <span class="tp-year-count">${g.items.length} 份方案</span>
+      </button>
+      <span class="tp-year-rule" aria-hidden="true"></span>
+     </div>
+     ${collapsed?'':`<div class="tp-plan-grid">${g.items.map(item=>item.html).join('')}</div>`}
+    </section>`
+   }).join('')}</div>`:empty('暂无培养方案，点击上方“开始修订”创建方案')}
   </div>`
  }
 
- /* ================= Step 1：汇聚依据 ================= */
+ /* ================= Step 1：选择修订底稿 ================= */
  const field=(label,key,value,type='text')=>`<label class="tp-field"><span>${label}</span><input type="${type}" data-field="${key}" value="${e(value)}" ${type==='number'?'min="1" max="8"':''}></label>`
  const selectField=(label,key,value,options)=>`<label class="tp-field"><span>${label}</span><select data-field="${key}" aria-label="${label}"><option value="" ${options.some(o=>o.value===value)?'':'selected'} disabled>请选择${label}</option>${options.map(o=>`<option value="${e(o.value)}" ${o.value===value?'selected':''}>${e(o.label)}</option>`).join('')}</select></label>`
 
@@ -168,145 +234,145 @@
   const d = s.state.draft
   const defs = M.chapterDefs(d)
   const audit = M.parseAudit(d)
-  const standards = M.allStandards(d)
-  const selStdIds = new Set(d.standardIds || [])
-  const jobs = M.selectedJobs(d)
-  const coreAbilityCount = M.allCoreAbilities(d).length
-  const benchmarks = M.benchmarkCatalog(d)
-  const selBmIds = new Set(d.benchmarkIds || [])
   const mode = d.sourceMode || (M.isBlankMode(d) ? 'blank' : d.source?.isExisting ? 'existing' : 'upload')
+  const sourceOptions = [
+   { mode: 'existing', title: '本校现行方案', desc: '沿用当前专业现行培养方案，自动解析章节与教务课程' },
+   { mode: 'upload', title: '上传旧版文档', desc: '上传本地 PDF / DOCX / TXT 培养方案并自动识别章节' },
+   { mode: 'blank', title: '从零新建', desc: '不使用旧底稿，按所选章节框架与下一步参考依据直接生成初稿' }
+  ]
 
-  return `<div class="tp-stage tp-step1">
-   <div class="tp-identity-bar" role="region" aria-label="方案身份胶囊条">
-    <div class="tp-identity-summary" title="${e(`${d.name} · ${d.code} · ${d.level} · ${d.year}级 ${d.years}年制 · ${d.region} · ${template(d).name}(${defs.length}章)`)}">
-     <span class="tp-id-badge">方案身份</span>
+  return `<div class="tp-stage tp-step1 tp-step1-lark">
+   <div class="tp-identity-bar" role="region" aria-label="方案基础信息">
+    <div class="tp-identity-summary" title="${e(`${d.name} · ${d.code} · ${d.level} · ${d.classType||'普通班'} · ${d.year}级 ${d.years}年制 · ${d.region} · ${template(d,s.state).name}(${defs.length}章)`)}">
      <strong>${e(d.name)}</strong>
-     <span class="tp-id-sep">·</span><span>${e(d.code||'未选专业')}</span>
-     <span class="tp-id-sep">·</span><span>${e(d.level)}</span>
-     <span class="tp-id-sep">·</span><span>${e(d.year)}级 ${d.years}年制</span>
-     <span class="tp-id-sep">·</span><span>${e(d.region)}</span>
-     <span class="tp-id-framework"><span class="tp-id-sep">·</span><span>${e(template(d).name)}(${defs.length}章)</span></span>
+     <span class="tp-id-meta">${e(d.level)} · ${e(d.classType||'普通班')} · ${e(d.year)}级 ${d.years}年制 · ${e(d.region)} · ${e(template(d,s.state).name)}(${defs.length}章)</span>
     </div>
     <div class="tp-identity-actions">
-     ${button('open-info-drawer',icon('sliders',14)+' 调整基础信息','sm')}
-     ${button('manage-chapters',icon('layers',14)+' 管理章节','sm')}
+     ${button('open-info-drawer',icon('sliders',14)+' 基础信息','sm tp-btn-ghost')}
+     ${button('manage-chapters',icon('layers',14)+' 管理章节','sm tp-btn-ghost')}
     </div>
    </div>
 
-   <section class="tp-source-strip" aria-label="本校修订底稿">
-    <div class="tp-source-strip-head">
-     <div class="tp-source-title">
-      <span class="tp-strip-tag">底稿来源</span>
-      <h3>本校修订底稿</h3>
-      <small>选择从本校现行方案起手、上传本地旧版文档，或从空白零起草</small>
-     </div>
-     <div class="tp-seg-control" role="tablist" aria-label="底稿来源切换">
-      <button type="button" role="tab" aria-selected="${mode==='existing'}" class="${mode==='existing'?'active':''}" data-tp="source-mode" data-mode="existing">已载入本校现有方案</button>
-      <button type="button" role="tab" aria-selected="${mode==='upload'}" class="${mode==='upload'?'active':''}" data-tp="source-mode" data-mode="upload">上传本地旧版 (PDF/DOCX/TXT)</button>
-      <button type="button" role="tab" aria-selected="${mode==='blank'}" class="${mode==='blank'?'active':''}" data-tp="source-mode" data-mode="blank">从零新建</button>
+   <section class="tp-lark-block tp-step1-source" aria-label="修订底稿">
+    <div class="tp-lark-block-head">
+     <div>
+      <h3>选择修订底稿</h3>
+      <p class="tp-step-desc">选择已有方案作为修订底稿，或从零起草后在下一步配置参考依据。</p>
      </div>
     </div>
-    <div class="tp-source-strip-body">
+    <div class="tp-source-cards" role="tablist" aria-label="底稿来源切换">
+     ${sourceOptions.map(opt=>{
+      const active = mode === opt.mode
+      return `<button type="button" role="tab" aria-selected="${active}" class="tp-source-card ${active?'active':''}" data-tp="source-mode" data-mode="${opt.mode}">
+       <span class="tp-source-radio" aria-hidden="true"></span>
+       <div class="tp-source-card-body">
+        <strong>${opt.title}</strong>
+        <small>${opt.desc}</small>
+       </div>
+      </button>`
+     }).join('')}
+    </div>
+    <div class="tp-source-detail">
      ${mode==='blank' ? `
-      <div class="tp-source-blank-note">
-       <span>${icon('spark',18)}</span>
-       <div><strong>当前为「从零新建」模式（无本校旧底稿）</strong><p>AI 将直接依据下方勾选的标准文件、产业岗位与标杆人培，为您生成全新建设规划蓝图与带溯源初稿。</p></div>
-      </div>
+      <div class="tp-source-blank-note"><p>不使用旧底稿，进入下一步确认参考依据后，AI 将依据所选章节框架（${defs.length} 章）、标准文件、产业岗位与标杆方案直接生成初稿。</p></div>
      ` : (d.source?.text ? `
       <div class="tp-source-parsed">
        <div class="tp-source-parsed-main">
-        <span class="tp-ok-pill">${icon('check',14)} 已解析就绪</span>
+        <span class="tp-ok-pill">${icon('check',14)} 已解析</span>
         <strong>${e(d.source.fileName)}</strong>
-        <span class="tp-parsed-stat">已识别 <b>${audit.recognizedCount}</b> 章 · 匹配 <b>${audit.matchedCourses.length}</b> 门教务课 · ${d.source.text.length.toLocaleString()} 字</span>
+        <span class="tp-parsed-stat">${audit.recognizedCount} 章 · ${audit.matchedCourses.length} 门课程</span>
        </div>
        <div class="tp-source-parsed-ops">
         ${mode==='upload' ? `<label class="tp-btn sm tp-inline-file">重新上传<input type="file" accept=".pdf,.docx,.txt" data-upload hidden></label>` : ''}
-        ${button('open-parse-audit',icon('file',14)+' 校对解析结果','sm primary-outline')}
+        ${button('open-parse-audit','校对解析结果','sm link')}
        </div>
       </div>
      ` : `
       <label class="tp-dropzone tp-dropzone-compact ${s.busy?'busy':''}" data-dropzone>
        <input type="file" accept=".pdf,.docx,.txt" data-upload ${s.busy?'disabled':''}>
-       <span class="tp-upload-icon">${icon('upload',22)}</span>
-       <div><strong>${s.busy?e(s.progress||'正在读取正文…'):'点击上传或拖拽本地旧版人才培养方案（PDF / DOCX / TXT，最大 30 MB）'}</strong><small>上传后自动识别章节结构与教务课程，支持展开侧抽屉逐项校对</small></div>
+       <span class="tp-upload-icon">${icon('upload',20)}</span>
+       <div><strong>${s.busy?e(s.progress||'正在读取正文…'):'点击或拖拽上传旧版人才培养方案'}</strong><small>支持 PDF / DOCX / TXT，最大 30 MB</small></div>
       </label>
      `)}
     </div>
    </section>
+  </div>`
+ }
 
-   <div class="tp-evidence-section-title">
-    <h3>三大参考依据<span>自由多选组合，三色溯源贯穿诊断与精修全程</span></h3>
+ /* ================= Step 2：确认参考依据 ================= */
+ const evidence = s => {
+  const d = s.state.draft
+  const stdCount = (d.standardIds || []).length
+  const jobs = M.selectedJobs(d)
+  const coreAbilityCount = M.allCoreAbilities(d).length
+  const benchmarks = M.benchmarkCatalog(d)
+  const selBmIds = new Set(d.benchmarkIds || [])
+  const maxBm = M.MAX_BENCHMARKS || 3
+  const mode = d.sourceMode || (M.isBlankMode(d) ? 'blank' : d.source?.isExisting ? 'existing' : 'upload')
+
+  return `<div class="tp-stage tp-step2-evidence tp-step1-lark">
+   <div class="tp-identity-bar" role="region" aria-label="底稿与标准摘要">
+    <div class="tp-identity-summary">
+     <strong>${e(d.name)}</strong>
+     <span class="tp-id-meta">底稿：${e(mode==='blank'?'从零新建':(d.source?.fileName||'本校现行方案'))}</span>
+    </div>
+    <span class="tp-auto-std" title="国家专业教学标准与认证标准按专业自动匹配，生成时自动引用">${icon('check',14)} 标准文件已按专业自动匹配 ${stdCount} 项</span>
    </div>
 
-   <div class="tp-evidence-grid">
-    <!-- 📘 标准文件卡 -->
-    <section class="tp-ev-card standard" aria-label="标准文件依据">
-     <header>
-      <div class="tp-ev-card-title"><span class="tp-ev-icon">📘</span><div><h4>标准文件</h4><small>合规红线 · 国标与认证条款</small></div></div>
-      <span class="tp-ev-count">已选 ${selStdIds.size} 项</span>
-     </header>
-     <div class="tp-ev-list">
-      ${standards.map(r=>`<label class="tp-ev-item ${selStdIds.has(r.id)?'selected':''}">
-       <input type="checkbox" data-std-check="${e(r.id)}" ${selStdIds.has(r.id)?'checked':''}>
-       <div class="tp-ev-item-body">
-        <strong>${e(r.title)}</strong>
-        <small>${e(r.source)} · ${e(r.year||'最新')} · ${e(r.kind||'标准')}</small>
-       </div>
-       ${r.custom ? button('remove-custom-std','×','icon sm',`data-id="${e(r.id)}" aria-label="移除${e(r.title)}"`) : ''}
-      </label>`).join('')}
+   <section class="tp-lark-block tp-lark-evidence" aria-label="参考依据">
+    <div class="tp-lark-block-head">
+     <div>
+      <h3>确认参考依据</h3>
+      <p class="tp-step-desc">系统已自动匹配专业标准与推荐岗位，可按需增减岗位或对标院校方案。</p>
      </div>
-     <footer>
-      <label class="tp-btn sm tp-ev-action-btn">＋ 上传校标/教学标准<input type="file" accept=".pdf,.docx,.txt" data-upload-standard hidden></label>
-     </footer>
-    </section>
+    </div>
+    <div class="tp-evidence-grid">
+     <section class="tp-ev-card industry" aria-label="产业数据依据">
+      <header>
+       <div class="tp-ev-card-title"><h4>产业数据</h4><small>对接的核心岗位</small></div>
+       <span class="tp-ev-count">${jobs.length} 个岗位 · ${coreAbilityCount} 项能力</span>
+      </header>
+      <div class="tp-ev-list">
+       ${jobs.length ? jobs.map(j=>`<div class="tp-ev-job-row">
+        <button type="button" class="tp-ev-job-main" data-tp="job-detail" data-id="${e(j.id)}" title="查看典型工作任务与核心能力">
+         <strong>${e(j.name)}</strong>
+         <small>${M.jobCoreAbilities(j).length} 项核心能力</small>
+        </button>
+        ${button('remove-job','×','icon sm',`data-id="${e(j.id)}" aria-label="移除${e(j.name)}"`)}
+       </div>`).join('') : `<div class="tp-ev-empty">暂未选择岗位</div>`}
+      </div>
+      <footer>
+       ${button('open-jobs-drawer',`调整岗位`,'sm link')}
+       ${button('refresh-industry-jobs',icon('refresh',13)+' 从产教模型刷新','sm link tp-link-muted')}
+      </footer>
+     </section>
 
-    <!-- 📊 产业数据卡 -->
-    <section class="tp-ev-card industry" aria-label="产业数据依据">
-     <header>
-      <div class="tp-ev-card-title"><span class="tp-ev-icon">📊</span><div><h4>产业数据</h4><small>产教模型 · 区域高需岗</small></div></div>
-      <span class="tp-ev-count">已选 ${jobs.length} 岗 · ${coreAbilityCount} 项能力</span>
-     </header>
-     <div class="tp-ev-list">
-      ${jobs.length ? jobs.map(j=>`<div class="tp-ev-job-row">
-       <button type="button" class="tp-ev-job-main" data-tp="job-detail" data-id="${e(j.id)}" title="点击查看典型工作任务与核心能力">
-        <strong>${e(j.name)}</strong>
-        <small>${e(j.group||j.occupation)} · ${(j.tasks||[]).length} 项任务 · ${M.jobCoreAbilities(j).length} 项核心能力</small>
-       </button>
-       ${button('remove-job','×','icon sm',`data-id="${e(j.id)}" aria-label="移除${e(j.name)}"`)}
-      </div>`).join('') : `<div class="tp-ev-empty">暂未选择产业岗位，点击下方按钮从产教模型刷新或展开挑选</div>`}
-     </div>
-     <footer>
-      ${button('open-jobs-drawer',`展开调整岗位 (${M.allJobs(d).length})`,'sm tp-ev-action-btn')}
-      ${button('refresh-industry-jobs',icon('refresh',13)+' 从产教模型刷新','sm link')}
-     </footer>
-    </section>
-
-    <!-- 🏛️ 其他人培卡 -->
-    <section class="tp-ev-card benchmark" aria-label="其他人培依据">
-     <header>
-      <div class="tp-ev-card-title"><span class="tp-ev-icon">🏛️</span><div><h4>其他人培</h4><small>方案调研/比对标杆库</small></div></div>
-      <span class="tp-ev-count">已选 ${selBmIds.size}/${M.MAX_BENCHMARKS||3} 份</span>
-     </header>
-     ${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'<div class="tp-ev-limit-tip" role="status">已达 3 份上限，可先取消一份再换选</div>':''}
-     <div class="tp-ev-list">
-      ${benchmarks.map(b=>{
-       const checked = selBmIds.has(b.id)
-       const limitLocked = !checked && selBmIds.size >= (M.MAX_BENCHMARKS || 3)
-       return `<label class="tp-ev-item ${checked?'selected':''} ${limitLocked?'is-limit-locked':''}">
-        <input type="checkbox" data-bm-check="${e(b.id)}" ${checked?'checked':''} ${limitLocked?'disabled':''}>
-        <div class="tp-ev-item-body">
-         <strong>${e(b.school)} · ${e(b.major)}</strong>
-         <small>${e(b.year||'2025')}版 · ${e(b.type)} · ${e((b.summary||'').slice(0,32))}</small>
-        </div>
-        ${b.custom ? button('remove-custom-bm','×','icon sm',`data-id="${e(b.id)}" aria-label="移除${e(b.name)}"`) : ''}
-       </label>`
-      }).join('')}
-     </div>
-     <footer>
-      <label class="tp-btn sm tp-ev-action-btn ${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'is-disabled':''}" title="${selBmIds.size>=(M.MAX_BENCHMARKS||3)?'已达 3 份上限，请先取消一份再上传':'上传本地他校人培方案'}">＋ 上传他校人培<input type="file" accept=".pdf,.docx,.txt" data-upload-benchmark hidden></label>
-     </footer>
-    </section>
-   </div>
+     <section class="tp-ev-card benchmark" aria-label="其他人培依据">
+      <header>
+       <div class="tp-ev-card-title"><h4>其他人培</h4><small>对标院校方案，最多 ${maxBm} 份</small></div>
+       <span class="tp-ev-count">已选 ${selBmIds.size}/${maxBm} 份</span>
+      </header>
+      ${selBmIds.size>=maxBm?`<div class="tp-ev-limit-tip" role="status">已达 ${maxBm} 份上限，可先取消一份再换选</div>`:''}
+      <div class="tp-ev-list">
+       ${benchmarks.map(b=>{
+        const checked = selBmIds.has(b.id)
+        const limitLocked = !checked && selBmIds.size >= maxBm
+        return `<label class="tp-ev-item ${checked?'selected':''} ${limitLocked?'is-limit-locked':''}" title="${e(b.summary||'')}">
+         <input type="checkbox" data-bm-check="${e(b.id)}" ${checked?'checked':''} ${limitLocked?'disabled':''}>
+         <div class="tp-ev-item-body">
+          <strong>${e(b.school)} · ${e(b.major)}</strong>
+          <small>${e(b.year||'2025')}版 · ${e(b.type)}</small>
+         </div>
+         ${b.custom ? button('remove-custom-bm','×','icon sm',`data-id="${e(b.id)}" aria-label="移除${e(b.name)}"`) : ''}
+        </label>`
+       }).join('')}
+      </div>
+      <footer>
+       <label class="tp-btn sm link tp-ev-action-btn ${selBmIds.size>=maxBm?'is-disabled':''}" title="${selBmIds.size>=maxBm?`已达 ${maxBm} 份上限，请先取消一份再上传`:'上传本地他校人培方案'}">＋ 上传他校方案<input type="file" accept=".pdf,.docx,.txt" data-upload-benchmark hidden></label>
+      </footer>
+     </section>
+    </div>
+   </section>
   </div>`
  }
 
@@ -534,11 +600,6 @@
   const inert = applying ? 'inert' : ''
   const lockedSet = new Set([...(d.editedChapterIds||[]), ...(d.lockedChapterIds||[])])
 
-  // Categorize chapters into Key Revised vs Conventional Kept
-  const keyChapters = defs.filter(x => (d.chapterDiffs?.[x.id]||[]).length > 0 || lockedSet.has(x.id))
-  const keptChapters = defs.filter(x => !keyChapters.some(k => k.id === x.id))
-  const showKept = !!s.showKeptChapters || keptChapters.some(x => x.id === c.id)
-
   // View mode: 'diff' | 'compare' | 'rich' (supports legacy editing/compare flags for tests)
   let viewMode = s.editorView || (s.editing ? 'rich' : s.compare ? 'compare' : 'diff')
   if (blankMode && viewMode === 'compare') viewMode = 'diff'
@@ -562,7 +623,7 @@
    <div class="tp-editor-top" ${inert}>
     <div class="tp-editor-top-info">
      <div class="tp-editor-top-title">
-      <span class="tp-eyebrow-pill">${readonly?'归档版本':'Step 3'}</span>
+      <span class="tp-eyebrow-pill">${readonly?'归档版本':'Step 4'}</span>
       <h2>${e(d.name)}</h2>
      </div>
      <p>${e(d.level)} · ${defs.length} 章 · ${cov.total>0?`岗课覆盖率 <b>${cov.projectedPct}%</b>（${cov.projectedCovered}/${cov.total}）`:'标准与标杆体系驱动'} · 已采纳 ${acceptedDiffCount}/${allDiffItems.length} 处</p>
@@ -575,20 +636,17 @@
    </div>
 
    <div class="tp-editor-layout" ${inert}>
-    <!-- 左栏：重点修订章节 vs 常规沿用章节 -->
+    <!-- 左栏：按章节顺序导航 -->
     <nav class="tp-chapter-nav" aria-label="培养方案章节导航">
-     <div class="tp-chap-nav-head"><strong>章节导航</strong>${!readonly?button('manage-chapters','管理章节','link sm'):''}</div>
-     <div class="tp-chap-group-label">重点修订章节 <span>${keyChapters.length}</span></div>
-     ${keyChapters.map(x=>`<button type="button" data-chapter="${e(x.id)}" class="tp-chap-btn is-key ${c.id===x.id?'selected':''}" aria-current="${c.id===x.id?'page':'false'}">
-      <span class="tp-chap-title">${e(x.title)}</span>
-      ${chapterBadge(x)}
-     </button>`).join('')}
-     ${keptChapters.length ? `
-      <button type="button" class="tp-chap-fold-toggle" data-tp="toggle-kept-chapters" aria-expanded="${showKept}">
-       <span>常规沿用章节 (${keptChapters.length})</span><span class="tp-fold-arrow" aria-hidden="true">${showKept?'▾':'▸'}</span>
-      </button>
-      ${showKept ? `<div class="tp-chap-kept-list">${keptChapters.map(x=>`<button type="button" data-chapter="${e(x.id)}" class="tp-chap-btn is-kept ${c.id===x.id?'selected':''}" aria-current="${c.id===x.id?'page':'false'}"><span class="tp-chap-title">${e(x.title)}</span></button>`).join('')}</div>` : ''}
-     ` : ''}
+     <div class="tp-chap-nav-head"><strong>章节导航</strong>${!readonly?button('manage-chapters','管理章节','link sm'):`<span>${defs.length} 章</span>`}</div>
+     ${defs.map((x, idx) => {
+      const hasUpdates = (d.chapterDiffs?.[x.id] || []).length > 0 || lockedSet.has(x.id)
+      return `<button type="button" data-chapter="${e(x.id)}" class="tp-chap-btn ${hasUpdates ? 'is-key' : 'is-kept'} ${c.id === x.id ? 'selected' : ''}" aria-current="${c.id === x.id ? 'page' : 'false'}">
+       <span class="tp-chap-num">${String(idx + 1).padStart(2, '0')}</span>
+       <span class="tp-chap-title">${e(x.title)}</span>
+       ${chapterBadge(x)}
+      </button>`
+     }).join('')}
     </nav>
 
     <!-- 中栏：修订画布 -->
@@ -670,6 +728,8 @@
   const d = s.state.draft
   const majors = M.majorOptions(d)
   const majorCode = majors.some(m => m.code === d.code && m.name === d.major) ? d.code : ''
+  const currentClassType = d.classType || '普通班'
+  const classOptions = M.classTypeOptions ? M.classTypeOptions(M.planYear ? M.planYear(d) : d.year, currentClassType) : ['普通班','现代学徒制班','订单班','中外合作班','卓越工程师班','专升本班']
   return `<div class="tp-overlay" data-overlay><section class="tp-drawer" role="dialog" aria-modal="true" aria-label="调整方案基础信息" tabindex="-1">
    <header><div>${badge('方案身份设置','blue')}<h2>调整基础信息</h2></div>${button('close-overlay','×','icon','aria-label="关闭"')}</header>
    <div class="tp-drawer-body">
@@ -679,6 +739,7 @@
       ${field('适用年级','year',d.year)}
       <label class="tp-field"><span>学历层次</span><select data-field="level" aria-label="学历层次">${['普通本科','职业本科','高职专科','中职'].map(x=>`<option ${d.level===x?'selected':''}>${x}</option>`).join('')}</select></label>
      </div>
+     <label class="tp-field"><span>培养班型</span><select data-field="classType" aria-label="培养班型">${classOptions.map(x=>`<option value="${e(x)}" ${currentClassType===x?'selected':''}>${e(x)}</option>`).join('')}</select></label>
      <div class="tp-grid-2">
       ${selectField('专业名称','major',majorCode,majors.map(m=>({value:m.code,label:m.name+'（'+m.code+'）'})))}
       <label class="tp-field"><span>专业代码</span><input type="text" data-field="code" aria-label="专业代码" value="${e(d.code)}" readonly></label>
@@ -688,8 +749,8 @@
       ${selectField('服务区域','region',d.region,(root.TalentPlanStandards?.regions||[]).map(x=>({value:x,label:x})))}
      </div>
      ${field('专业建设方向','direction',d.direction)}
-     <label class="tp-field"><span>章节编写框架</span><select data-field="templateId" aria-label="章节编写框架">${M.templates.filter(t=>M.undergraduate(d)?t.level==='本科':t.level!=='本科').map(t=>`<option value="${t.id}" ${d.templateId===t.id?'selected':''}>${t.name} · ${t.version}</option>`).join('')}</select></label>
-     <p class="tp-muted">${e(template(d).note)}</p>
+     <label class="tp-field"><span>章节编写框架</span><select data-field="templateId" aria-label="章节编写框架">${(M.allTemplates?M.allTemplates(d,s.state):M.templates).map(t=>`<option value="${t.id}" ${d.templateId===t.id?'selected':''}>${e(t.name)} · ${e(t.version)}（${t.chapters.length}章）</option>`).join('')}</select></label>
+     <p class="tp-muted">${e(template(d,s.state).note)}</p>
     </div>
    </div>
    <footer class="tp-drawer-foot"><span>修改即时保存并刷新智能推荐</span>${button('close-overlay','完成','primary')}</footer>
@@ -714,14 +775,14 @@
     <h3>二、已匹配教务课程（${audit.matchedCourses.length} 门）</h3>
     <div class="tp-audit-courses">
      ${audit.matchedCourses.slice(0,24).map(c=>`<span><b>${e(c.code)}</b> ${e(c.name)} · ${c.credits}分</span>`).join('') || '<p class="tp-muted">暂未匹配到同名教务课程</p>'}
-     ${audit.matchedCourses.length>24 ? `<small class="tp-muted">另有 ${audit.matchedCourses.length-24} 门已匹配课程，可在 Step 2 完整课表中查看</small>` : ''}
+     ${audit.matchedCourses.length>24 ? `<small class="tp-muted">另有 ${audit.matchedCourses.length-24} 门已匹配课程，可在 Step 3 完整课表中查看</small>` : ''}
     </div>
     <h3>三、未匹配课程项 / 待人工核对</h3>
     <div class="tp-audit-unmatched">
      ${audit.unmatchedItems.length ? audit.unmatchedItems.map(line=>`<p>• ${e(line)}</p>`).join('') : '<p class="tp-muted">底稿课程条目已全部与教务课程库完成对齐，无未匹配异常项。</p>'}
     </div>
    </div>
-   <footer class="tp-drawer-foot"><span>如有缺漏章节，进入 Step 2/3 将由 AI 依据参考资料自动补齐</span>${button('close-overlay','确认无误','primary')}</footer>
+   <footer class="tp-drawer-foot"><span>如有缺漏章节，进入后续步骤将由 AI 依据参考资料自动补齐</span>${button('close-overlay','确认无误','primary')}</footer>
   </section></div>`
  }
 
@@ -877,7 +938,9 @@
   const d = s.state.draft
   const pm = s.publishModal
   const levelsApi = root.TalentPlanLevels
-  const curVer = levelsApi?.currentVersion?.() || { id: 'v2026', name: '2026版本', levels: [{ id: 'v2026-general', name: '普通班' }, { id: 'v2026-apprentice', name: '现代学徒制班' }] }
+  const versions = Array.isArray(levelsApi?.getState?.()?.versions) ? levelsApi.getState().versions : []
+  const matchedVer = versions.find(v => v.name === pm.versionName)
+  const curVer = matchedVer || levelsApi?.currentVersion?.() || { id: 'v2026', name: '2026版本', levels: [{ id: 'v2026-general', name: '普通班' }, { id: 'v2026-apprentice', name: '现代学徒制班' }] }
   const levelOptions = curVer.levels || []
   const cov = M.computeCoverage(d)
   const formatLevelOpt = l => (l.type && l.type !== l.name) ? `${l.name}（${l.type}）` : l.name
@@ -931,8 +994,24 @@
  }
  const chapterDialog=s=>{
   if(!s.managingChapters||s.viewResult)return ''
-  const rows=M.chapterDefs(s.state.draft)
-  return `<div class="tp-overlay"><section class="tp-dialog tp-outline-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-outline-title" tabindex="-1"><header><div><h2 id="tp-outline-title">管理章节</h2><p class="tp-muted">调整本方案目录，正文随草稿保存；移除章节后保留原文，支持恢复。</p></div>${button('close-chapters','×','icon','aria-label="关闭章节管理"')}</header><div class="tp-outline-add"><label class="tp-field"><span>新增章节名称</span><input data-new-chapter maxlength="80" placeholder="填写章节名称" aria-label="新增章节名称"></label>${button('add-chapter','＋ 新增章节','primary')}</div><div class="tp-dialog-scroll">${rows.map((c,i)=>`<div class="tp-outline-row"><span>${i+1}</span><input value="${e(c.title)}" data-chapter-title="${e(c.id)}" aria-label="第${i+1}章名称" maxlength="80"><div>${button('move-chapter','↑','','data-id="'+e(c.id)+'" data-offset="-1" aria-label="上移'+e(c.title)+'" '+(i===0?'disabled':''))}${button('move-chapter','↓','','data-id="'+e(c.id)+'" data-offset="1" aria-label="下移'+e(c.title)+'" '+(i===rows.length-1?'disabled':''))}${button('remove-chapter','移除','link','data-id="'+e(c.id)+'" aria-label="移除'+e(c.title)+'" '+(rows.length===1?'disabled':''))}</div></div>`).join('')}${(s.state.draft.removedChapters||[]).length?`<h3>已移除章节</h3>${s.state.draft.removedChapters.map(c=>`<div class="tp-outline-row"><span></span><span>${e(c.title)}</span>${button('restore-chapter','恢复','link',`data-id="${e(c.id)}"`)}</div>`).join('')}`:''}</div><footer><span>章节调整即时保存</span>${button('close-chapters','完成','primary')}</footer></section></div>`
+  const d=s.state.draft
+  const creating=s.creatingCustomTemplate||null
+  const allTpls=M.allTemplates?M.allTemplates(d,s.state):M.templates
+  const rows=creating?creating.chapters:M.chapterDefs(d,s.state)
+  const activeTpl=template(d,s.state)
+  const tplTags=allTpls.map(t=>{
+   const active=!creating&&d.templateId===t.id
+   const btn=`<button type="button" class="tp-outline-tpl-btn ${active?'active':''}" data-tp="select-template" data-id="${e(t.id)}" aria-pressed="${active}"><span>${e(t.name)}</span><small>${t.chapters.length}章</small></button>`
+   return t.custom?`<span class="tp-outline-tpl-chip ${active?'active':''}">${btn}<button type="button" class="tp-outline-tpl-del" data-tp="delete-custom-template" data-id="${e(t.id)}" aria-label="删除模板${e(t.name)}" title="删除此自定义模板">×</button></span>`:btn
+  }).join('')
+  const createBtn=`<button type="button" class="tp-outline-tpl-btn tp-outline-tpl-create ${creating?'active':''}" data-tp="start-custom-template" aria-pressed="${!!creating}"><span>＋ 自定义模板</span><small>新建空白</small></button>`
+  const note=creating?'新建空白自定义模板：请添加章节并填写模板名称，点击「完成」后将自动保存为新的模板标签。':(activeTpl.note||'')
+  const customNameRow=creating?`<div class="tp-outline-custom-name"><label class="tp-field"><span>模板名称</span><input data-custom-tpl-name maxlength="40" value="${e(creating.name)}" placeholder="填写模板名称（留空自动命名为自定义模板）" aria-label="自定义模板名称"></label>${creating.error?`<p class="tp-outline-error" role="alert">${e(creating.error)}</p>`:''}</div>`:''
+  const listHtml=creating
+   ?(rows.length?rows.map((c,i)=>`<div class="tp-outline-row"><span>${i+1}</span><input value="${e(c.title)}" data-custom-chapter-title="${e(c.id)}" aria-label="第${i+1}章名称" maxlength="80"><div>${button('move-chapter','↑','','data-id="'+e(c.id)+'" data-offset="-1" aria-label="上移'+e(c.title)+'" '+(i===0?'disabled':''))}${button('move-chapter','↓','','data-id="'+e(c.id)+'" data-offset="1" aria-label="下移'+e(c.title)+'" '+(i===rows.length-1?'disabled':''))}${button('remove-chapter','移除','link','data-id="'+e(c.id)+'" aria-label="移除'+e(c.title)+'"')}</div></div>`).join(''):`<div class="tp-outline-empty">暂无章节，请在上方输入章节名称并点击「＋ 新增章节」开始编排。</div>`)
+   :`${rows.map((c,i)=>`<div class="tp-outline-row"><span>${i+1}</span><input value="${e(c.title)}" data-chapter-title="${e(c.id)}" aria-label="第${i+1}章名称" maxlength="80"><div>${button('move-chapter','↑','','data-id="'+e(c.id)+'" data-offset="-1" aria-label="上移'+e(c.title)+'" '+(i===0?'disabled':''))}${button('move-chapter','↓','','data-id="'+e(c.id)+'" data-offset="1" aria-label="下移'+e(c.title)+'" '+(i===rows.length-1?'disabled':''))}${button('remove-chapter','移除','link','data-id="'+e(c.id)+'" aria-label="移除'+e(c.title)+'" '+(rows.length===1?'disabled':''))}</div></div>`).join('')}${(d.removedChapters||[]).length?`<h3>已移除章节</h3>${d.removedChapters.map(c=>`<div class="tp-outline-row"><span></span><span>${e(c.title)}</span>${button('restore-chapter','恢复','link',`data-id="${e(c.id)}"`)}</div>`).join('')}`:''}`
+  const footerText=creating?`已添加 ${rows.length} 个章节，点击完成将保存为新模板标签`:'章节调整即时保存'
+  return `<div class="tp-overlay"><section class="tp-dialog tp-outline-dialog" role="dialog" aria-modal="true" aria-labelledby="tp-outline-title" tabindex="-1"><header><div><h2 id="tp-outline-title">管理章节</h2><p class="tp-muted">选择模板或新建空白自定义模板，正文随草稿保存；移除章节后保留原文，支持恢复。</p></div>${button(creating?'cancel-chapters':'close-chapters','×','icon','aria-label="关闭章节管理"')}</header><div class="tp-outline-templates" role="group" aria-label="章节模板"><div class="tp-outline-tpl-head"><strong>章节模板</strong><span>可自由切换标准模板，或点击「＋ 自定义模板」新建空白模板</span></div><div class="tp-outline-tpl-list">${tplTags}${createBtn}</div><p class="tp-outline-tpl-note">${e(note)}</p></div>${customNameRow}<div class="tp-outline-add"><label class="tp-field"><span>新增章节名称</span><input data-new-chapter maxlength="80" placeholder="填写章节名称" aria-label="新增章节名称"></label>${button('add-chapter','＋ 新增章节','primary')}</div><div class="tp-dialog-scroll">${listHtml}</div><footer><span>${footerText}</span>${button('close-chapters','完成','primary')}</footer></section></div>`
  }
  const activityRow=(x,s)=>{
   const detail=x.detail==null||x.detail===''?'':recordText(x.detail,s),objectText=x.object==null||x.object===''?'':recordText(x.object,s)
@@ -943,15 +1022,73 @@
   if(changes.length)descParts.push(`<div class="tp-record-changes tp-activity-changes">${changes.map(key=>`<section><h4>${key==='before'?'操作前':'操作后'}</h4><pre>${e(recordText(x[key],s)||'（空）')}</pre></section>`).join('')}</div>`)
   return `<tr><td class="tp-activity-col-action"><strong>${e(activityTitle(x))}</strong></td><td class="tp-activity-col-actor"><span>${e(activityActorName(x))}</span></td><td class="tp-activity-col-module">${e(x.module||'—')}</td><td class="tp-activity-col-detail">${descParts.length?descParts.join(''):'<span class="tp-activity-empty-cell">—</span>'}</td><td class="tp-activity-col-time"><time datetime="${e(x.at||'')}">${e(recordTime(x.at))}</time></td></tr>`
  }
+ const activityPageNumbers=(current,total)=>{
+  if(total<=7)return Array.from({length:total},(_,i)=>i+1)
+  const raw=[1,total,current-1,current,current+1].filter(n=>n>=1&&n<=total)
+  const sorted=[...new Set(raw)].sort((a,b)=>a-b)
+  const out=[]
+  for(let i=0;i<sorted.length;i++){
+   if(i>0&&sorted[i]-sorted[i-1]>1)out.push('…')
+   out.push(sorted[i])
+  }
+  return out
+ }
  const activityTable=(items,s)=>`<div class="tp-activity-table-wrap"><table class="tp-activity-table"><thead><tr><th scope="col" class="tp-activity-col-action">操作内容</th><th scope="col" class="tp-activity-col-actor">操作人</th><th scope="col" class="tp-activity-col-module">功能模块</th><th scope="col" class="tp-activity-col-detail">操作说明</th><th scope="col" class="tp-activity-col-time">操作时间</th></tr></thead><tbody>${items.map(x=>activityRow(x,s)).join('')}</tbody></table></div>`
- const revisionRecord=(note,editable)=>`<article class="tp-revision-record"><header><div>${note.version?badge(note.version,'purple'):''}<h3>${e(note.title)}</h3></div>${editable?button('edit-revision',icon('edit',14)+'编辑','link',`data-id="${e(note.id)}" aria-label="编辑修订记录：${e(note.title)}"`):''}</header><div class="tp-record-text tp-revision-content">${e(note.content)}</div><footer><span>修订人：${e(actorName(note.createdBy))} · ${e(recordTime(note.createdAt))}</span>${note.updatedAt&&note.updatedAt!==note.createdAt?`<span>最近更新：${e(actorName(note.updatedBy))} · ${e(recordTime(note.updatedAt))}</span>`:''}</footer></article>`
+ const revisionRecord=(note,editable)=>`<article class="tp-revision-record"><header><div>${note.version?badge(note.version,'purple'):''}<h3>${e(note.title)}</h3></div>${editable?button('edit-revision',icon('edit',14)+'编辑','link',`data-id="${e(note.id)}" aria-label="编辑修订记录：${e(note.title)}"`):''}</header><div class="tp-record-text tp-revision-content">${e(note.content)}</div><footer><span>修订人：${e(actorName(note.createdBy))} · ${e(recordTime(note.createdAt))}</span>${note.updatedAt&&note.updatedAt!==note.createdAt?`<span>最近更新：${e(actorName(note.updatedBy))} · ${e(recordTime(note.updatedAt))}</span>`:''}${note.sourceActivityIds?.length?`<span class="tp-revision-source-badge">关联 ${note.sourceActivityIds.length} 条操作记录</span>`:''}</footer></article>`
+ const filterPickerActivities=(s,planId,draft)=>{
+  const all=planActivity(s,planId,{})
+  const keyword=String(draft?.pickerKeyword||'').trim().toLowerCase()
+  const moduleFilter=String(draft?.pickerModule||'').trim()
+  const changesOnly=!!draft?.pickerChangesOnly
+  const modules=[...new Set(all.map(row=>row.module||'方案操作'))]
+  const visible=all.filter(row=>{
+   if(changesOnly&&row.type==='read')return false
+   if(moduleFilter&&(row.module||'方案操作')!==moduleFilter)return false
+   if(keyword){
+    const text=[row.action,row.module,row.object,row.detail,activityActorName(row),recordText(row.before,s),recordText(row.after,s)].join(' ').toLowerCase()
+    if(!text.includes(keyword))return false
+   }
+   return true
+  })
+  return {all,visible,modules}
+ }
+ const revisionPickerItem=(row,checked,s)=>{
+  const objectText=row.object==null||row.object===''?'':recordText(row.object,s)
+  const detailText=row.detail==null||row.detail===''?'':recordText(row.detail,s)
+  const summary=[objectText,detailText].filter(Boolean).join(' · ')
+  const hasDiff=row.before!==undefined||row.after!==undefined
+  return `<label class="tp-rev-picker-item ${checked?'is-selected':''}"><input type="checkbox" data-revision-activity-id="${e(row.id)}" ${checked?'checked':''}><div class="tp-rev-picker-body"><div class="tp-rev-picker-title-row"><strong>${e(activityTitle(row))}</strong><span class="tp-rev-mod-tag">${e(row.module||'方案操作')}</span>${hasDiff?'<span class="tp-rev-diff-tag">含前后对比</span>':''}</div>${summary?`<p>${e(summary)}</p>`:''}<small><span>${e(activityActorName(row))}</span><time datetime="${e(row.at||'')}">${e(recordTime(row.at))}</time></small></div></label>`
+ }
+ const revisionComposer=(draft,s,planId)=>{
+  const selectedSet=new Set(Array.isArray(draft.sourceActivityIds)?draft.sourceActivityIds:[])
+  const {all:allActivities,visible:visibleActivities,modules}=filterPickerActivities(s,planId,draft)
+  const pickerOpen=!!draft.pickerOpen
+  const hasContent=!!String(draft.content||'').trim()
+  const summarizing=!!draft.summarizing
+  const revisionField=(key,label,required=false)=>`<label class="tp-field"><span>${label}${required?' <b aria-hidden="true">*</b>':''}</span><input data-revision-field="${key}" aria-label="${label}" value="${e(draft[key]||'')}" ${required?'required aria-required="true"':''} maxlength="${key==='title'?120:60}" placeholder="${key==='title'?'可直接填写，或由 AI 总结生成':'例如：2026.1'}"></label>`
+  const pickerEmpty=!allActivities.length
+   ?'当前方案暂无可选操作记录，可直接填写修订内容。'
+   :'当前筛选条件下无匹配的操作记录，可清空关键词或取消“仅看变更操作”。'
+  const pickerPane=pickerOpen?`<aside class="tp-rev-picker" aria-label="选取操作记录"><div class="tp-rev-picker-head"><strong>选取操作记录</strong><span class="tp-rev-picker-count">已选 ${selectedSet.size} / ${allActivities.length}</span></div><div class="tp-rev-picker-filters"><input type="search" data-revision-activity-search value="${e(draft.pickerKeyword||'')}" placeholder="搜索操作、模块或对象" aria-label="搜索操作记录"><select data-revision-activity-module aria-label="按功能模块筛选"><option value="">全部模块</option>${modules.map(m=>`<option value="${e(m)}" ${draft.pickerModule===m?'selected':''}>${e(m)}</option>`).join('')}</select></div><div class="tp-rev-picker-quick"><label class="tp-rev-check-inline"><input type="checkbox" data-revision-activity-changes-only ${draft.pickerChangesOnly?'checked':''}><span>仅看变更操作</span></label><div class="tp-rev-picker-links">${button('select-all-revision-activities',`全选当前(${visibleActivities.length})`,'link sm',visibleActivities.length?'':'disabled')}${button('clear-revision-activities','清空','link sm',selectedSet.size?'':'disabled')}</div></div><div class="tp-rev-picker-list">${visibleActivities.length?visibleActivities.map(row=>revisionPickerItem(row,selectedSet.has(row.id),s)).join(''):`<div class="tp-rev-picker-empty">${pickerEmpty}</div>`}</div><div class="tp-rev-picker-foot"><span>已选 ${selectedSet.size} 条</span><div class="tp-rev-picker-actions">${hasContent?button('summarize-revision-activities','追加总结','sm',`data-mode="append" ${selectedSet.size===0||summarizing?'disabled':''}`):''}${button('summarize-revision-activities',icon('spark',13)+(hasContent?' AI 重新总结':' AI 总结修订内容'),'tp-btn-ai-primary sm',`data-mode="replace" ${selectedSet.size===0||summarizing?'disabled':''}`)}</div></div></aside>`:''
+  const aiBanner=summarizing
+   ?`<p class="tp-rev-ai-banner is-loading" role="status">${icon('spark',14)} 正在分析所选 ${selectedSet.size} 条操作记录并总结修订内容…</p>`
+   :draft.aiMeta
+    ?`<div class="tp-rev-ai-banner" role="status"><span>${icon('spark',14)} 已基于所选 ${draft.aiMeta.count} 条操作记录（${e(draft.aiMeta.modules.join('、'))}）生成修订内容，可直接在下方自由编辑。</span>${draft.aiUndo?button('undo-revision-ai','撤销本次填充','link sm'):''}</div>`
+    :''
+  return `<section class="tp-revision-form ${pickerOpen?'has-picker':''}" aria-label="${draft.id?'编辑':'新增'}修订记录"><div class="tp-revision-form-head"><h3>${draft.id?'编辑修订记录':'新增修订记录'}</h3>${button('toggle-revision-picker',pickerOpen?'收起操作记录':icon('spark',13)+' 从操作记录选取并 AI 总结','tp-btn-ai-link sm',`aria-expanded="${pickerOpen}"`)}</div><div class="tp-revision-compose-grid">${pickerPane}<div class="tp-rev-editor">${aiBanner}<div class="tp-revision-form-fields">${revisionField('title','修订标题',true)}${revisionField('version','适用版本（选填）')}<label class="tp-field tp-revision-content-field"><span>修订内容 <b aria-hidden="true">*</b></span><textarea data-revision-field="content" aria-label="修订内容" rows="${pickerOpen?10:7}" required aria-required="true" maxlength="20000" placeholder="填写修订内容、影响范围及实施说明，也可在左侧勾选操作记录后点击 AI 总结">${e(draft.content||'')}</textarea></label></div><div class="tp-revision-form-foot">${selectedSet.size?`<span class="tp-rev-linked-hint">保存后将关联 ${selectedSet.size} 条操作记录</span>`:'<span></span>'}<div class="tp-actions">${button('cancel-revision','取消')}${button('save-revision','保存修订记录','primary')}</div></div></div></div></section>`
+ }
  const recordDialog=s=>{
   const dialog=s.recordDialog;if(!dialog)return ''
   const plan=M.planById?.(s.state,dialog.planId),record=planRecord(s,dialog.planId),isActivity=dialog.kind==='activity',editable=!!M.canEditRevisions?.(s.identity),draft=!isActivity&&editable?s.revisionDraft:null
   const notes=(record.revisionNotes||[]).slice().sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)),activity=isActivity?planActivity(s,dialog.planId,{keyword:dialog.keyword||'',type:dialog.type||''}):[]
+  const pageSize=Math.max(1,Number(dialog.pageSize)||10)
+  const totalPages=Math.max(1,Math.ceil(activity.length/pageSize))
+  const currentPage=Math.min(totalPages,Math.max(1,Number(dialog.page)||1))
+  const pageItems=isActivity?activity.slice((currentPage-1)*pageSize,currentPage*pageSize):[]
   const title=isActivity?'操作记录':'修订记录',role=s.identity?.role||'member'
-  const revisionField=(key,label,required=false)=>`<label class="tp-field"><span>${label}${required?' <b aria-hidden="true">*</b>':''}</span><input data-revision-field="${key}" aria-label="${label}" value="${e(draft[key]||'')}" ${required?'required aria-required="true"':''} maxlength="${key==='title'?120:60}"></label>`
-  return `<div class="tp-overlay tp-record-overlay"><section class="tp-dialog tp-record-dialog ${isActivity?'tp-record-dialog-activity':''}" role="dialog" aria-modal="true" aria-labelledby="tp-record-title" tabindex="-1"><header><div><span class="tp-eyebrow">${e(plan?.name||'培养方案')}</span><h2 id="tp-record-title">${title}</h2></div>${button('close-records','×','icon',`aria-label="关闭${title}"`)}</header>${isActivity?'':`<div class="tp-record-identity"><div><span>当前身份</span><strong>${e(actorName(s.identity))}</strong>${badge(M.roleLabel?.(role)||role,editable?'purple':'')}</div>${s.identityPreview===false?'':`<label><span>身份预览</span><select data-record-role aria-label="身份预览"><option value="professional-lead" ${role==='professional-lead'?'selected':''}>${e(M.roleLabel?.('professional-lead')||'专业负责人')}</option><option value="member" ${role==='member'?'selected':''}>${e(M.roleLabel?.('member')||'专业成员')}</option></select></label>`}</div>`}${isActivity?`<div class="tp-record-toolbar"><label class="tp-search">${icon('search',17)}<input data-record-search value="${e(dialog.keyword||'')}" placeholder="搜索操作、模块、对象、说明或操作人" aria-label="搜索操作记录"></label></div>`:`<div class="tp-revisions-toolbar"><p>${editable?'记录本次修订的主要变化、适用版本与业务说明。':'当前为只读身份，可查看修订记录；新增和编辑由专业负责人维护。'}</p>${editable&&!draft?button('new-revision','＋ 新增修订记录','primary'):''}</div>`}<div class="tp-dialog-scroll tp-record-scroll">${s.recordError?`<p class="tp-record-error" role="alert">${e(s.recordError)}</p>`:''}${draft?`<section class="tp-revision-form" aria-label="${draft.id?'编辑':'新增'}修订记录"><h3>${draft.id?'编辑修订记录':'新增修订记录'}</h3><div class="tp-revision-form-fields">${revisionField('title','修订标题',true)}${revisionField('version','适用版本（选填）')}<label class="tp-field tp-revision-content-field"><span>修订内容 <b aria-hidden="true">*</b></span><textarea data-revision-field="content" aria-label="修订内容" rows="7" required aria-required="true" maxlength="20000" placeholder="填写修订内容、影响范围及实施说明">${e(draft.content||'')}</textarea></label></div><div class="tp-actions">${button('cancel-revision','取消')}${button('save-revision','保存修订记录','primary')}</div></section>`:''}${isActivity?(activity.length?activityTable(activity,s):empty(dialog.keyword||dialog.type?'未找到符合条件的操作记录':'暂无操作记录')):(notes.length?notes.map(note=>revisionRecord(note,editable&&!draft)).join(''):!draft?empty('暂无修订记录'): '')}</div><footer><span>${isActivity?`共 ${activity.length} 条操作记录`:`共 ${notes.length} 条修订记录`}</span>${button('close-records','关闭')}</footer></section></div>`
+  const pagination=isActivity&&activity.length>0?`<nav class="tp-record-pagination" aria-label="操作记录分页"><button type="button" class="tp-page-btn" data-tp="activity-page" data-page="${currentPage-1}" ${currentPage<=1?'disabled':''} aria-label="上一页">上一页</button>${activityPageNumbers(currentPage,totalPages).map(item=>item==='…'?'<span class="tp-page-ellipsis" aria-hidden="true">…</span>':`<button type="button" class="tp-page-btn ${item===currentPage?'active':''}" data-tp="activity-page" data-page="${item}" ${item===currentPage?'aria-current="page"':''}>${item}</button>`).join('')}<button type="button" class="tp-page-btn" data-tp="activity-page" data-page="${currentPage+1}" ${currentPage>=totalPages?'disabled':''} aria-label="下一页">下一页</button></nav>`:''
+  const dialogClasses=['tp-dialog','tp-record-dialog',isActivity?'tp-record-dialog-activity':'',draft?.pickerOpen?'tp-record-dialog-compose':''].filter(Boolean).join(' ')
+  return `<div class="tp-overlay tp-record-overlay"><section class="${dialogClasses}" role="dialog" aria-modal="true" aria-labelledby="tp-record-title" tabindex="-1"><header><div><span class="tp-eyebrow">${e(plan?.name||'培养方案')}</span><h2 id="tp-record-title">${title}</h2></div>${button('close-records','×','icon',`aria-label="关闭${title}"`)}</header>${isActivity?'':`<div class="tp-record-identity"><div><span>当前身份</span><strong>${e(actorName(s.identity))}</strong>${badge(M.roleLabel?.(role)||role,editable?'purple':'')}</div>${s.identityPreview===false?'':`<label><span>身份预览</span><select data-record-role aria-label="身份预览"><option value="professional-lead" ${role==='professional-lead'?'selected':''}>${e(M.roleLabel?.('professional-lead')||'专业负责人')}</option><option value="member" ${role==='member'?'selected':''}>${e(M.roleLabel?.('member')||'专业成员')}</option></select></label>`}</div>`}${isActivity?'':`<div class="tp-revisions-toolbar"><p>${editable?'记录本次修订的主要变化、适用版本与业务说明，可勾选操作记录由 AI 总结后自由编辑。':'当前为只读身份，可查看修订记录；新增和编辑由专业负责人维护。'}</p>${editable&&!draft?`<div class="tp-revisions-toolbar-actions">${button('new-revision-from-activity',icon('spark',14)+' 从操作记录 AI 生成','tp-btn-ai')}${button('new-revision','＋ 新增修订记录','primary')}</div>`:''}</div>`}<div class="tp-dialog-scroll tp-record-scroll">${s.recordError?`<p class="tp-record-error" role="alert">${e(s.recordError)}</p>`:''}${draft?revisionComposer(draft,s,dialog.planId):''}${isActivity?(activity.length?activityTable(pageItems,s):empty('暂无操作记录')):(notes.length?notes.map(note=>revisionRecord(note,editable&&!draft)).join(''):!draft?empty('暂无修订记录'): '')}</div><footer><span class="tp-record-total">${isActivity?`共 ${activity.length} 条操作记录`:`共 ${notes.length} 条修订记录`}</span>${isActivity?`<div class="tp-record-footer-actions">${pagination}${button('close-records','关闭')}</div>`:button('close-records','关闭')}</footer></section></div>`
  }
 
  // Backward-compatible aliases for tests referencing legacy view names
@@ -962,6 +1099,6 @@
 
  root.TalentPlanViews={
   recordDialog,chapterDialog,infoDrawer,parseAuditDrawer,jobsDrawer,coursesDrawer,matrixModal,regenConfirmModal,diffOverwriteModal,publishModal,
-  icon,button,badge,header,stepper,home,setup,step2,jobs,courses,matrix,review,editor,revisionAssistant,results,drawer,courseDialog,relationDialog,stamp
+  icon,button,badge,header,stepper,home,setup,evidence,step2,jobs,courses,matrix,review,editor,revisionAssistant,results,drawer,courseDialog,relationDialog,stamp
  }
 })(globalThis)

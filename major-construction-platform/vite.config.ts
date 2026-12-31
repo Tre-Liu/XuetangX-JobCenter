@@ -34,6 +34,8 @@ export default defineConfig({
         const talentPlanOutput = fileURLToPath(new URL('./dist/client/src/talent-plan/', import.meta.url))
         await mkdir(talentPlanOutput, { recursive: true })
         await copyFile(fileURLToPath(new URL('./src/talent-plan/plan-levels.js', import.meta.url)), `${talentPlanOutput}plan-levels.js`)
+        await copyFile(fileURLToPath(new URL('./src/talent-plan/course-matrix.js', import.meta.url)), `${talentPlanOutput}course-matrix.js`)
+        await copyFile(fileURLToPath(new URL('./src/talent-plan/course-matrix.css', import.meta.url)), `${talentPlanOutput}course-matrix.css`)
         await copyFile(fileURLToPath(new URL('./industry-research-admin.html', import.meta.url)), fileURLToPath(new URL('./dist/client/industry-research-admin.html', import.meta.url)))
         const sourceDirectory = fileURLToPath(new URL('./src/data/', import.meta.url))
         const outputDirectory = fileURLToPath(new URL('./dist/client/src/data/', import.meta.url))

@@ -22,17 +22,24 @@ test('static entry keeps syntactically valid executable scripts and emits shared
  vm.runInNewContext(html.slice(start,end)+";result=talentSubsystemBody('ai');archived=talentSubsystemBody('results')",sandbox)
  assert.match(sandbox.result,/<talent-plan-workbench mode="workbench"/);assert.match(sandbox.archived,/mode="results"/)
 })
-test('engineering renderer follows its chapter definitions and escapes user-entered names',()=>{
- const M=globalThis.TalentPlanModel,V=globalThis.TalentPlanViews,d=M.createDraft('standard');d.templateId='engineering-2024';d.name='<script>bad</script>';d.chapters=M.generate(d)
- const s={state:{version:1,draft:d,results:[]},queries:{},chapter:'requirements',panel:'refs'}
- const setup=V.setup(s),editor=V.editor(s)
- assert.match(setup,/工程教育认证导向本科框架/);assert.match(editor,/GR11/);assert.match(editor,/评价与持续改进/)
- assert.doesNotMatch(editor,/<script>bad/);assert.match(editor,/&lt;script&gt;bad/);assert.doesNotMatch(editor,/>职业面向</)
+test('template renderers follow their chapter definitions and escape user-entered names',()=>{
+ const M=globalThis.TalentPlanModel,V=globalThis.TalentPlanViews
+ const ug=M.createDraft('standard');ug.level='普通本科';ug.templateId='undergraduate-school';ug.name='<script>bad</script>';ug.chapters=M.generate(ug)
+ const ugState={state:{version:1,draft:ug,results:[]},queries:{},chapter:'requirements',panel:'refs'}
+ const ugSetup=V.setup(ugState),ugEditor=V.editor(ugState)
+ assert.match(ugSetup,/普通本科模板/);assert.match(ugEditor,/主干学科与核心课程/)
+ assert.doesNotMatch(ugEditor,/<script>bad/);assert.match(ugEditor,/&lt;script&gt;bad/)
+ assert.doesNotMatch(ugEditor,/>职业面向</);assert.doesNotMatch(ugEditor,/>师资队伍</)
+
+ const vb=M.createDraft('standard');vb.level='职业本科';vb.templateId='vocational-bachelor';vb.chapters=M.generate(vb)
+ const vbState={state:{version:1,draft:vb,results:[]},queries:{},chapter:'occupation',panel:'refs'}
+ const vbSetup=V.setup(vbState),vbEditor=V.editor(vbState)
+ assert.match(vbSetup,/职业本科模板/);assert.match(vbEditor,/职业面向/);assert.match(vbEditor,/师资队伍/);assert.match(vbEditor,/教学条件/);assert.match(vbEditor,/质量保障/)
 })
 test('new workflow visible copy contains formal business terms without demo identity labels',()=>{
  const M=globalThis.TalentPlanModel,V=globalThis.TalentPlanViews,d=M.createDraft('standard');d.jobIds=['job-bim-deepening'];d.courseIds=['B261315'];d.relations=M.match(d);d.chapters=M.generate(d)
  const s={state:{version:1,draft:d,results:[]},queries:{},chapter:'goals',panel:'refs'}
- for(const render of [V.home,V.setup,V.jobs,V.courses,V.matrix,V.review,V.editor,V.results])assert.doesNotMatch(render(s),/演示|Demo|demo|模拟数据|示例数据|测试数据/)
+ for(const render of [V.home,V.setup,V.evidence,V.jobs,V.courses,V.matrix,V.review,V.editor,V.results])assert.doesNotMatch(render(s),/演示|Demo|demo|模拟数据|示例数据|测试数据/)
 })
 test('document readers use untransformed public assets on HTTP and bundled vendor scripts for file entry',()=>{
  assert.match(files,/document-readers/);assert.match(files,/vendor\/talent-plan/);assert.match(files,/location.protocol==='file:'/)

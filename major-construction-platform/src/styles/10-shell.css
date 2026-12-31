@@ -1243,6 +1243,7 @@ html:has(.engine-content-area) #app {
   .engine-module-menu .engine-sidebar-footer {
     width: auto; margin: 0; padding: 0; flex: 0 0 auto;
   }
+  .engine-module-menu .engine-module-data-card { display: none; }
   .engine-side-nav .engine-nav-divider { display: none; }
   .engine-side-nav .engine-section-button { flex: 0 0 auto; width: auto; height: 32px; padding: 0 8px; }
   .engine-content-area > .engine-board { margin: 6px; }

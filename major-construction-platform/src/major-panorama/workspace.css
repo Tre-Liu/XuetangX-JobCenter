@@ -35,12 +35,53 @@ major-panorama [hidden] { display: none !important; }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px 12px;
+  gap: 7px 10px;
   min-height: 56px;
-  padding: 8px 14px 8px 20px;
+  padding: 8px 14px 8px 18px;
   border-bottom: 1px solid var(--panorama-border);
 }
-.panorama-header h2 { margin: 0 auto 0 0; font-size: 16px; font-weight: 650; }
+.panorama-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-right: auto;
+  min-width: 0;
+}
+.panorama-header h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--panorama-ink); white-space: nowrap; }
+.panorama-sum { font-size: 12.5px; color: var(--panorama-muted); white-space: nowrap; }
+.panorama-header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.panorama-header .panorama-tb {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--panorama-border);
+  border-radius: 8px;
+  background: var(--panorama-header);
+  color: var(--panorama-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.panorama-header .panorama-tb:hover {
+  border-color: var(--panorama-accent);
+  color: var(--panorama-accent);
+  background: var(--panorama-control);
+}
+.panorama-header .panorama-tb.pri {
+  border-color: transparent;
+  background: linear-gradient(90deg, #4b6bf5, #8a5cf5);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(75, 107, 245, .8);
+}
+.panorama-header .panorama-tb.pri:hover {
+  color: #fff;
+  filter: brightness(1.06);
+}
+.panorama-header .panorama-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--panorama-border);
+  flex: none;
+}
 .panorama-mode { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--panorama-control); }
 .panorama-header button {
   display: inline-flex;
@@ -203,6 +244,428 @@ major-panorama .panorama-dialog footer {
   padding: 12px 18px;
   border-top: 1px solid var(--panorama-border);
 }
+
+/* 统一浅色平台弹窗（AI 生成 / 模板导入，与能力维度/素质目标/专业问题三图谱一致） */
+major-panorama .mpr-dialog {
+  --ink: #1d2540;
+  --ink-2: #4e5a78;
+  --ink-3: #8590ab;
+  --ink-4: #b9c2d8;
+  --line: #e2e8f5;
+  --line-2: #cfdaf2;
+  --pri: #3d6bf3;
+  --pri-2: #e8effd;
+  --pri-3: #f3f6ff;
+  --danger: #d9483b;
+  --warn: #d48a14;
+  --ok: #1f9d6b;
+  --grad: linear-gradient(90deg, #4b6bf5, #8a5cf5);
+  --f-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --f-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color-scheme: light;
+  position: fixed;
+  inset: 0;
+  width: min(680px, calc(100vw - 48px));
+  max-height: calc(100dvh - 56px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  font: 14px/1.5 var(--f-ui);
+  box-shadow: 0 30px 80px -20px rgba(20, 40, 100, .4);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+major-panorama .mpr-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+major-panorama .mpr-dialog::backdrop {
+  background: rgba(18, 28, 58, .36);
+}
+major-panorama .mpr-dialog .dh {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+major-panorama .mpr-dialog .dico {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: #e8eefc;
+  color: var(--pri);
+  flex: none;
+}
+major-panorama .mpr-dialog .dh h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+major-panorama .mpr-dialog .dh p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+major-panorama .mpr-dialog .dh .x {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  color: var(--ink-3);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  cursor: pointer;
+}
+major-panorama .mpr-dialog .dh .x:hover {
+  background: var(--pri-3);
+  color: var(--ink);
+}
+major-panorama .mpr-dialog .db {
+  padding: 18px 24px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+major-panorama .mpr-dialog .df {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  flex: none;
+}
+major-panorama .mpr-dialog .df .note {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+major-panorama .mpr-dialog .df p[role="alert"] {
+  margin: 0 auto 0 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+major-panorama .mpr-dialog .df p[role="alert"]:empty { display: none; }
+major-panorama .mpr-dialog .df-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin-left: auto;
+}
+major-panorama .mpr-dialog .btn-pri {
+  height: 36px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--grad);
+  color: #fff;
+  font: 500 13.5px/1 var(--f-ui);
+  box-shadow: 0 6px 16px -8px rgba(75, 107, 245, .8);
+  cursor: pointer;
+  transition: opacity .2s, filter .2s;
+}
+major-panorama .mpr-dialog .btn-pri:hover:not(:disabled) { filter: brightness(1.05); }
+major-panorama .mpr-dialog .btn-pri:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+major-panorama .mpr-dialog .btn-pri.danger {
+  background: linear-gradient(90deg, #e0573f, #d9483b);
+  box-shadow: 0 6px 16px -8px rgba(217, 72, 59, .8);
+}
+major-panorama .mpr-dialog .btn-sec {
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink-2);
+  font: 500 13.5px/1 var(--f-ui);
+  cursor: pointer;
+}
+major-panorama .mpr-dialog .btn-sec:hover:not(:disabled) {
+  border-color: var(--pri);
+  color: var(--pri);
+}
+major-panorama .mpr-dialog .btn-sec.sm {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+major-panorama .mpr-dialog .fs + .fs { margin-top: 20px; }
+major-panorama .mpr-dialog .fs h4,
+major-panorama .mpr-dialog .step h4 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+major-panorama .mpr-dialog .fs h4 em,
+major-panorama .mpr-dialog .step h4 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+major-panorama .mpr-dialog .drop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 20px 16px;
+  border: 1.5px dashed #c3d2f3;
+  border-radius: 12px;
+  background: #f8faff;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+major-panorama .mpr-dialog .drop:hover,
+major-panorama .mpr-dialog .drop.over {
+  border-color: var(--pri);
+  background: #f1f5ff;
+}
+major-panorama .mpr-dialog .drop svg { color: var(--pri); margin-bottom: 4px; }
+major-panorama .mpr-dialog .drop b,
+major-panorama .mpr-dialog .drop strong {
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--ink);
+}
+major-panorama .mpr-dialog .drop u { text-decoration: none; color: var(--pri); }
+major-panorama .mpr-dialog .drop i {
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+major-panorama .mpr-dialog .drop input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+major-panorama .mpr-dialog .mpr-file-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+major-panorama .mpr-dialog .mpr-file-list:empty { display: none; }
+major-panorama .mpr-dialog .mpr-file-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  background: #fff;
+}
+major-panorama .mpr-dialog .ft {
+  width: 34px;
+  height: 22px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font: 600 10px var(--f-mono);
+  color: #fff;
+  flex: none;
+}
+major-panorama .mpr-dialog .fn {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+major-panorama .mpr-dialog .fz { color: var(--ink-3); font-size: 12px; }
+major-panorama .mpr-dialog .mpr-file-remove {
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+major-panorama .mpr-dialog .mpr-file-remove:hover {
+  color: var(--danger);
+  background: #fdf0ee;
+}
+major-panorama .mpr-dialog textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  font: 13.5px/1.6 var(--f-ui);
+  color: var(--ink);
+  background: #fff;
+  outline: none;
+  resize: vertical;
+  box-sizing: border-box;
+  transition: border-color .2s, box-shadow .2s;
+}
+major-panorama .mpr-dialog textarea:focus {
+  border-color: var(--pri);
+  box-shadow: 0 0 0 3px rgba(61, 107, 243, .12);
+}
+major-panorama .mpr-dialog .step { display: flex; gap: 12px; }
+major-panorama .mpr-dialog .step + .step { margin-top: 22px; }
+major-panorama .mpr-dialog .step .n {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: #fff;
+  font: 600 12px/22px var(--f-ui);
+  text-align: center;
+  flex: none;
+  margin-top: -1px;
+}
+major-panorama .mpr-dialog .step .sc { flex: 1; min-width: 0; }
+major-panorama .mpr-dialog .tpl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+major-panorama .mpr-dialog .xls {
+  width: 36px;
+  height: 40px;
+  border-radius: 6px;
+  background: #1f9d6b;
+  color: #fff;
+  font: 700 10px/40px var(--f-mono);
+  text-align: center;
+  flex: none;
+  position: relative;
+}
+major-panorama .mpr-dialog .xls::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  border: 6px solid transparent;
+  border-top-color: #fff;
+  border-right-color: #fff;
+}
+major-panorama .mpr-dialog .tpl div { flex: 1; min-width: 0; }
+major-panorama .mpr-dialog .tpl b { display: block; font-size: 13.5px; font-weight: 500; }
+major-panorama .mpr-dialog .tpl i { display: block; font-style: normal; font-size: 12px; color: var(--ink-3); }
+major-panorama .mpr-dialog .alt { font-size: 12.5px; color: var(--ink-3); margin: 8px 0 0; }
+major-panorama .mpr-dialog .mpr-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--pri);
+  cursor: pointer;
+}
+major-panorama .mpr-dialog .mpr-link-btn:hover { text-decoration: underline; }
+major-panorama .mpr-dialog .fileok {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #bfe3cf;
+  border-radius: 10px;
+  background: #f2fbf6;
+}
+major-panorama .mpr-dialog .fileok.bad {
+  border-color: #f2c6c0;
+  background: #fdf3f1;
+}
+major-panorama .mpr-dialog .fileok div { flex: 1; min-width: 0; }
+major-panorama .mpr-dialog .fileok b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+major-panorama .mpr-dialog .fileok i {
+  display: block;
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+major-panorama .mpr-dialog .cxmodes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+major-panorama .mpr-dialog .opt {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+}
+major-panorama .mpr-dialog .opt:has(input:checked) {
+  border-color: var(--pri);
+  background: var(--pri-3);
+}
+major-panorama .mpr-dialog .opt input {
+  accent-color: var(--pri);
+  margin-top: 3px;
+  flex: none;
+}
+major-panorama .mpr-dialog .opt b { display: block; font-size: 13.5px; font-weight: 500; }
+major-panorama .mpr-dialog .opt i {
+  display: block;
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+major-panorama .mpr-dialog .cxsum {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--pri-3);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.75;
+}
+major-panorama .mpr-dialog .cxsum b { color: var(--ink); }
+major-panorama .mpr-dialog details.warns { margin-top: 8px; font-size: 12.5px; }
+major-panorama .mpr-dialog details.warns summary { cursor: pointer; color: var(--warn); }
+major-panorama .mpr-dialog details.warns ul {
+  list-style: none;
+  padding-left: 0;
+  margin: 6px 0 0;
+  max-height: 130px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+major-panorama .mpr-dialog details.warns li { padding: 2px 0; color: var(--ink-2); }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes panorama-enter-left {
     from { opacity: 0; transform: translateX(-18px) scale(.992); }

@@ -1,15 +1,35 @@
-// Reader layout illustration. Research records are not linked to original PDFs.
-// Do not treat the rendered text or metadata as verified source document content.
+// PDF reader. With a `file` attribute it embeds the original plan PDF from research-plans/;
+// without it, it renders a layout illustration that must not be treated as source document content.
 (() => {
   if (typeof customElements === 'undefined' || customElements.get('talent-pdf-preview')) return
   const esc = value => String(value || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
   class TalentPdfPreview extends HTMLElement {
-    static get observedAttributes() { return ['name', 'school', 'year', 'major', 'pages'] }
+    static get observedAttributes() { return ['name', 'school', 'year', 'major', 'pages', 'file', 'file-name', 'source-url'] }
     constructor() { super(); this.attachShadow({mode:'open'}); this.zoom = 100; this.collapsed = false }
     connectedCallback() { this.render() }
     attributeChangedCallback() { if (this.isConnected) this.render() }
+    fileUrl(file) {
+      const staticRoot = document.querySelector('script[src*="src/talent-compare/research-data.js"]')
+      const base = location.protocol === 'file:' && staticRoot ? './public/research-plans/' : new URL('./research-plans/', document.baseURI).href
+      return base + encodeURIComponent(file)
+    }
+    renderOriginal(get) {
+      const url = this.fileUrl(this.getAttribute('file'))
+      const source = this.getAttribute('source-url') || ''
+      this.shadowRoot.innerHTML = `<style>
+        :host{display:flex;flex-direction:column;min-width:0;min-height:0;color:#30343b;font:13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+        *{box-sizing:border-box}
+        .reader{display:flex;flex:1;min-height:0;flex-direction:column;border:1px solid #c7c9cc;border-radius:10px;overflow:hidden;background:#525659}
+        .toolbar{display:flex;min-height:50px;align-items:center;gap:12px;padding:8px 16px;color:#eee;background:#323639}
+        .file{display:flex;flex:1;min-width:0;align-items:center;gap:10px}.badge{flex:0 0 auto;padding:4px 6px;border-radius:3px;background:#df4b42;font-size:10px;font-weight:700}
+        .filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meta{flex:0 0 auto;color:#b9bec6;font-size:12px}
+        a{flex:0 0 auto;padding:6px 12px;border:1px solid #5b6066;border-radius:6px;color:#fff;font-size:12px;text-decoration:none}a:hover{background:#ffffff1a}a:focus-visible{outline:2px solid #6aabff;outline-offset:2px}
+        iframe{display:block;flex:1;width:100%;min-height:0;border:0;background:#525659}
+      </style><section class="reader" aria-label="人才培养方案原件"><div class="toolbar"><div class="file"><span class="badge">PDF</span><span class="filename" title="${get('file-name') || get('name')}">${get('file-name') || get('name')}</span></div><span class="meta">共 ${get('pages') || '-'} 页</span>${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">官网来源</a>` : ''}<a href="${esc(url)}" target="_blank" rel="noopener">新窗口打开</a></div><iframe src="${esc(url)}#view=FitH" title="${get('name')}"></iframe></section>`
+    }
     render() {
       const get = key => esc(this.getAttribute(key))
+      if (this.getAttribute('file')) return this.renderOriginal(get)
       this.shadowRoot.innerHTML = `<style>
         :host{display:block;min-width:0;color:#30343b;font:13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
         *{box-sizing:border-box}button{font:inherit;cursor:pointer}button:focus-visible{outline:2px solid #6aabff;outline-offset:2px}

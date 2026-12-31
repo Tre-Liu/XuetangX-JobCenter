@@ -20,7 +20,7 @@ let panel: HTMLElement | undefined
 const navigate = (event: Event) => emit('navigate', (event as CustomEvent).detail)
 const handleSync = (event: Event) => emit('sync', (event as CustomEvent).detail)
 const syncActor = () => {
-  const actor = props.actor || { id: 'local-professional-lead', name: '专业负责人', role: 'professional-lead' }
+  const actor = props.actor || { id: 'actor-zhangming', name: '张明', role: 'professional-lead' }
   panel?.setAttribute('actor-id', actor.id)
   panel?.setAttribute('actor-name', actor.name)
   panel?.setAttribute('actor-role', actor.role)

@@ -157,13 +157,25 @@ test('panorama model populates dense 8-layer biomanufacturing graph with dot-clu
     degOut.set(edge.from, degOut.get(edge.from) + 1)
     degIn.set(edge.to, degIn.get(edge.to) + 1)
   }
+  const nodeById = new Map(model.nodes.map(n => [n.id, n]))
+  const courseHasReqObj = new Set()
+  for (const edge of model.edges) {
+    const a = nodeById.get(edge.from)
+    const b = nodeById.get(edge.to)
+    if (a?.layer === 4 && b?.layer === 6 && b.courseId) {
+      courseHasReqObj.add(b.courseId)
+    }
+  }
   for (const node of model.nodes) {
-    if (node.layer > 0) assert.ok(degIn.get(node.id) > 0, `layer ${node.layer} node ${node.id} has upstream link`)
+    if (node.layer === 5) {
+      assert.ok(courseHasReqObj.has(node.id), `layer 5 course ${node.id} has at least one objective linked from a graduation requirement`)
+    } else if (node.layer > 0) {
+      assert.ok(degIn.get(node.id) > 0, `layer ${node.layer} node ${node.id} has upstream link`)
+    }
     if (node.layer < 7) assert.ok(degOut.get(node.id) > 0, `layer ${node.layer} node ${node.id} has downstream link`)
   }
 
   // Layer 5 -> Layer 6 (each course has >= 2 scoped objectives) & Layer 6 <-> Layer 7 many-to-many
-  const nodeById = new Map(model.nodes.map(n => [n.id, n]))
   const courseToObj = new Map()
   const objToClusters = new Map()
   const kpPrimaryObj = new Map()

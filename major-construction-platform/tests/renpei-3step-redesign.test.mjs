@@ -21,17 +21,36 @@ test('Step 1 preset draft preloads existing plan, standards, top 3 jobs and benc
   assert.equal(d.jobIds.length, 3)
   assert.ok(d.benchmarkIds.length >= 1)
   assert.equal(M.validateStep(d, 1), '')
+  assert.equal(M.validateStep(d, 2), '')
 
   const audit = M.parseAudit(d)
-  assert.ok(audit.recognizedCount >= 10)
+  assert.equal(audit.recognizedCount, 12)
+  assert.equal(audit.totalChapters, 12)
   assert.equal(audit.matchedCourses.length, 74)
+
+  const homeHtml = V.home({ state: { version: 1, draft: d, results: [] }, queries: {} })
+  assert.match(homeHtml, /开始修订/)
+  assert.doesNotMatch(homeHtml, /从空白新建/)
 
   const html = V.setup({ state: { version: 1, draft: d, results: [] }, queries: {} })
   assert.match(html, /tp-identity-bar/)
+  assert.match(html, /tp-source-cards/)
   assert.match(html, /校对解析结果/)
-  assert.match(html, /标准文件/)
-  assert.match(html, /产业数据/)
-  assert.match(html, /其他人培/)
+
+  const evidenceHtml = V.evidence({ state: { version: 1, draft: d, results: [] }, queries: {} })
+  assert.match(evidenceHtml, /标准文件/)
+  assert.match(evidenceHtml, /产业数据/)
+  assert.match(evidenceHtml, /其他人培/)
+
+  // Legacy 3-step drafts migrate cleanly into 4-step workflow
+  const legacyStep2 = M.sanitize({ version: 1, draft: { ...d, workflowSteps: undefined, step: 2, maxStep: 2 }, results: [] })
+  assert.equal(legacyStep2.draft.step, 3)
+  assert.equal(legacyStep2.draft.maxStep, 3)
+  assert.equal(legacyStep2.draft.workflowSteps, 4)
+
+  const legacyDone = M.sanitize({ version: 1, draft: { ...d, workflowSteps: undefined, step: 3, maxStep: 3, generated: true, chapters: { goals: '目标' } }, results: [] })
+  assert.equal(legacyDone.draft.step, 4)
+  assert.equal(legacyDone.draft.maxStep, 4)
 })
 
 test('Step 2 dynamic coverage eliminates 0-relation bug and reacts to toggles and matrix edits', () => {
@@ -74,7 +93,7 @@ test('Boundary guardrail 1: blank mode hides trim suggestions, degrades Step 2 c
 
   M.regenerate(d)
   d.generated = true
-  d.step = 3
+  d.step = 4
   const step3Html = V.editor({ state: { version: 1, draft: d, results: [] }, chapter: 'goals', panel: 'assistant', editorView: 'diff' })
   assert.doesNotMatch(step3Html, />原稿对照</)
 })
@@ -118,12 +137,13 @@ test('P1-1: unchecking all standards clears ghost standardId, blocks 0 evidence,
   d.benchmarkIds = []
   assert.equal(M.selectedStandards(d).length, 0)
   assert.equal(M.evidenceSummary(d).totalEvidence, 0)
-  assert.match(M.validateStep(d, 1), /至少选择一项参考依据/)
+  assert.match(M.validateStep(d, 2), /至少选择一项参考依据/)
+  assert.match(M.validateStep(d, 3), /至少保留一项参考依据/)
 
   // Keep 1 standard, 0 jobs -> allowed, and degrades copy cleanly without 0/0 or 已确认 0 条
   d.standardIds = ['eng-goals']
   d.standardId = 'eng-goals'
-  assert.equal(M.validateStep(d, 1), '')
+  assert.equal(M.validateStep(d, 2), '')
   const step2Html = V.step2({ state: { version: 1, draft: d, results: [] }, step2Panels: { courses: true } })
   assert.doesNotMatch(step2Html, /0\/0|已确认 0 条/)
   assert.match(step2Html, /未挂载产业岗位/)
@@ -138,7 +158,7 @@ test('P1-4: benchmark selection enforces max 3 cap and renders limit tip', () =>
   d.benchmarkIds = catalog.slice(0, 3).map(b => b.id)
   const sanitized = M.sanitize({ version: 1, draft: { ...d, benchmarkIds: catalog.slice(0, 5).map(b => b.id) }, results: [] })
   assert.equal(sanitized.draft.benchmarkIds.length, 3)
-  const html = V.setup({ state: { version: 1, draft: d, results: [] }, queries: {} })
+  const html = V.evidence({ state: { version: 1, draft: d, results: [] }, queries: {} })
   assert.match(html, /已选 3\/3 份/)
   assert.match(html, /已达 3 份上限/)
 })
@@ -191,4 +211,28 @@ test('P1-3 & P2-6: syncing one 培养班型 does not leak to other 培养班型 
   assert.ok(L.getSyncedContent('v2026-general')?.goals.length >= 4)
   assert.equal(L.getSyncedContent('v2026-apprentice'), null, 'Unsynced 培养班型 must stay isolated')
   assert.equal(L.getState().expanded['pro-core'], true, 'Synced course category must be expanded')
+})
+
+test('Step 4 chapter navigation renders all chapters in sequential definition order without split groups', () => {
+  const d = M.createPresetDraft('existing')
+  M.regenerate(d)
+  d.generated = true
+  d.step = 4
+  const defs = M.chapterDefs(d)
+  const html = V.editor({ state: { version: 1, draft: d, results: [] }, chapter: defs[0].id, panel: 'assistant', editorView: 'diff' })
+  const navMatch = html.match(/<nav class="tp-chapter-nav"[\s\S]*?<\/nav>/)
+  assert.ok(navMatch, 'chapter nav must exist')
+  const navHtml = navMatch[0]
+
+  assert.doesNotMatch(navHtml, /重点修订章节/)
+  assert.doesNotMatch(navHtml, /常规沿用章节\s*\(/)
+  assert.doesNotMatch(navHtml, /toggle-kept-chapters/)
+
+  const renderedIds = [...navHtml.matchAll(/data-chapter="([^"]+)"/g)].map(m => m[1])
+  assert.deepEqual(renderedIds, defs.map(c => c.id))
+
+  const renderedNums = [...navHtml.matchAll(/class="tp-chap-num">(\d+)</g)].map(m => m[1])
+  assert.deepEqual(renderedNums, defs.map((_, i) => String(i + 1).padStart(2, '0')))
+
+  assert.match(navHtml, /class="tp-chap-tag(?:\s|")/)
 })

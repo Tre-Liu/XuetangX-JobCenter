@@ -12,8 +12,9 @@
    this.lastSavedStamp=this.state.draft?.updatedAt
    this.screen=this.getAttribute('mode')==='results'?'results':'home'
    this.queries={};this.panel='assistant';this.chapter='goals';this.editorView='diff';this.step2Panels={courses:true,goals:false,jobs:false}
-   this.suggestion=null;this.notice='';this.error='';this.highlightedEvidence='';this.rightPaneCollapsed=false;this.showKeptChapters=false
-   this.consumedHandoffIds=new Set();this.diffOverwriteConfirm=null
+   this.suggestion=null;this.notice='';this.error='';this.highlightedEvidence='';this.rightPaneCollapsed=false
+   this.yearFilter='';this.collapsedYears={}
+   this.consumedHandoffIds=new Set();this.diffOverwriteConfirm=null;this.creatingCustomTemplate=null
    const initializedNotes=M.initializeRevisionNotes(this.state)
    const initializedActivity=M.initializeActivityPresets?M.initializeActivityPresets(this.state):false
    if(initializedNotes||initializedActivity){
@@ -35,15 +36,18 @@
    root.addEventListener('talent-plan-handoff',this.handoffListener)
    this.pagehideListener=()=>{this.flushChapterActivity();if(this.pendingTextSave||this.pendingActivity?.length)this.save()}
    root.addEventListener('pagehide',this.pagehideListener)
+   this.levelsListener=()=>{if(this.screen==='home'&&!this.busy&&!this.recordDialog){const top=this.scrollTop||0;this.render();this.scrollTop=top}}
+   root.addEventListener('talent-plan-levels-changed',this.levelsListener)
    this.consumeStoredHandoff()
    this.render()
   }
   disconnectedCallback(){
-   this.revisionOperation=null;clearTimeout(this.saveTimer);clearTimeout(this.searchTimer);clearTimeout(this.generationTimer)
+   this.revisionOperation=null;clearTimeout(this.saveTimer);clearTimeout(this.searchTimer);clearTimeout(this.generationTimer);clearTimeout(this.revisionSummaryTimer);clearTimeout(this.pickerSearchTimer)
    if(this.started){this.flushChapterActivity();if(this.pendingTextSave||this.pendingActivity?.length)this.save()}
    root.removeEventListener('storage',this.storageListener)
    root.removeEventListener('talent-plan-handoff',this.handoffListener)
    root.removeEventListener('pagehide',this.pagehideListener)
+   root.removeEventListener('talent-plan-levels-changed',this.levelsListener)
   }
   attributeChangedCallback(name,old,value){
    if(this.started&&old!==value){
@@ -54,7 +58,7 @@
    }
   }
   get draft(){return this.state.draft}
-  get identity(){const role=this.getAttribute?.('actor-role')||'professional-lead';return this.identityContext||{id:this.getAttribute?.('actor-id')||'local-'+role,name:this.getAttribute?.('actor-name')||M.roleLabel(role),role}}
+  get identity(){const role=this.getAttribute?.('actor-role')||'professional-lead',defaultActor=role==='professional-lead'?{id:'actor-zhangming',name:'张明'}:role==='member'?{id:'actor-chensiyuan',name:'陈思远'}:{id:'local-'+role,name:M.roleLabel(role)};return this.identityContext||{id:this.getAttribute?.('actor-id')||defaultActor.id,name:this.getAttribute?.('actor-name')||defaultActor.name,role}}
   get identityPreview(){return this.getAttribute?.('identity-preview')!=='false'}
 
   consumeStoredHandoff(){
@@ -72,7 +76,8 @@
     this.state.draft=M.createPresetDraft('existing')
     this.log('创建新一轮人培修制定','默认预载本校现行方案与三大参考依据',{type:'create'})
    }
-   this.state.draft.step=1
+   this.state.draft.step=2
+   this.state.draft.maxStep=Math.max(this.state.draft.maxStep||1,2)
    this.screen='flow'
    this.viewResult=null
    return this.state.draft
@@ -99,15 +104,15 @@
      const max=M.MAX_BENCHMARKS||3
      if(cur.length>=max){
       d.benchmarkIds=[...cur.slice(0,max-1),id]
-      this.notice=`已将「${p.school||''} · ${p.major||p.name}」替换加入 Step 1「其他人培」（上限 ${max} 份）`
+      this.notice=`已将「${p.school||''} · ${p.major||p.name}」替换加入 Step 2「其他人培」（上限 ${max} 份）`
      }else{
       d.benchmarkIds=[...cur,id]
-      this.notice=`已将「${p.school||''} · ${p.major||p.name}」加入 Step 1「其他人培」参考依据`
+      this.notice=`已将「${p.school||''} · ${p.major||p.name}」加入 Step 2「其他人培」参考依据`
      }
     }else{
-     this.notice=`「${p.school||''} · ${p.major||p.name}」已在 Step 1「其他人培」依据列表中`
+     this.notice=`「${p.school||''} · ${p.major||p.name}」已在 Step 2「其他人培」依据列表中`
     }
-    this.log('带入他校参考方案',`${p.school||''} · ${p.name||id}`,{type:'associate',module:'汇聚依据'})
+    this.log('带入他校参考方案',`${p.school||''} · ${p.name||id}`,{type:'associate',module:'确认依据'})
    }else if(payload.type==='industry-jobs'){
     const rawIds=Array.isArray(payload.jobIds)?payload.jobIds:[]
     const rawJobs=Array.isArray(payload.jobs)?payload.jobs:[]
@@ -165,8 +170,8 @@
      d.jobIds=[...new Set([...(d.jobIds||[]),...matchedIds])]
      M.syncBlueprintRelations(d)
      const allNames=M.allJobs(d).filter(j=>matchedIds.includes(j.id)).map(j=>j.name)
-     this.log('带入热门岗位依据',allNames.join('、'),{type:'associate',module:'汇聚依据'})
-     this.notice=`已将热门岗位「${allNames.slice(0,3).join('、')}${allNames.length>3?` 等 ${allNames.length} 个岗位`:''}」带入 Step 1「产业数据」依据卡${injectedNames.length?'（含动态注入岗位）':''}`
+     this.log('带入热门岗位依据',allNames.join('、'),{type:'associate',module:'确认依据'})
+     this.notice=`已将热门岗位「${allNames.slice(0,3).join('、')}${allNames.length>3?` 等 ${allNames.length} 个岗位`:''}」带入 Step 2「产业数据」依据卡${injectedNames.length?'（含动态注入岗位）':''}`
     }
    }
    this.save()
@@ -176,7 +181,7 @@
   log(title,detail='',options={}){
    const planId=options.planId||this.draft?.id;if(!planId)return
    const type=options.type||(/修订记录/.test(title)?'revision':/删除/.test(title)?'delete':/移除|取消/.test(title)?'remove':/新增|新建/.test(title)?'create':/恢复/.test(title)?'restore':/导出/.test(title)?'export':/载入|解析/.test(title)?'import':/归档|建设成果|发布/.test(title)?'archive':/继续修订/.test(title)?'resume':/生成/.test(title)?'generate':/关联|匹配|支撑关系|确认.*关系|带入/.test(title)?'associate':/保存/.test(title)?'save':'edit')
-   const module=options.module||(/章节|规范依据|修订建议|精修/.test(title)?'溯源精修':/课程|岗课|蓝图/.test(title)?'诊断与蓝图':/岗位|依据|标准|标杆/.test(title)?'汇聚依据':'方案管理')
+   const module=options.module||(/章节|规范依据|修订建议|精修/.test(title)?'溯源精修':/课程|岗课|蓝图/.test(title)?'诊断与蓝图':/底稿|上传/.test(title)?'选择底稿':/岗位|依据|标准|标杆/.test(title)?'确认依据':'方案管理')
    this.pendingActivity=[...(this.pendingActivity||[]),{planId,actor:M.copy(options.actor||this.identity),fields:{type,action:title,module,object:options.object||this.draft?.name||'',detail,...options}}]
   }
 
@@ -205,22 +210,32 @@
   }
 
   renderFooter(d){
-   if(d.step===3)return ''
+   if(d.step===4)return ''
    const ev=M.evidenceSummary(d)
    const cov=M.computeCoverage(d)
    const blankMode=M.isBlankMode(d)
    if(d.step===1){
     return `<footer class="tp-flow-footer tp-flow-footer-v2">
      <div class="tp-footer-summary">
-      <strong>已就绪：</strong>
-      <span class="tp-sum-chip">${ev.isBlank?'从零新建':ev.hasDraft?'1份底稿':'待选底稿'}</span>
-      <span class="tp-sum-chip standard">📘 ${ev.standardsCount}项标准</span>
-      <span class="tp-sum-chip industry">📊 ${ev.jobsCount}个核心岗</span>
-      <span class="tp-sum-chip benchmark">🏛️ ${ev.benchmarksCount}份标杆人培</span>
+      <span>${ev.isBlank?`从零新建 · ${M.chapterDefs(d).length} 章框架`:ev.hasDraft?`底稿：${M.esc(d.source?.fileName||'本校现行方案')}`:'待上传旧版培养方案'}</span>
      </div>
      <div class="tp-actions">
-      ${V.button('home','保存并返回工作台')}
-      ${V.button('next','AI 交叉对标，生成修订蓝图 →','primary',this.busy?'disabled':'')}
+      ${V.button('home','保存并返回')}
+      ${V.button('next','下一步：确认参考依据 '+V.icon('arrow',15),'primary',this.busy?'disabled':'')}
+     </div>
+    </footer>`
+   }
+   if(d.step===2){
+    return `<footer class="tp-flow-footer tp-flow-footer-v2">
+     <div class="tp-footer-summary">
+      <span>${ev.isBlank?'从零新建':'底稿 1 份'}</span><i aria-hidden="true">·</i>
+      <span>标准 ${ev.standardsCount} 项</span><i aria-hidden="true">·</i>
+      <span>岗位 ${ev.jobsCount} 个</span><i aria-hidden="true">·</i>
+      <span>标杆方案 ${ev.benchmarksCount} 份</span>
+     </div>
+     <div class="tp-actions">
+      ${V.button('prev','← 上一步')}
+      ${V.button('next','生成修订蓝图 '+V.icon('arrow',15),'primary',this.busy?'disabled':'')}
      </div>
     </footer>`
    }
@@ -246,13 +261,14 @@
    else if(this.screen==='result')body=V.editor(this)
    else if(this.draft){
     const d=this.draft
+    if((d.step===1||d.step===2)&&!(d.standardIds||[]).length){d.standardIds=M.recommendedStandardIds(d);d.standardId=d.standardIds[0]||''}
     body=`<div class="tp-flow">
      <div class="tp-flow-heading tp-flow-heading-v2">
       <div>${V.button('home','← 返回工作台','link')}</div>
       ${V.stepper(d)}
       <div class="tp-flow-save">${V.icon('check',14)}草稿已自动保存</div>
      </div>
-     <div class="tp-flow-content" data-flow-scroll>${d.step===1?V.setup(this):d.step===2?V.step2(this):V.editor(this)}</div>
+     <div class="tp-flow-content" data-flow-scroll>${d.step===1?V.setup(this):d.step===2?V.evidence(this):d.step===3?V.step2(this):V.editor(this)}</div>
      ${this.renderFooter(d)}
     </div>`
    }else{this.screen='home';body=V.home(this)}
@@ -267,11 +283,96 @@
   closeAllOverlays(){
    this.infoDrawer=false;this.parseAuditDrawer=false;this.jobsDrawer=false;this.coursesDrawer=false
    this.matrixModal=false;this.regenConfirmModal=false;this.diffOverwriteConfirm=null;this.publishModal=null
-   this.drawer=null;this.relation=null;this.newCourse=null
+   this.drawer=null;this.relation=null;this.newCourse=null;this.creatingCustomTemplate=null
   }
   closeRecords(){
+   clearTimeout(this.revisionSummaryTimer);clearTimeout(this.pickerSearchTimer)
    const target=this.recordReturn;this.recordDialog=null;this.revisionDraft=null;this.recordError='';this.render()
    if(target)[...(this.querySelectorAll?.('[data-tp]')||[])].find(b=>b.dataset.tp===target.action&&b.dataset.id===target.id)?.focus()
+  }
+  openRevisionComposer(options={}){
+   const planId=this.recordDialog?.planId
+   const all=planId?M.activityList(this.state,planId,{}):[]
+   const hasChanges=all.some(row=>row.type!=='read')
+   const note=options.note||null
+   this.revisionDraft={
+    ...(note?{...M.copy(note),expectedUpdatedAt:note.updatedAt}:{title:'',version:'',content:''}),
+    sourceActivityIds:Array.isArray(note?.sourceActivityIds)?M.copy(note.sourceActivityIds):[],
+    pickerOpen:options.pickerOpen!==undefined?!!options.pickerOpen:!note,
+    pickerKeyword:'',
+    pickerModule:'',
+    pickerChangesOnly:hasChanges,
+    summarizing:false,
+    aiMeta:null,
+    aiUndo:null
+   }
+   this.recordError=''
+  }
+  filteredRevisionActivities(){
+   const planId=this.recordDialog?.planId,draft=this.revisionDraft
+   if(!planId||!draft)return []
+   const all=M.activityList(this.state,planId,{})
+   const keyword=String(draft.pickerKeyword||'').trim().toLowerCase()
+   const moduleFilter=String(draft.pickerModule||'').trim()
+   const changesOnly=!!draft.pickerChangesOnly
+   const actorNameOf=row=>{
+    const raw=row?.actor?.name
+    if(raw==='专业负责人')return '张明'
+    if(raw==='专业成员')return '陈思远'
+    return raw||'未记录'
+   }
+   return all.filter(row=>{
+    if(changesOnly&&row.type==='read')return false
+    if(moduleFilter&&(row.module||'方案操作')!==moduleFilter)return false
+    if(keyword){
+     const text=[row.action,row.module,row.object,row.detail,actorNameOf(row),M.roleLabel?.(row.actor?.role),JSON.stringify(row.before??''),JSON.stringify(row.after??'')].join(' ').toLowerCase()
+     if(!text.includes(keyword))return false
+    }
+    return true
+   })
+  }
+  renderKeepingPickerScroll(){
+   const list=this.querySelector('.tp-rev-picker-list'),top=list?.scrollTop||0
+   const docScroll=this.querySelector('.tp-record-scroll'),docTop=docScroll?.scrollTop||0
+   this.render()
+   const nextList=this.querySelector('.tp-rev-picker-list');if(nextList)nextList.scrollTop=top
+   const nextDoc=this.querySelector('.tp-record-scroll');if(nextDoc)nextDoc.scrollTop=docTop
+  }
+  async summarizeRevisionActivities(mode='replace'){
+   if(!this.recordDialog||!this.revisionDraft||!M.canEditRevisions(this.identity)||this.revisionDraft.summarizing)return
+   const selectedIds=Array.isArray(this.revisionDraft.sourceActivityIds)?this.revisionDraft.sourceActivityIds:[]
+   if(!selectedIds.length){this.recordError='请先勾选至少 1 条操作记录，再进行 AI 总结';this.renderKeepingPickerScroll();return}
+   const draftRef=this.revisionDraft,planId=this.recordDialog.planId
+   const prevSnapshot={title:draftRef.title||'',version:draftRef.version||'',content:draftRef.content||''}
+   draftRef.summarizing=true;this.recordError=''
+   this.renderKeepingPickerScroll()
+   try{
+    const delay=typeof this.aiSummaryDelay==='number'?this.aiSummaryDelay:220
+    if(delay>0)await new Promise(resolve=>{this.revisionSummaryTimer=setTimeout(resolve,delay)})
+    if(this.started&&this.isConnected===false)return
+    if(this.revisionDraft!==draftRef||this.recordDialog?.planId!==planId)return
+    const summary=M.summarizeActivities(this.state,planId,selectedIds)
+    if(mode==='append'&&String(draftRef.content||'').trim()){
+     if(!String(draftRef.title||'').trim())draftRef.title=summary.title
+     if(!String(draftRef.version||'').trim())draftRef.version=summary.version
+     draftRef.content=`${String(draftRef.content).replace(/\s+$/,'')}\n\n${summary.content}`
+    }else{
+     draftRef.title=summary.title
+     draftRef.version=summary.version||draftRef.version
+     draftRef.content=summary.content
+    }
+    draftRef.aiUndo=prevSnapshot
+    draftRef.aiMeta={count:summary.count,modules:summary.modules,mode}
+    draftRef.summarizing=false
+    this.recordError=''
+    this.renderKeepingPickerScroll()
+    this.querySelector('[data-revision-field="content"]')?.focus()
+   }catch(err){
+    if(this.revisionDraft!==draftRef)return
+    draftRef.summarizing=false
+    this.recordError=err?.message||'AI 总结失败，请重试'
+    this.renderKeepingPickerScroll()
+   }
   }
   trackChapterChange(){
    const d=this.draft;if(!d)return
@@ -292,12 +393,14 @@
     this.state.drafts=[...(this.state.drafts||[]).filter(d=>d.id!==this.draft.id),M.copy(this.draft)].slice(-10)
    }
   }
-  startRound(sourceMode='existing'){
+  startRound(sourceMode='existing',options={}){
    this.flushChapterActivity();this.rememberCurrent()
    this.state.draft=M.createPresetDraft(sourceMode)
+   if(options.classType)this.state.draft.classType=options.classType
+   else if(sourceMode==='existing'&&this.state.existingClassType)this.state.draft.classType=this.state.existingClassType
    this.screen='flow';this.viewResult=null;this.editorView='diff';this.panel='assistant';this.chapter='goals'
    this.step2Panels={courses:true,goals:false,jobs:false}
-   this.error='';this.notice=sourceMode==='blank'?'已开启空白新建模式，并自动匹配推荐国标与核心岗位':'已默认载入本校现行方案、国标、Top 3 核心岗位与标杆人培，可直接点击生成修订蓝图'
+   this.error='';this.notice=''
    this.queries={}
    this.log('创建培养方案',sourceMode==='blank'?'从空白 / 国标新建':'开始新一轮人培修制定',{type:'create'})
    this.save();this.render()
@@ -325,14 +428,17 @@
    const d=this.draft
 
    if(b.dataset.tpStep){
-    const step=Number(b.dataset.tpStep);if(![1,2,3].includes(step))return
+    const step=Number(b.dataset.tpStep);if(![1,2,3,4].includes(step))return
     if(step>1){
      const err1=M.validateStep(d,1);if(err1){this.show(err1,true);return}
     }
-    if(step===2)M.syncBlueprintRelations(d)
-    if(step===3){
+    if(step>2){
      const err2=M.validateStep(d,2);if(err2){this.show(err2,true);return}
-     if(!d.generated){this.show('请先在 Step 2 确认修订蓝图并生成修订稿',true);return}
+    }
+    if(step===3)M.syncBlueprintRelations(d)
+    if(step===4){
+     const err3=M.validateStep(d,3);if(err3){this.show(err3,true);return}
+     if(!d.generated){this.show('请先在 Step 3 确认修订蓝图并生成修订稿',true);return}
     }
     this.revisionOperation=null;this.flushChapterActivity();d.step=step;d.maxStep=Math.max(d.maxStep||1,step);this.save();this.render();return
    }
@@ -348,7 +454,14 @@
 
    switch(action){
     case 'dismiss-notice':this.error='';this.notice='';this.renderNotice();return
-    case 'start-round':case 'new-upload':case 'load-existing':this.startRound('existing');return
+    case 'filter-year':this.yearFilter=b.dataset.year||'';this.render();return
+    case 'toggle-year-group':{
+     const key=b.dataset.year;if(!key)return
+     const top=this.scrollTop||0
+     this.collapsedYears={...(this.collapsedYears||{}),[key]:!this.collapsedYears?.[key]}
+     this.render();this.scrollTop=top;return
+    }
+    case 'start-round':case 'new-upload':case 'load-existing':this.startRound('existing',b.dataset.from==='existing'?{classType:this.state.existingClassType||D.existing.classType||'普通班'}:{});return
     case 'start-blank':case 'new-standard':this.startRound('blank');return
     case 'home':this.revisionOperation=null;this.suggestion=null;this.flushChapterActivity();if(this.screen==='flow')this.log('保存方案草稿');this.screen='home';this.viewResult=null;this.closeAllOverlays();this.save();this.render();this.navigate('workbench');return
     case 'results':this.revisionOperation=null;this.suggestion=null;this.flushChapterActivity();this.screen='results';this.viewResult=null;this.closeAllOverlays();this.save();this.render();this.navigate('results');return
@@ -365,14 +478,11 @@
      if(nextMode==='existing'){
       d.source=M.buildExistingSource()
       d.courseIds=D.courses.map(c=>c.id)
-      this.notice='已载入本校现行培养方案（12章 · 74门教务课）'
      }else if(nextMode==='blank'){
       d.source=null
       d.courseIds=D.courses.filter(c=>c.type==='公共必修'||c.type==='专业基础必修').slice(0,18).map(c=>c.id)
-      this.notice='已切换为「从零新建」模式，后续诊断与精修将自动适配新建规划视图'
      }else{
       if(d.source?.isExisting)d.source=null
-      this.notice='请点击或拖拽上传本地旧版培养方案（PDF / DOCX / TXT）'
      }
      M.syncBlueprintRelations(d)
      this.log('切换底稿来源',nextMode==='existing'?'本校现有方案':nextMode==='blank'?'从零新建':'上传本地旧版')
@@ -426,11 +536,11 @@
     case 'prev':d.step=Math.max(1,d.step-1);this.save();this.render();return
     case 'next':{
      const err=M.validateStep(d,d.step);if(err){this.show(err,true);return}
-     if(d.step===1)M.syncBlueprintRelations(d)
-     d.step=Math.min(3,d.step+1);d.maxStep=Math.max(d.maxStep||1,d.step);this.save();this.render();return
+     if(d.step===2)M.syncBlueprintRelations(d)
+     d.step=Math.min(4,d.step+1);d.maxStep=Math.max(d.maxStep||1,d.step);this.save();this.render();return
     }
     case 'generate-step3':{
-     const err=M.validateStep(d,2);if(err){this.show(err,true);return}
+     const err=M.validateStep(d,3);if(err){this.show(err,true);return}
      const lockedCount=new Set([...(d.editedChapterIds||[]),...(d.lockedChapterIds||[])]).size
      if(d.generated && lockedCount>0){
       this.regenConfirmModal=true;this.render();return
@@ -445,7 +555,6 @@
      if(this.editorView==='rich')this.saveRich()
      this.editorView=v;this.render();return
     }
-    case 'toggle-kept-chapters':this.showKeptChapters=!this.showKeptChapters;this.render();return
     case 'toggle-right-pane':this.rightPaneCollapsed=!this.rightPaneCollapsed;this.render();return
     case 'accept-diff':case 'revert-diff':case 'accept-all-chapter-diffs':{
      const hasRichEdit=(d.richEditedChapterIds||[]).includes(this.chapter)||!!d.chapterHtml?.[this.chapter]
@@ -499,8 +608,13 @@
     }
     case 'open-publish-modal':{
      if(!d.generated){this.show('请先生成修订稿正文',true);return}
-     const curVer=root.TalentPlanLevels?.currentVersion?.()
-     const curLvl=root.TalentPlanLevels?.currentLevel?.()
+     const levelsApi=root.TalentPlanLevels
+     const versions=Array.isArray(levelsApi?.getState?.()?.versions)?levelsApi.getState().versions:[]
+     const planYr=M.planYear?M.planYear(d):''
+     const matchedVer=planYr?versions.find(v=>String(v?.grade||'').includes(planYr)||String(v?.name||'').includes(planYr)||v?.id==='v'+planYr):null
+     const curVer=matchedVer||levelsApi?.currentVersion?.()
+     const matchedLvl=d.classType?curVer?.levels?.find(l=>l.name===d.classType):null
+     const curLvl=matchedLvl||levelsApi?.currentLevel?.()
      this.publishModal={versionName:curVer?.name||`${d.year||'2026'}版本`,levelId:curLvl?.id||curVer?.levels?.[0]?.id||'',saveSnapshot:true,syncResults:true}
      this.render();return
     }
@@ -526,8 +640,10 @@
      const pm=this.publishModal;if(!pm)return
      this.flushChapterActivity();if(!this.save())return
      const current=this.draft
-     const ver=root.TalentPlanLevels?.currentVersion?.()
-     const lvl=ver?.levels?.find(l=>l.id===pm.levelId)||root.TalentPlanLevels?.currentLevel?.()||{id:pm.levelId,name:'普通班'}
+     const levelsApi=root.TalentPlanLevels
+     const versions=Array.isArray(levelsApi?.getState?.()?.versions)?levelsApi.getState().versions:[]
+     const ver=versions.find(v=>v.name===pm.versionName)||levelsApi?.currentVersion?.()
+     const lvl=ver?.levels?.find(l=>l.id===pm.levelId)||levelsApi?.currentLevel?.()||{id:pm.levelId,name:'普通班'}
      const syncedTarget=`${pm.versionName} › ${lvl.name}`
      if(pm.saveSnapshot){
       const result=M.snapshot(current);result.history=[];result.syncedTarget=pm.syncResults?syncedTarget:''
@@ -552,18 +668,67 @@
     case 'open-revisions':case 'open-activity':{
      if(!M.planById(this.state,b.dataset.id))return
      if(this.storage)this.state.planRecords=M.mergeRecords(this.state.planRecords,M.load(this.storage).planRecords)
-     this.recordReturn={action,id:b.dataset.id};this.recordDialog={kind:action==='open-revisions'?'revisions':'activity',planId:b.dataset.id,keyword:'',type:''};this.revisionDraft=null;this.recordError='';this.render();return
+     this.recordReturn={action,id:b.dataset.id};this.recordDialog=action==='open-activity'?{kind:'activity',planId:b.dataset.id,page:1,pageSize:10}:{kind:'revisions',planId:b.dataset.id};this.revisionDraft=null;this.recordError='';this.render();return
+    }
+    case 'activity-page':{
+     if(!this.recordDialog||this.recordDialog.kind!=='activity')return
+     const page=Number(b.dataset.page)
+     if(!Number.isInteger(page)||page<1)return
+     this.recordDialog.page=page
+     this.render()
+     const wrap=this.querySelector('.tp-activity-table-wrap');if(wrap)wrap.scrollTop=0
+     const scroll=this.querySelector('.tp-record-scroll');if(scroll)scroll.scrollTop=0
+     return
     }
     case 'close-records':this.closeRecords();return
-    case 'new-revision':if(!this.recordDialog||!M.canEditRevisions(this.identity))return;this.revisionDraft={title:'',version:'',content:''};this.recordError='';this.render();this.querySelector('[data-revision-field="title"]')?.focus();return
+    case 'new-revision':if(!this.recordDialog||!M.canEditRevisions(this.identity))return;this.openRevisionComposer({pickerOpen:true});this.render();this.querySelector('[data-revision-field="title"]')?.focus();return
+    case 'new-revision-from-activity':{
+     if(!this.recordDialog||!M.canEditRevisions(this.identity))return
+     this.openRevisionComposer({pickerOpen:true});this.render()
+     const searchEl=this.querySelector('[data-revision-activity-search]')
+     if(searchEl)searchEl.focus()
+     else this.querySelector('[data-revision-field="title"]')?.focus()
+     return
+    }
     case 'edit-revision':{
      if(!this.recordDialog||!M.canEditRevisions(this.identity))return
      const note=M.planRecord(this.state,this.recordDialog.planId).revisionNotes.find(n=>n.id===b.dataset.id);if(!note)return
-     this.revisionDraft={...M.copy(note),expectedUpdatedAt:note.updatedAt};this.recordError='';this.render();this.querySelector('[data-revision-field="title"]')?.focus();return
+     this.openRevisionComposer({note,pickerOpen:false});this.render();this.querySelector('[data-revision-field="title"]')?.focus();return
     }
-    case 'cancel-revision':this.revisionDraft=null;this.recordError='';this.render();return
+    case 'toggle-revision-picker':{
+     if(!this.recordDialog||!this.revisionDraft||!M.canEditRevisions(this.identity))return
+     this.revisionDraft.pickerOpen=!this.revisionDraft.pickerOpen
+     this.recordError=''
+     this.render()
+     if(this.revisionDraft.pickerOpen)this.querySelector('[data-revision-activity-search]')?.focus()
+     return
+    }
+    case 'select-all-revision-activities':{
+     if(!this.recordDialog||!this.revisionDraft||!M.canEditRevisions(this.identity))return
+     const visibleIds=this.filteredRevisionActivities().map(row=>row.id)
+     this.revisionDraft.sourceActivityIds=[...new Set([...(this.revisionDraft.sourceActivityIds||[]),...visibleIds])]
+     this.recordError=''
+     this.renderKeepingPickerScroll();return
+    }
+    case 'clear-revision-activities':{
+     if(!this.recordDialog||!this.revisionDraft||!M.canEditRevisions(this.identity))return
+     this.revisionDraft.sourceActivityIds=[]
+     this.recordError=''
+     this.renderKeepingPickerScroll();return
+    }
+    case 'summarize-revision-activities':await this.summarizeRevisionActivities(b.dataset.mode||'replace');return
+    case 'undo-revision-ai':{
+     if(!this.recordDialog||!this.revisionDraft?.aiUndo||!M.canEditRevisions(this.identity))return
+     const prev=this.revisionDraft.aiUndo
+     this.revisionDraft.title=prev.title;this.revisionDraft.version=prev.version;this.revisionDraft.content=prev.content
+     this.revisionDraft.aiUndo=null;this.revisionDraft.aiMeta=null;this.recordError=''
+     this.renderKeepingPickerScroll()
+     this.querySelector('[data-revision-field="content"]')?.focus();return
+    }
+    case 'cancel-revision':clearTimeout(this.revisionSummaryTimer);clearTimeout(this.pickerSearchTimer);this.revisionDraft=null;this.recordError='';this.render();return
     case 'save-revision':{
      if(!this.recordDialog||!this.revisionDraft)return
+     clearTimeout(this.revisionSummaryTimer);clearTimeout(this.pickerSearchTimer)
      const before=M.copy(this.state)
      try{
       if(!M.canEditRevisions(this.identity))throw new Error('仅专业负责人可维护修订记录')
@@ -576,22 +741,85 @@
      }catch(err){this.state=before;this.recordError=err.message;this.render()}
      return
     }
-    case 'manage-chapters':if(this.viewResult)return;this.managingChapters=true;this.render();return
-    case 'close-chapters':this.managingChapters=false;this.render();this.querySelector('[data-tp="manage-chapters"]')?.focus();return
+    case 'manage-chapters':if(this.viewResult)return;this.creatingCustomTemplate=null;this.managingChapters=true;this.render();return
+    case 'cancel-chapters':this.creatingCustomTemplate=null;this.managingChapters=false;this.render();this.querySelector('[data-tp="manage-chapters"]')?.focus();return
+    case 'close-chapters':{
+     if(this.creatingCustomTemplate){
+      if(!this.creatingCustomTemplate.chapters.length){
+       this.creatingCustomTemplate.error='请至少新增 1 个章节后再保存模板'
+       this.render();this.querySelector('[data-new-chapter]')?.focus();return
+      }
+      const tpl=M.saveCustomTemplate(this.state,d,this.creatingCustomTemplate)
+      const defs=M.chapterDefs(d,this.state)
+      if(!defs.some(c=>c.id===this.chapter))this.chapter=defs[0]?.id||'goals'
+      this.creatingCustomTemplate=null;this.managingChapters=false
+      this.notice=`已保存自定义模板「${tpl.name}」（${tpl.chapters.length}章）`
+      this.log('保存自定义章节模板',tpl.name,{after:`${tpl.name}（${tpl.chapters.length}章）`})
+      this.invalidate();this.save();this.render();this.querySelector('[data-tp="manage-chapters"]')?.focus();return
+     }
+     this.managingChapters=false;this.render();this.querySelector('[data-tp="manage-chapters"]')?.focus();return
+    }
+    case 'start-custom-template':{
+     if(!this.creatingCustomTemplate)this.creatingCustomTemplate={name:'',chapters:[],error:''}
+     this.render();this.querySelector('[data-custom-tpl-name]')?.focus();return
+    }
+    case 'select-template':{
+     const pool=M.allTemplates(d,this.state)
+     const tpl=pool.find(t=>t.id===b.dataset.id);if(!tpl)return
+     const before=pool.find(t=>t.id===d.templateId)?.name||d.templateId
+     this.creatingCustomTemplate=null
+     d.templateId=tpl.id
+     delete d.chapterOutline
+     d.removedChapters=[]
+     if(!tpl.custom){
+      d.standardIds=M.recommendedStandardIds(d)
+      d.standardId=d.standardIds[0]||''
+     }
+     const defs=M.chapterDefs(d,this.state)
+     if(!defs.some(c=>c.id===this.chapter))this.chapter=defs.some(c=>c.id==='goals')?'goals':defs[0]?.id||'goals'
+     this.log('切换章节模板',tpl.name,{before,after:tpl.name})
+     this.invalidate();this.save();this.render();return
+    }
+    case 'delete-custom-template':{
+     const target=M.allTemplates(d,this.state).find(t=>t.id===b.dataset.id&&t.custom);if(!target)return
+     M.deleteCustomTemplate(this.state,d,target.id)
+     this.creatingCustomTemplate=null
+     const defs=M.chapterDefs(d,this.state)
+     if(!defs.some(c=>c.id===this.chapter))this.chapter=defs.some(c=>c.id==='goals')?'goals':defs[0]?.id||'goals'
+     this.notice=`已删除自定义模板「${target.name}」`
+     this.log('删除自定义模板',target.name)
+     this.invalidate();this.save();this.render();return
+    }
     case 'add-chapter':{
-     const input=this.querySelector('[data-new-chapter]'),title=input.value.trim();if(!title){input.focus();return}
+     const input=this.querySelector('[data-new-chapter]'),title=input?.value.trim()||'';if(!title){input?.focus();return}
+     if(this.creatingCustomTemplate){
+      this.creatingCustomTemplate.chapters.push({id:M.uid('chapter'),title:title.slice(0,80)})
+      this.creatingCustomTemplate.error=''
+      this.render();this.querySelector('[data-new-chapter]')?.focus();return
+     }
      const id=M.addChapter(d,title);if(!id)return;this.chapter=id;this.log('新增章节',title);this.save();this.render();return
     }
-    case 'move-chapter':{const before=M.chapterDefs(d).map(c=>c.title);M.moveChapter(d,b.dataset.id,Number(b.dataset.offset));const after=M.chapterDefs(d).map(c=>c.title);if(JSON.stringify(before)!==JSON.stringify(after))this.log('调整章节顺序','',{before,after});this.save();this.render();return}
+    case 'move-chapter':{
+     if(this.creatingCustomTemplate){
+      const list=this.creatingCustomTemplate.chapters,i=list.findIndex(c=>c.id===b.dataset.id),j=i+Number(b.dataset.offset)
+      if(i>=0&&j>=0&&j<list.length)[list[i],list[j]]=[list[j],list[i]]
+      this.render();return
+     }
+     const before=M.chapterDefs(d,this.state).map(c=>c.title);M.moveChapter(d,b.dataset.id,Number(b.dataset.offset));const after=M.chapterDefs(d,this.state).map(c=>c.title);if(JSON.stringify(before)!==JSON.stringify(after))this.log('调整章节顺序','',{before,after});this.save();this.render();return
+    }
     case 'remove-chapter':{
-     const rows=M.chapterDefs(d),c=rows.find(c=>c.id===b.dataset.id);if(!c||rows.length<=1)return
+     if(this.creatingCustomTemplate){
+      this.creatingCustomTemplate.chapters=this.creatingCustomTemplate.chapters.filter(c=>c.id!==b.dataset.id)
+      this.render();return
+     }
+     const rows=M.chapterDefs(d,this.state),c=rows.find(c=>c.id===b.dataset.id);if(!c||rows.length<=1)return
      d.removedChapters=[...(d.removedChapters||[]).filter(x=>x.id!==c.id),c];M.removeChapter(d,c.id)
-     if(this.chapter===c.id)this.chapter=M.chapterDefs(d)[0].id
+     if(this.chapter===c.id)this.chapter=M.chapterDefs(d,this.state)[0].id
      this.log('移除章节',c.title);this.save();this.render();return
     }
     case 'restore-chapter':{
      const c=(d.removedChapters||[]).find(c=>c.id===b.dataset.id);if(!c)return
-     d.chapterOutline=M.chapterDefs(d);d.chapterOutline.push(c);d.removedChapters=d.removedChapters.filter(x=>x.id!==c.id);this.log('恢复章节',c.title);this.save();this.render();return
+     d.chapterOutline=M.chapterDefs(d,this.state);d.chapterOutline.push(c);d.removedChapters=d.removedChapters.filter(x=>x.id!==c.id);this.log('恢复章节',c.title);this.save();this.render();return
     }
     case 'rich-format':this.formatRich(b.dataset.command);return
     case 'rich-table':this.insertAdjacentHTML('beforeend',R.tableDialog());this.querySelector('[data-rich-table-overlay] [role="dialog"]')?.focus();return
@@ -643,7 +871,7 @@
     case 'diagnose':this.diagnose();return
     case 'apply-suggestion':return this.runRevision('apply',()=>this.applyChapterSuggestion())
     case 'view-result':this.viewResult=this.state.results.find(r=>r.id===b.dataset.id);this.screen='result';this.editorView='diff';this.chapter='goals';this.render();return
-    case 'revise-result':{const source=this.viewResult;this.rememberCurrent();this.state.draft={...M.copy(source),id:M.uid('plan'),mode:'existing',sourceMode:'existing',step:3,maxStep:3,generated:true,baseline:M.copy(source.chapters),history:[]};Object.assign(M.ensureRecord(this.state,this.state.draft.id),{sourcePlanId:source.id,relation:'revision'});this.viewResult=null;this.screen='flow';this.log('基于归档版本继续修订',source.name,{type:'resume',before:{来源版本:source.id},after:{新草稿:this.draft.id}});this.save();this.render();return}
+    case 'revise-result':{const source=this.viewResult;this.rememberCurrent();this.state.draft={...M.copy(source),id:M.uid('plan'),mode:'existing',sourceMode:'existing',workflowSteps:4,step:4,maxStep:4,generated:true,baseline:M.copy(source.chapters),history:[]};Object.assign(M.ensureRecord(this.state,this.state.draft.id),{sourcePlanId:source.id,relation:'revision'});this.viewResult=null;this.screen='flow';this.log('基于归档版本继续修订',source.name,{type:'resume',before:{来源版本:source.id},after:{新草稿:this.draft.id}});this.save();this.render();return}
     case 'export-docx':case 'export-html':case 'export-compare-report':case 'export-archive':{
      try{
       const exportActor=M.copy(this.identity)
@@ -726,11 +954,34 @@
 
   change(event){
    const el=event.target,d=this.draft;if(this.busy)return
-   if(el.matches('[data-record-role]')){if(this.identityPreview&&['professional-lead','member'].includes(el.value)){this.flushChapterActivity();if(this.pendingActivity?.length)this.save();this.identityContext={id:'local-'+el.value,name:M.roleLabel(el.value),role:el.value};this.revisionDraft=null;this.recordError='';this.render()}return}
-   if(el.matches('[data-record-filter]')&&this.recordDialog){this.recordDialog.type=el.value;this.render();return}
+   if(el.matches('[data-record-role]')){if(this.identityPreview&&['professional-lead','member'].includes(el.value)){clearTimeout(this.revisionSummaryTimer);clearTimeout(this.pickerSearchTimer);this.flushChapterActivity();if(this.pendingActivity?.length)this.save();this.identityContext=el.value==='professional-lead'?{id:'actor-zhangming',name:'张明',role:'professional-lead'}:{id:'actor-chensiyuan',name:'陈思远',role:'member'};this.revisionDraft=null;this.recordError='';this.render()}return}
+   if(el.dataset.revisionActivityId&&this.revisionDraft){
+    const id=el.dataset.revisionActivityId,cur=new Set(this.revisionDraft.sourceActivityIds||[])
+    if(el.checked)cur.add(id);else cur.delete(id)
+    this.revisionDraft.sourceActivityIds=[...cur]
+    this.recordError=''
+    this.renderKeepingPickerScroll();return
+   }
+   if(el.matches('[data-revision-activity-module]')&&this.revisionDraft){this.revisionDraft.pickerModule=el.value;this.renderKeepingPickerScroll();return}
+   if(el.matches('[data-revision-activity-changes-only]')&&this.revisionDraft){this.revisionDraft.pickerChangesOnly=el.checked;this.renderKeepingPickerScroll();return}
+   if(el.dataset.customTplName!==undefined&&this.creatingCustomTemplate){this.creatingCustomTemplate.name=el.value;this.creatingCustomTemplate.error='';return}
+   if(el.dataset.customChapterTitle&&this.creatingCustomTemplate){const c=this.creatingCustomTemplate.chapters.find(x=>x.id===el.dataset.customChapterTitle);if(c)c.title=el.value.slice(0,80);return}
    if(el.dataset.revisionField&&this.revisionDraft){this.revisionDraft[el.dataset.revisionField]=el.value;return}
    if(el.dataset.publishField&&this.publishModal){this.publishModal[el.dataset.publishField]=el.value;return}
    if(el.dataset.publishCheck&&this.publishModal){this.publishModal[el.dataset.publishCheck]=el.checked;return}
+   if(el.dataset.planClassType){
+    const planId=el.dataset.planClassType
+    const beforeState=M.copy(this.state),prevStamp=this.lastSavedStamp,pendingBefore=[...(this.pendingActivity||[])]
+    const res=M.updatePlanClassType(this.state,planId,el.value)
+    if(!res)return
+    this.log('修改培养班型','',{planId,type:'edit',module:'方案管理',object:res.plan.name,before:{classType:res.before},after:{classType:res.after}})
+    const top=this.scrollTop||0
+    if(!this.save()){
+     this.state=beforeState;this.pendingActivity=pendingBefore;this.lastSavedStamp=prevStamp
+     this.show('培养班型未保存，请检查本机存储后重试。',true);this.render();this.scrollTop=top;return
+    }
+    this.render();this.scrollTop=top;return
+   }
    if(!d)return
    if(el.matches('[data-rich-size]')){this.formatRich('fontSize',el.value);return}
    if(el.matches('[data-rich-image]')){const file=el.files[0];if(file)this.insertRichImage(file);el.value='';return}
@@ -774,18 +1025,31 @@
     const area=this.querySelector('[data-flow-scroll]');if(area)area.scrollTop=scroll
     return
    }
-   if(el.dataset.chapterTitle){const before=M.chapterDefs(d).find(c=>c.id===el.dataset.chapterTitle)?.title;M.renameChapter(d,el.dataset.chapterTitle,el.value);const after=M.chapterDefs(d).find(c=>c.id===el.dataset.chapterTitle)?.title;if(before!==after){this.log('修改章节名称','',{object:after,before,after});this.save()}return}
+   if(el.dataset.customTplName!==undefined&&this.creatingCustomTemplate){this.creatingCustomTemplate.name=el.value;this.creatingCustomTemplate.error='';return}
+   if(el.dataset.customChapterTitle&&this.creatingCustomTemplate){const c=this.creatingCustomTemplate.chapters.find(x=>x.id===el.dataset.customChapterTitle);const t=el.value.trim().slice(0,80);if(c&&t)c.title=t;return}
+   if(el.dataset.chapterTitle){const before=M.chapterDefs(d,this.state).find(c=>c.id===el.dataset.chapterTitle)?.title;M.renameChapter(d,el.dataset.chapterTitle,el.value);const after=M.chapterDefs(d,this.state).find(c=>c.id===el.dataset.chapterTitle)?.title;if(before!==after){this.log('修改章节名称','',{object:after,before,after});this.save()}return}
    if(el.dataset.field){
     const key=el.dataset.field
     if(key==='code')return
-    const keys=['name','major','code','year','level','years','region','direction','templateId'],snap=()=>Object.fromEntries(keys.map(k=>[k,d[k]])),before=snap()
+    const keys=['name','major','code','year','level','classType','years','region','direction','templateId'],snap=()=>Object.fromEntries(keys.map(k=>[k,d[k]])),before=snap()
     if(key==='major'){
      const major=M.majorOptions(d).find(m=>m.code===el.value);if(!major)return
      d.major=major.name;d.code=major.code
     }else if(key==='region'){
      if(!root.TalentPlanStandards?.regions.includes(el.value))return
      d.region=el.value
-    }else if(['name','year','level','years','direction','templateId'].includes(key)){if(String(d[key])===el.value)return;d[key]=key==='years'?Number(el.value):el.value}else return
+    }else if(['name','year','level','classType','years','direction','templateId'].includes(key)){
+     const nextVal=key==='classType'?String(el.value||'').trim().slice(0,40):el.value
+     if(key==='classType'&&!nextVal)return
+     if(String(d[key])===nextVal)return
+     if(key==='templateId'){
+      if(!M.allTemplates(d,this.state).some(t=>t.id===nextVal))return
+      d.templateId=nextVal
+      delete d.chapterOutline
+     }else{
+      d[key]=key==='years'?Number(nextVal):nextVal
+     }
+    }else return
     if(key==='level'){
      const prevMajor=d.major||''
      const options=M.majorOptions(d)
@@ -795,14 +1059,18 @@
      if(exact){d.major=exact.name;d.code=exact.code}
      else if(similar){d.major=similar.name;d.code=similar.code;this.notice=`已按新学历层次自动匹配相近专业：${similar.name}（${similar.code}）`}
      else{d.major='';d.code='';this.notice='当前学历层次下无同名专业，请在「专业名称」中重新选择'}
-     d.templateId=M.undergraduate(d)?'undergraduate-school':'vocational-2025'
+     d.templateId=M.defaultTemplateIdForLevel(d.level)
+     delete d.chapterOutline
      d.standardIds=M.recommendedStandardIds(d);d.standardId=d.standardIds[0]||''
-     if(M.undergraduate(d))delete d.chapters.occupation
     }
-    if(key==='level'||key==='templateId'){delete d.chapterOutline;d.removedChapters=[]}
+    if(key==='level'||key==='templateId'){
+     d.removedChapters=[]
+     const defs=M.chapterDefs(d,this.state)
+     if(!defs.some(c=>c.id===this.chapter))this.chapter=defs.some(c=>c.id==='goals')?'goals':defs[0]?.id||'goals'
+    }
     if(key==='templateId'){d.standardIds=M.recommendedStandardIds(d);d.standardId=d.standardIds[0]}
     const after=snap();if(JSON.stringify(before)===JSON.stringify(after))return
-    const labels={name:'方案名称',major:'专业名称',year:'适用年级',level:'学历层次',years:'基本学制',region:'服务区域',direction:'专业建设方向',templateId:'章节框架'}
+    const labels={name:'方案名称',major:'专业名称',year:'适用年级',level:'学历层次',classType:'培养班型',years:'基本学制',region:'服务区域',direction:'专业建设方向',templateId:'章节框架'}
     this.log('修改方案信息','',{type:'edit',module:'汇聚依据',object:labels[key]||key,before:before[key],after:after[key]})
     this.invalidate();this.save();this.render();return
    }
@@ -826,9 +1094,22 @@
 
   input(event){
    const el=event.target
+   if(el.dataset.customTplName!==undefined&&this.creatingCustomTemplate){this.creatingCustomTemplate.name=el.value;this.creatingCustomTemplate.error='';return}
+   if(el.dataset.customChapterTitle&&this.creatingCustomTemplate){const c=this.creatingCustomTemplate.chapters.find(x=>x.id===el.dataset.customChapterTitle);if(c)c.title=el.value.slice(0,80);return}
+   if(el.matches('[data-revision-activity-search]')&&this.revisionDraft){
+    this.revisionDraft.pickerKeyword=el.value
+    const start=el.selectionStart,end=el.selectionEnd
+    clearTimeout(this.pickerSearchTimer)
+    this.pickerSearchTimer=setTimeout(()=>{
+     if(!this.revisionDraft)return
+     this.renderKeepingPickerScroll()
+     const input=this.querySelector('[data-revision-activity-search]')
+     if(input){input.focus();if(start!=null&&end!=null)try{input.setSelectionRange(start,end)}catch{}}
+    },120)
+    return
+   }
    if(el.dataset.revisionField&&this.revisionDraft){this.revisionDraft[el.dataset.revisionField]=el.value;return}
    if(el.dataset.publishField&&this.publishModal){this.publishModal[el.dataset.publishField]=el.value;return}
-   if(el.matches('[data-record-search]')&&this.recordDialog){this.recordDialog.keyword=el.value;const position=el.selectionStart;clearTimeout(this.searchTimer);this.searchTimer=setTimeout(()=>{if(!this.recordDialog)return;this.render();const input=this.querySelector('[data-record-search]');input?.focus();input?.setSelectionRange(position,position)},180);return}
    if(el.dataset.newCourse && this.newCourse){this.newCourse[el.dataset.newCourse]=el.value;return}
    if(el.dataset.search){this.queries[el.dataset.search]=el.value;const key=el.dataset.search,pos=el.selectionStart;clearTimeout(this.searchTimer);this.searchTimer=setTimeout(()=>{this.render();const input=this.querySelector(`[data-search="${key}"]`);input?.focus();input?.setSelectionRange(pos,pos)},180);return}
    if(el.matches('[data-editor]')){
@@ -914,7 +1195,7 @@
    }
    d.baseline=M.copy(d.source?.chapters||{})
    M.regenerate(d,{preserveLocked:options.preserveLocked!==false})
-   d.generated=true;d.step=3;d.maxStep=3
+   d.generated=true;d.workflowSteps=4;d.step=4;d.maxStep=4
    const lockedCount=new Set([...(d.editedChapterIds||[]),...(d.lockedChapterIds||[])]).size
    this.log('生成带溯源修订稿',options.preserveLocked&&lockedCount?`增量更新未锁定章节，保留 ${lockedCount} 个人工精修章节`:`按修订蓝图生成 ${defs.length} 章带溯源修订稿`)
    this.busy=false;this.generating=false;this.chapter='goals';this.editorView='diff';this.panel='assistant'
@@ -935,7 +1216,7 @@
   }
 
   async runRevision(phase,work){
-   if(this.revisionOperation||this.viewResult||this.screen!=='flow'||this.draft?.step!==3||!this.draft.generated)return
+   if(this.revisionOperation||this.viewResult||this.screen!=='flow'||this.draft?.step!==4||!this.draft.generated)return
    const applying=phase==='apply'
    if(applying&&(!this.suggestion?.apply||!this.suggestion.text.trim()))return
    const operation={phase,planId:this.draft.id,chapter:this.chapter}

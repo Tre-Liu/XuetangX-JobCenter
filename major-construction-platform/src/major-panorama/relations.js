@@ -84,6 +84,15 @@
       kpB: '#33508f',
       head: '#070e1c',
       headLine: 'rgba(130,155,230,.12)',
+      chainFill: ['#0e524a', '#093634'],
+      chainFillHi: ['#126b61', '#0c4946'],
+      chainFillSel: ['#158075', '#0e5a56'],
+      chainStroke: 'rgba(45, 212, 191, .44)',
+      chainStrokeHi: 'rgba(52, 224, 202, .78)',
+      chainStrokeSel: 'rgba(52, 224, 202, .62)',
+      chainText: '#d7faf4',
+      chainTextHi: '#f0fffe',
+      chainTextSel: '#ffffff',
     },
   }
 
@@ -140,12 +149,6 @@
     if (node.layer === 3) return lbl.replace(/^目标\d+\s+/, '') || lbl
     if (node.layer === 4) return lbl.replace(/^(?:R\d+|\d+\.\d+)\s+/, '') || lbl
     return lbl
-  }
-
-  function extractKpUnit(raw) {
-    if (raw.unitName) return String(raw.unitName).trim()
-    const parts = String(raw.detail || '').split('·').map(s => s.trim()).filter(Boolean)
-    return parts[1] || ''
   }
 
   function objDisplayName(n) {
@@ -384,7 +387,6 @@
       const desc = findCourseDescendantIds(nodes, edges, cid)
       node.courseId = cid
       node.objectiveIndex = desc.objIds.size
-      if (payload.unitName) node.unitName = String(payload.unitName).trim()
     } else if (layer === 7) {
       const cid = String(payload.courseId)
       const desc = findCourseDescendantIds(nodes, edges, cid)
@@ -400,8 +402,6 @@
       node.unitIndex = Number.isInteger(payload.unitIndex)
         ? payload.unitIndex
         : (pObj && Number.isInteger(pObj.objectiveIndex) ? pObj.objectiveIndex : 0)
-      if (payload.unitName) node.unitName = String(payload.unitName).trim()
-      else if (pObj?.unitName) node.unitName = String(pObj.unitName).trim()
     }
 
     nodes.push(node)
@@ -427,7 +427,10 @@
       } else {
         upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, id) })
       }
-      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 3) addUniqueEdge(edgeMap, validIds, id, did) })
+      downstreamIds.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 3 || d?.layer === 5) addUniqueEdge(edgeMap, validIds, id, did)
+      })
     } else if (layer === 3) {
       upstreamIds.forEach(uid => {
         const u = byId.get(uid)
@@ -436,12 +439,19 @@
       downstreamIds.forEach(did => { if (byId.get(did)?.layer === 4) addUniqueEdge(edgeMap, validIds, id, did) })
     } else if (layer === 4) {
       upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 3) addUniqueEdge(edgeMap, validIds, uid, id) })
-      downstreamIds.forEach(did => { if (byId.get(did)?.layer === 5) addUniqueEdge(edgeMap, validIds, id, did) })
+      downstreamIds.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 6 || d?.layer === 5) addUniqueEdge(edgeMap, validIds, id, did)
+      })
     } else if (layer === 5) {
-      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, id) })
+      upstreamIds.forEach(uid => {
+        const u = byId.get(uid)
+        if (u?.layer === 4 || (u?.layer === 2 && !u.isGroup)) addUniqueEdge(edgeMap, validIds, uid, id)
+      })
     } else if (layer === 6) {
       const cid = String(node.courseId)
       addUniqueEdge(edgeMap, validIds, cid, id)
+      upstreamIds.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, id) })
       const desc = findCourseDescendantIds(nodes, edges, cid)
       downstreamIds.forEach(did => {
         if (byId.get(did)?.layer === 7 && desc.kpIds.has(did)) addUniqueEdge(edgeMap, validIds, id, did)
@@ -493,10 +503,7 @@
     } else if (layer === 5) {
       if (payload.module !== undefined) node.module = String(payload.module).trim() || '专业核心课'
       if (payload.semester !== undefined) node.semester = String(payload.semester).trim()
-    } else if (layer === 6) {
-      if (payload.unitName !== undefined) node.unitName = String(payload.unitName).trim()
     } else if (layer === 7) {
-      if (payload.unitName !== undefined) node.unitName = String(payload.unitName).trim()
       if (payload.primaryObjectiveId !== undefined) {
         const pId = String(payload.primaryObjectiveId || '')
         if (pId) {
@@ -544,7 +551,7 @@
       if (layer === 2 && !isGroup) {
         if (hasExplicitGroups && payload.groupId !== undefined && t === tid && fn.layer === 2 && fn.isGroup) return false
         if (!hasExplicitGroups && replaceUp && t === tid && fn.layer === 1) return false
-        if (replaceDown && f === tid && tn.layer === 3) return false
+        if (replaceDown && f === tid && (tn.layer === 3 || tn.layer === 5)) return false
       }
       if (layer === 3) {
         if (replaceUp && t === tid && fn.layer === 2 && !fn.isGroup) return false
@@ -552,10 +559,13 @@
       }
       if (layer === 4) {
         if (replaceUp && t === tid && fn.layer === 3) return false
-        if (replaceDown && f === tid && tn.layer === 5) return false
+        if (replaceDown && f === tid && (tn.layer === 6 || tn.layer === 5)) return false
       }
-      if (layer === 5 && replaceUp && t === tid && fn.layer === 4) return false
-      if (layer === 6 && replaceDown && f === tid && tn.layer === 7) return false
+      if (layer === 5 && replaceUp && t === tid && (fn.layer === 4 || (fn.layer === 2 && !fn.isGroup))) return false
+      if (layer === 6) {
+        if (replaceUp && t === tid && fn.layer === 4) return false
+        if (replaceDown && f === tid && tn.layer === 7) return false
+      }
       if (layer === 7 && replaceUp && t === tid && fn.layer === 6) return false
       return true
     })
@@ -581,7 +591,10 @@
       } else if (!hasExplicitGroups && replaceUp) {
         upSet.forEach(uid => { if (byId.get(uid)?.layer === 1) addUniqueEdge(edgeMap, validIds, uid, tid) })
       }
-      if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 3) addUniqueEdge(edgeMap, validIds, tid, did) })
+      if (replaceDown) downSet.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 3 || d?.layer === 5) addUniqueEdge(edgeMap, validIds, tid, did)
+      })
     } else if (layer === 3) {
       if (replaceUp) upSet.forEach(uid => {
         const u = byId.get(uid)
@@ -590,15 +603,24 @@
       if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 4) addUniqueEdge(edgeMap, validIds, tid, did) })
     } else if (layer === 4) {
       if (replaceUp) upSet.forEach(uid => { if (byId.get(uid)?.layer === 3) addUniqueEdge(edgeMap, validIds, uid, tid) })
-      if (replaceDown) downSet.forEach(did => { if (byId.get(did)?.layer === 5) addUniqueEdge(edgeMap, validIds, tid, did) })
-    } else if (layer === 5 && replaceUp) {
-      upSet.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, tid) })
-    } else if (layer === 6 && replaceDown) {
-      downSet.forEach(did => {
-        if (byId.get(did)?.layer === 7 && (!courseDesc || courseDesc.kpIds.has(did))) {
-          addUniqueEdge(edgeMap, validIds, tid, did)
-        }
+      if (replaceDown) downSet.forEach(did => {
+        const d = byId.get(did)
+        if (d?.layer === 6 || d?.layer === 5) addUniqueEdge(edgeMap, validIds, tid, did)
       })
+    } else if (layer === 5 && replaceUp) {
+      upSet.forEach(uid => {
+        const u = byId.get(uid)
+        if (u?.layer === 4 || (u?.layer === 2 && !u.isGroup)) addUniqueEdge(edgeMap, validIds, uid, tid)
+      })
+    } else if (layer === 6) {
+      if (replaceUp) upSet.forEach(uid => { if (byId.get(uid)?.layer === 4) addUniqueEdge(edgeMap, validIds, uid, tid) })
+      if (replaceDown) {
+        downSet.forEach(did => {
+          if (byId.get(did)?.layer === 7 && (!courseDesc || courseDesc.kpIds.has(did))) {
+            addUniqueEdge(edgeMap, validIds, tid, did)
+          }
+        })
+      }
     } else if (layer === 7 && replaceUp) {
       const targetObjs = new Set()
       upSet.forEach(uid => {
@@ -778,7 +800,7 @@
       } else if (raw.layer === 3) {
         add(raw, { num: extractBadge(raw, L[3].length), code: raw.code || '' })
       } else if (raw.layer === 4) {
-        add(raw, { num: extractBadge(raw, L[4].length), code: raw.code || '' })
+        add(raw, { num: extractBadge(raw, L[4].length), code: raw.code || '', reqObjs: [] })
       } else if (raw.layer === 5) {
         const modLabel = inferModuleLabel(raw)
         add(raw, {
@@ -793,8 +815,8 @@
         add(raw, {
           explicitCourseId: raw.courseId ? String(raw.courseId) : '',
           idx: Number.isInteger(raw.objectiveIndex) ? raw.objectiveIndex : 0,
-          unitName: raw.unitName ? String(raw.unitName) : '',
           desc: raw.detail || raw.label || '',
+          objReqs: [],
           rowKps: [],
         })
       } else if (raw.layer === 7) {
@@ -803,7 +825,6 @@
           explicitObjId: raw.primaryObjectiveId ? String(raw.primaryObjectiveId) : (raw.objectiveId ? String(raw.objectiveId) : ''),
           explicitCourseId: raw.courseId ? String(raw.courseId) : '',
           unitIndex: Number.isInteger(raw.unitIndex) ? raw.unitIndex : -1,
-          unit: extractKpUnit(raw),
           level: raw.level || 2,
           short: nm.includes('·') ? nm.split('·').pop() : nm,
         })
@@ -812,13 +833,16 @@
       }
     }
 
+    const reqObjEdges = []
     const teachEdges56 = []
     const teachEdges67 = []
     for (const edge of rawEdges || []) {
       const a = byRawId.get(String(edge.from))
       const b = byRawId.get(String(edge.to))
       if (!a || !b || a === b) continue
-      if (a.layer === 5 && b.layer === 6) {
+      if (a.layer === 4 && b.layer === 6) {
+        reqObjEdges.push([a, b])
+      } else if (a.layer === 5 && b.layer === 6) {
         teachEdges56.push([a, b])
       } else if (a.layer === 6 && b.layer === 7) {
         teachEdges67.push([a, b])
@@ -845,6 +869,13 @@
         owner.rowCobjs.push(co)
         link(owner, co)
       }
+    })
+
+    // 1.5) 建立「毕业要求 <-> 课程目标」映射，并派生 L4 -> L5 课程连线用于绘图与聚合
+    reqObjEdges.forEach(([req, co]) => {
+      if (!req.reqObjs.includes(co)) req.reqObjs.push(co)
+      if (!co.objReqs.includes(req)) co.objReqs.push(req)
+      if (co.course) link(req, co.course)
     })
 
     // 2) 每个知识点确定唯一主归属课程与主分组目标（用于稳定占位），并保留同课程内全部「课程目标 <-> 知识点」多对多关系
@@ -895,18 +926,9 @@
         return ua - ub || a.id - b.id
       })
       course.kpN = course.rowKps.length
-      if (course.rowCobjs.length > 1) {
-        course.rowKps.forEach(kp => {
-          kp.clusterIdx = kp.unitIndex >= 0 ? kp.unitIndex : (kp.cobj ? kp.cobj.idx : 0)
-        })
-      } else {
-        const unitOrder = new Map()
-        course.rowKps.forEach(kp => {
-          const u = kp.unit || '_default'
-          if (!unitOrder.has(u)) unitOrder.set(u, unitOrder.size)
-          kp.clusterIdx = unitOrder.get(u)
-        })
-      }
+      course.rowKps.forEach(kp => {
+        kp.clusterIdx = kp.unitIndex >= 0 ? kp.unitIndex : (kp.cobj ? kp.cobj.idx : 0)
+      })
     })
 
     // Wire layer 1 -> chain index
@@ -964,23 +986,30 @@
     L[7] = L[5].flatMap(c => c.rowKps)
     rk()
 
-    // 岗课对接（仅勾选产业图谱 + 课程图谱时，岗位经培养目标、毕业要求间接关联到课程）
+    // 岗课对接（优先采用岗位→课程直接关联；否则沿岗位→培养目标→毕业要求→课程间接聚合）
     L[5].forEach(c => { c.bup = [] })
     L[2].forEach(j => {
-      const sc = new Map()
-      j.down.forEach(o => {
-        o.down.forEach(r => {
-          r.down.forEach(c => {
-            if (c.layer === 5) sc.set(c, (sc.get(c) || 0) + 1)
+      const directCourses = j.down.filter(c => c.layer === 5)
+      if (directCourses.length) {
+        j.bdown = directCourses.sort((a, b) => a.rk - b.rk)
+      } else {
+        const sc = new Map()
+        j.down.forEach(o => {
+          o.down.forEach(r => {
+            r.down.forEach(c => {
+              if (c.layer === 5) sc.set(c, (sc.get(c) || 0) + 1)
+            })
           })
         })
+        j.bdown = [...sc]
+          .sort((a, b) => b[1] - a[1] || a[0].rk - b[0].rk)
+          .slice(0, 4)
+          .map(x => x[0])
+          .sort((a, b) => a.rk - b.rk)
+      }
+      j.bdown.forEach(c => {
+        if (!c.bup.includes(j)) c.bup.push(j)
       })
-      j.bdown = [...sc]
-        .sort((a, b) => b[1] - a[1] || a[0].rk - b[0].rk)
-        .slice(0, 4)
-        .map(x => x[0])
-        .sort((a, b) => a.rk - b.rk)
-      j.bdown.forEach(c => c.bup.push(j))
     })
 
     return { nodes, L, G, modNames, hasExplicitGroups }
@@ -991,7 +1020,7 @@
       nodes: rawNodes = [],
       edges: rawEdges = [],
       industryEnabled = true,
-      basis = '',
+      majorEnabled = true,
       wheelZoom = 'always',
       title = '',
       showThemeToggle = false,
@@ -1003,6 +1032,10 @@
       hasCustomEdits: initialHasCustomEdits = false,
       onGraphChange = null,
       onResetEdits = null,
+      onOpenAi = null,
+      onOpenImport = null,
+      onExportTemplate = null,
+      onExportScreenshot = null,
     } = options
 
     const initialData = cloneGraphData(rawNodes, rawEdges)
@@ -1012,7 +1045,10 @@
     const undoStack = []
     const MAX_UNDO = 30
 
-    const availableParts = industryEnabled ? PARTS : PARTS.filter(p => p.key !== 'industry')
+    const availableParts = PARTS.filter(p =>
+      (p.key !== 'industry' || industryEnabled) &&
+      (p.key !== 'major' || majorEnabled)
+    )
 
     function makeMode(key) {
       if (key === 'none' || key === '') {
@@ -1077,8 +1113,9 @@
 
     const built = buildGraph(curNodes, curEdges)
     const hasIndustry = availableParts.some(p => p.key === 'industry')
+    const hasMajor = availableParts.some(p => p.key === 'major')
 
-    const guideHtml = hasIndustry
+    const guideHtml = hasIndustry && hasMajor
       ? `<div class="mpr-guide" aria-label="三个图谱的关系" aria-hidden="true">
           <canvas class="mpr-guide-cv"></canvas>
           <div class="mpr-pg-hd"><h3>从产业需求，到专业培养，再到课程教学</h3><p>点击图谱单独查看，点击连线查看两个图谱之间的关系</p></div>
@@ -1090,19 +1127,44 @@
           <button type="button" class="mpr-pg-r wide" data-p="industry,course"><b><i class="i"></i>产业 + 课程<i class="c"></i></b><span>岗课对接</span><em></em></button>
           <button type="button" class="mpr-pg-all" data-p="all">查看全景图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
         </div>`
-      : `<div class="mpr-guide" aria-label="两个图谱的关系" aria-hidden="true">
-          <canvas class="mpr-guide-cv"></canvas>
-          <div class="mpr-pg-hd"><h3>从专业培养，到课程教学</h3><p>点击图谱单独查看，点击连线查看两个图谱之间的关系</p></div>
-          <button type="button" class="mpr-pg-n" data-m="major"><b>专业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>专业培养什么人</span><em></em></button>
-          <button type="button" class="mpr-pg-n" data-m="course"><b>课程图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>课程教什么</span><em></em></button>
-          <button type="button" class="mpr-pg-r" data-p="major,course"><b><i class="m"></i>专业 + 课程<i class="c"></i></b><span>毕业要求 → 课程</span><em></em></button>
-          <button type="button" class="mpr-pg-all" data-p="all">查看全景图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
-        </div>`
+      : hasIndustry && !hasMajor
+        ? `<div class="mpr-guide" aria-label="两个图谱的关系" aria-hidden="true">
+            <canvas class="mpr-guide-cv"></canvas>
+            <div class="mpr-pg-hd"><h3>从产业需求，到课程教学</h3><p>点击图谱单独查看，点击连线查看课岗对接关系</p></div>
+            <button type="button" class="mpr-pg-n" data-m="industry"><b>产业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>产业需要什么人</span><em></em></button>
+            <button type="button" class="mpr-pg-n" data-m="course"><b>课程图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>课程教什么</span><em></em></button>
+            <button type="button" class="mpr-pg-r" data-p="industry,course"><b><i class="i"></i>产业 + 课程<i class="c"></i></b><span>岗课对接</span><em></em></button>
+            <button type="button" class="mpr-pg-all" data-p="all">查看岗课对接全景<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+          </div>`
+        : `<div class="mpr-guide" aria-label="两个图谱的关系" aria-hidden="true">
+            <canvas class="mpr-guide-cv"></canvas>
+            <div class="mpr-pg-hd"><h3>从专业培养，到课程教学</h3><p>点击图谱单独查看，点击连线查看两个图谱之间的关系</p></div>
+            <button type="button" class="mpr-pg-n" data-m="major"><b>专业图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>专业培养什么人</span><em></em></button>
+            <button type="button" class="mpr-pg-n" data-m="course"><b>课程图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg></b><span>课程教什么</span><em></em></button>
+            <button type="button" class="mpr-pg-r" data-p="major,course"><b><i class="m"></i>专业 + 课程<i class="c"></i></b><span>毕业要求 → 课程</span><em></em></button>
+            <button type="button" class="mpr-pg-all" data-p="all">查看全景图谱<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+          </div>`
 
     const m0 = makeMode(initialMode)
 
+    const ICON_DOWNLOAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.5 12v1.2a.8.8 0 0 0 .8.8h9.4a.8.8 0 0 0 .8-.8V12"/></svg>'
+    const ICON_CHEVRON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>'
+    const ICON_IMPORT = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5L9.5 2Z"/><path d="M9.5 2v3.5H13M8 11V7m-2 2h4"/></svg>'
+    const ICON_AI = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 9.5 6l4.2 1.5L9.5 9 8 13.2 6.5 9 2.3 7.5 6.5 6 8 1.8Z"/></svg>'
+    const ICON_IMAGE = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.6"/><circle cx="5.7" cy="6" r="1.2"/><path d="m14 10.5-3.2-3.2L4.2 13.5"/></svg>'
+
     const editToggleHtml = editable
       ? `<button type="button" class="mpr-edit-toggle" data-mpr-act="toggle-edit" aria-pressed="false" title="编辑图谱节点（增删改）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg><span>编辑</span></button>`
+      : ''
+    const authorActionsHtml = editable
+      ? `<span class="mpr-sep" aria-hidden="true"></span>` +
+        `<div class="mpr-export-wrap"${curNodes.length ? '' : ' hidden'}>` +
+          `<button type="button" class="mpr-tb" data-mpr-act="toggle-export" aria-haspopup="menu" aria-expanded="false" aria-busy="false">${ICON_DOWNLOAD}<span>导出</span>${ICON_CHEVRON}</button>` +
+          `<p class="mpr-export-status" role="status"></p>` +
+        `</div>` +
+        `<button type="button" class="mpr-tb" data-mpr-act="import">${ICON_IMPORT}<span>模板导入</span></button>` +
+        `<button type="button" class="mpr-tb pri" data-mpr-act="ai">${ICON_AI}<span>${curNodes.length ? 'AI 生成' : 'AI 创建'}</span></button>` +
+        (showThemeToggle ? `<span class="mpr-sep" aria-hidden="true"></span>` : '')
       : ''
     const focusEditHtml = editable
       ? `<button type="button" class="mpr-focus-edit" data-mpr-act="edit-focused"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg>编辑节点</button>`
@@ -1134,12 +1196,7 @@
           <ul class="mpr-suggestions" id="${uid}" role="listbox" hidden></ul>
         </div>
         ${editToggleHtml}
-        <div class="mpr-zoom" role="group" aria-label="图谱缩放">
-          <button type="button" data-z="out" title="缩小" aria-label="缩小"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
-          <button type="button" data-z="fit" title="适应窗口" aria-label="适应窗口"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
-          <button type="button" data-z="in" title="放大" aria-label="放大"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
-        </div>
-        ${basis ? `<details class="mpr-source"><summary title="编制依据" aria-label="编制依据"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 5h.01"/></svg></summary><p>${esc(basis)}</p></details>` : ''}
+        ${authorActionsHtml}
         ${showThemeToggle ? `<button type="button" class="mpr-theme" title="${dark ? '切换到浅色' : '切换到深色'}（T）" aria-label="${dark ? '切换到浅色' : '切换到深色'}">
           <svg class="moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M16.2 12.4A6.8 6.8 0 0 1 7.6 3.8a6.8 6.8 0 1 0 8.6 8.6z"/></svg>
           <svg class="sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10h1.8M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M4.5 15.5l1.3-1.3M14.2 5.8l1.3-1.3"/></svg>
@@ -1147,6 +1204,7 @@
       </header>
       <div class="mpr-stage">
         <canvas></canvas>
+        <div class="mpr-zone-empties" aria-live="polite" hidden></div>
         ${guideHtml}
         <div class="mpr-tip"></div>
         <div class="mpr-toast" role="status" aria-live="polite"></div>
@@ -1159,6 +1217,11 @@
         </div>
         ${editBarHtml}
         ${popHtml}
+        <div class="mpr-zoom" role="group" aria-label="图谱缩放"${curNodes.length ? '' : ' hidden'}>
+          <button type="button" data-z="in" title="放大" aria-label="放大图谱"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
+          <button type="button" data-z="fit" title="适应窗口" aria-label="适应窗口"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+          <button type="button" data-z="out" title="缩小" aria-label="缩小图谱"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg></button>
+        </div>
         <p class="mpr-empty"${curNodes.length ? ' hidden' : ''}>当前范围暂无图谱节点</p>
       </div>
     </section>`
@@ -1168,6 +1231,7 @@
     const $$ = s => [...graph.querySelectorAll(s)]
     const stage = $('.mpr-stage')
     const cv = $('.mpr-stage canvas')
+    const zoneEmptiesEl = $('.mpr-zone-empties')
     const guideEl = $('.mpr-guide')
     const tip = $('.mpr-tip')
     const hint = $('.mpr-hint')
@@ -1177,12 +1241,53 @@
     const partsEl = $('.mpr-parts')
     const qInput = $('.mpr-search input')
     const resEl = $('.mpr-suggestions')
+    const zoomEl = $('.mpr-zoom')
     const zoomBtns = $$('.mpr-zoom button')
     const themeBtn = $('.mpr-theme')
     const editToggleBtn = $('.mpr-edit-toggle')
+    const exportWrapEl = $('.mpr-export-wrap')
+    const exportBtnEl = $('[data-mpr-act="toggle-export"]')
+    const exportStatusEl = $('.mpr-export-status')
+    const importBtnEl = $('[data-mpr-act="import"]')
+    const aiBtnEl = $('[data-mpr-act="ai"]')
     const editBarEl = $('.mpr-editbar')
     const popEl = $('.mpr-pop')
     const emptyEl = $('.mpr-empty')
+    let exportMenuOpen = false
+
+    function closeExportMenu() {
+      exportMenuOpen = false
+      exportWrapEl?.querySelector('.mpr-export-menu')?.remove()
+      exportBtnEl?.setAttribute('aria-expanded', 'false')
+    }
+
+    function toggleExportMenu() {
+      if (!exportWrapEl || !exportBtnEl) return
+      if (exportBtnEl.getAttribute('aria-busy') === 'true') return
+      exportMenuOpen = !exportMenuOpen
+      exportWrapEl.querySelector('.mpr-export-menu')?.remove()
+      exportBtnEl.setAttribute('aria-expanded', String(exportMenuOpen))
+      if (exportStatusEl && exportMenuOpen) exportStatusEl.textContent = ''
+      if (!exportMenuOpen) return
+      exportWrapEl.insertAdjacentHTML(
+        'beforeend',
+        '<div class="mpr-export-menu" role="menu" aria-label="导出选项">' +
+          '<button type="button" class="mpr-export-item" data-mpr-act="export-screenshot" role="menuitem"><span class="mpr-export-item-icon">' +
+          ICON_IMAGE +
+          '</span><span><strong>当前状态导出</strong><small>导出当前图谱视图为 PNG 图片</small></span></button>' +
+          '<button type="button" class="mpr-export-item" data-mpr-act="export-template" role="menuitem"><span class="mpr-export-item-icon">' +
+          ICON_IMPORT +
+          '</span><span><strong>数据模板导出</strong><small>导出当前图谱数据为 Excel 工作簿</small></span></button>' +
+          '</div>',
+      )
+    }
+
+    function syncAuthorButtons() {
+      if (!editable) return
+      if (exportWrapEl) exportWrapEl.hidden = curNodes.length === 0
+      const aiLabel = aiBtnEl?.querySelector('span')
+      if (aiLabel) aiLabel.textContent = curNodes.length ? 'AI 生成' : 'AI 创建'
+    }
 
     const st = {
       ctx: cv.getContext('2d'),
@@ -1224,9 +1329,17 @@
       camT: null,
     }
 
+    const isPartEmpty = key => {
+      if (key === 'industry') return st.L[0].length === 0 && st.L[1].length === 0 && st.L[2].length === 0 && st.G.length === 0
+      if (key === 'major') return st.L[3].length === 0 && st.L[4].length === 0
+      if (key === 'course') return st.L[5].length === 0 && st.L[6].length === 0 && st.L[7].length === 0
+      return false
+    }
+    const hasMajorData = () => !isPartEmpty('major')
     const has = c => st.cs.has(c)
-    const downOf = x => (st.mode.bridge && x.layer === 2 && !x.grp ? x.bdown : x.down)
-    const upOf = x => (st.mode.bridge && x.layer === 5 ? x.bup : x.up)
+    const isBridgeActive = () => st.mode.bridge || (has(2) && has(5) && !hasMajorData())
+    const downOf = x => (isBridgeActive() && x.layer === 2 && !x.grp ? x.bdown : x.down)
+    const upOf = x => (isBridgeActive() && x.layer === 5 ? x.bup : x.up)
     const tagName = n => (n.grp ? '岗位群' : n.layer === 2 ? '岗位' : LAYERS[n.layer].item || LAYERS[n.layer].name)
     const tagStyle = n => `background:${mix(LC[n.layer], 0.88)};color:${tone(LC[n.layer], 0.25)}`
     const teachCols = () => [5, 6, 7].filter(has)
@@ -1257,12 +1370,26 @@
       const dn = new Set([n])
       for (const q = [n]; q.length;) {
         const x = q.pop()
+        if (x.layer === 6 && x.objReqs?.length && has(4)) {
+          if (x.course && ok(x.course)) up.add(x.course)
+          for (const r of x.objReqs) {
+            if (ok(r) && !up.has(r)) { up.add(r); q.push(r) }
+          }
+          continue
+        }
         for (const y of upOf(x)) {
           if (ok(y) && !up.has(y)) { up.add(y); q.push(y) }
         }
       }
       for (const q = [n]; q.length;) {
         const x = q.pop()
+        if (x.layer === 4 && x.reqObjs?.length) {
+          for (const co of x.reqObjs) {
+            if (co.course && ok(co.course)) dn.add(co.course)
+            if (ok(co) && !dn.has(co)) { dn.add(co); q.push(co) }
+          }
+          continue
+        }
         for (const y of downOf(x)) {
           if (ok(y) && !dn.has(y)) { dn.add(y); q.push(y) }
         }
@@ -1686,12 +1813,105 @@
       return [s.slice(0, cut), ell(ctx, s.slice(cut), w)]
     }
 
+    const ZONE_EMPTY_META = {
+      industry: {
+        title: '暂无产业图谱数据',
+        desc: '暂未配置产业链、产业环节与岗位数据',
+        defaultLayer: 0,
+        icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5"/><rect x="15" y="4" width="6" height="6" rx="1.5"/><rect x="9" y="14" width="6" height="6" rx="1.5"/><path d="M6 10v2.5A1.5 1.5 0 0 0 7.5 14h9a1.5 1.5 0 0 0 1.5-1.5V10M12 14v0"/></svg>',
+      },
+      major: {
+        title: '暂无专业图谱数据',
+        desc: '当前未匹配培养方案数据，暂无培养目标与毕业要求',
+        defaultLayer: 3,
+        icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/><path d="M7 10.2V15c0 1.66 2.24 3 5 3s5-1.34 5-3v-4.8"/><path d="M21 7.5v6"/></svg>',
+      },
+      course: {
+        title: '暂无课程图谱数据',
+        desc: '暂未配置课程体系、课程目标与知识点数据',
+        defaultLayer: 5,
+        icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22.5V5.5Z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5a2.5 2.5 0 0 1 2.5 2.5V5.5Z"/></svg>',
+      },
+    }
+
+    function activeEmptyZones() {
+      if (st.mode.empty) return []
+      const out = []
+      const X = st.X
+      if (st.mode.parts.includes('industry') && isPartEmpty('industry') && X[0] && X[2]) {
+        out.push({ key: 'industry', x0: X[0].x, x1: X[2].x + X[2].w })
+      }
+      if (st.mode.parts.includes('major') && isPartEmpty('major') && X[3] && X[4]) {
+        out.push({ key: 'major', x0: X[3].x, x1: X[4].x + X[4].w })
+      }
+      const tc = teachCols()
+      if (has(5) && isPartEmpty('course') && tc.length && X[tc[0]] && X[tc[tc.length - 1]]) {
+        out.push({ key: 'course', x0: X[tc[0]].x, x1: X[tc[tc.length - 1]].x + X[tc[tc.length - 1]].w })
+      }
+      return out
+    }
+
+    let zoneEmptySig = ''
+    function syncZoneEmpties() {
+      if (!zoneEmptiesEl) return
+      const zones = activeEmptyZones()
+      if (!zones.length) {
+        zoneEmptiesEl.hidden = true
+        if (zoneEmptySig) {
+          zoneEmptiesEl.innerHTML = ''
+          zoneEmptySig = ''
+        }
+        return
+      }
+      const showActions = Boolean(editable && st.editing)
+      const sig = zones.map(z => z.key).join(',') + '|' + Number(showActions)
+      if (sig !== zoneEmptySig) {
+        zoneEmptySig = sig
+        zoneEmptiesEl.innerHTML = zones.map(z => {
+          const meta = ZONE_EMPTY_META[z.key]
+          const actions = showActions
+            ? `<div class="mpr-ze-actions">` +
+                `<button type="button" class="pri" data-mpr-ze="ai">${ICON_AI}<span>AI 生成</span></button>` +
+                `<button type="button" data-mpr-ze="import">${ICON_IMPORT}<span>模板导入</span></button>` +
+                `<button type="button" data-mpr-ze="add" data-layer="${meta.defaultLayer}">+ 手动添加</button>` +
+              `</div>`
+            : ''
+          return (
+            `<div class="mpr-zone-empty" data-zone="${z.key}" role="region" aria-label="${esc(meta.title)}">` +
+              `<div class="mpr-ze-card">` +
+                `<span class="mpr-ze-icon">${meta.icon}</span>` +
+                `<strong>${esc(meta.title)}</strong>` +
+                `<p>${esc(meta.desc)}</p>` +
+                actions +
+              `</div>` +
+            `</div>`
+          )
+        }).join('')
+      }
+      zoneEmptiesEl.hidden = false
+      const { k, tx, ty, H } = st
+      const top = (-PADY * 0.65) * k + ty
+      const height = Math.max(120, (H + PADY * 1.3) * k)
+      zones.forEach(z => {
+        const el = zoneEmptiesEl.querySelector(`.mpr-zone-empty[data-zone="${z.key}"]`)
+        if (!el) return
+        el.style.left = `${z.x0 * k + tx - 2}px`
+        el.style.width = `${Math.max(120, (z.x1 - z.x0) * k + 4)}px`
+        el.style.top = `${top}px`
+        el.style.height = `${height}px`
+      })
+    }
+
     function lanes() {
       const out = []
       const X = st.X
-      ;[0, 1, 2, 3, 4].forEach(c => { if (has(c)) out.push([X[c].x, X[c].w]) })
+      const indEmpty = st.mode.parts.includes('industry') && isPartEmpty('industry')
+      const majEmpty = st.mode.parts.includes('major') && isPartEmpty('major')
+      const crsEmpty = has(5) && isPartEmpty('course')
+      ;[0, 1, 2].forEach(c => { if (has(c) && !indEmpty) out.push([X[c].x, X[c].w]) })
+      ;[3, 4].forEach(c => { if (has(c) && !majEmpty) out.push([X[c].x, X[c].w]) })
       const t = teachCols()
-      if (t.length) out.push([X[t[0]].x, X[t[t.length - 1]].x + X[t[t.length - 1]].w - X[t[0]].x])
+      if (t.length && !crsEmpty) out.push([X[t[0]].x, X[t[t.length - 1]].x + X[t[t.length - 1]].w - X[t[0]].x])
       return out
     }
 
@@ -1710,17 +1930,19 @@
       ctx.strokeStyle = TH.laneLine
       ctx.lineWidth = 1 / k
       ls.forEach(([x, w]) => { rr(ctx, x - 2, y0, w + 4, y1 - y0, 11); ctx.stroke() })
-      ctx.setLineDash([3 / k, 4 / k])
-      ctx.strokeStyle = TH.laneDash
-      ;[6, 7].forEach(i => {
-        if (!has(i) || !has(i - 1)) return
-        const x = X[i].x - 4
-        ctx.beginPath()
-        ctx.moveTo(x, y0 + 8)
-        ctx.lineTo(x, y1 - 8)
-        ctx.stroke()
-      })
-      ctx.setLineDash([])
+      if (!(has(5) && isPartEmpty('course'))) {
+        ctx.setLineDash([3 / k, 4 / k])
+        ctx.strokeStyle = TH.laneDash
+        ;[6, 7].forEach(i => {
+          if (!has(i) || !has(i - 1)) return
+          const x = X[i].x - 4
+          ctx.beginPath()
+          ctx.moveTo(x, y0 + 8)
+          ctx.lineTo(x, y1 - 8)
+          ctx.stroke()
+        })
+        ctx.setLineDash([])
+      }
     }
 
     function ends(a, b) {
@@ -1876,14 +2098,25 @@
           rr(ctx, c.x, c.y, c.w, c.h, li === 0 ? 10 : Math.min(8, c.h / 2))
           if (solid) {
             const g = ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h)
-            g.addColorStop(0, mix(col, 0.1))
-            g.addColorStop(1, tone(col, 0.12))
-            ctx.fillStyle = g
-            ctx.fill()
-            if (sel) {
-              ctx.lineWidth = 3 / k
-              ctx.strokeStyle = hexA(col, 0.22)
+            if (li === 0 && TH.dk) {
+              const stops = sel ? TH.chainFillSel : e === 2 ? TH.chainFillHi : TH.chainFill
+              g.addColorStop(0, stops[0])
+              g.addColorStop(1, stops[1])
+              ctx.fillStyle = g
+              ctx.fill()
+              ctx.lineWidth = (sel ? 2.6 : e === 2 ? 1.3 : 1) / k
+              ctx.strokeStyle = sel ? TH.chainStrokeSel : e === 2 ? TH.chainStrokeHi : TH.chainStroke
               ctx.stroke()
+            } else {
+              g.addColorStop(0, mix(col, 0.1))
+              g.addColorStop(1, tone(col, 0.12))
+              ctx.fillStyle = g
+              ctx.fill()
+              if (sel) {
+                ctx.lineWidth = 3 / k
+                ctx.strokeStyle = hexA(col, 0.22)
+                ctx.stroke()
+              }
             }
           } else {
             ctx.fillStyle = li === 2 && st.hasGroups
@@ -1899,7 +2132,7 @@
           ctx.textBaseline = 'middle'
           if (li === 0) {
             ctx.font = `600 ${wide ? 12.5 : 11.5}px ${FONT}`
-            ctx.fillStyle = '#fff'
+            ctx.fillStyle = TH.dk ? (sel ? TH.chainTextSel : e === 2 ? TH.chainTextHi : TH.chainText) : '#fff'
             ctx.textAlign = 'center'
             const lines = wrapCanvas(ctx, n.name, c.w - 14)
             lines.forEach((s, i) => ctx.fillText(s, c.x + c.w / 2, cy + (i - (lines.length - 1) / 2) * (wide ? 16 : 15)))
@@ -2161,8 +2394,8 @@
           ctx.fillStyle = TH.mute
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
-          ctx.fillText('经培养目标、', cx, 34)
-          ctx.fillText('毕业要求关联', cx, 48)
+          ctx.fillText(hasMajorData() ? '经培养目标、' : '课岗关系', cx, 34)
+          ctx.fillText(hasMajorData() ? '毕业要求关联' : '直接关联', cx, 48)
         }
       }
 
@@ -2242,7 +2475,10 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.fillStyle = TH.bg
       ctx.fillRect(0, 0, sw, sh)
-      if (!st.nodes.length || st.mode.empty) return
+      if (st.mode.empty) {
+        syncZoneEmpties()
+        return
+      }
       ctx.save()
       ctx.beginPath()
       ctx.rect(0, HEAD, sw, sh - HEAD)
@@ -2255,6 +2491,7 @@
       ctx.restore()
       ctx.globalAlpha = 1
       drawHeader()
+      syncZoneEmpties()
     }
 
     let raf = 0
@@ -2408,29 +2645,36 @@
             break
           case 2:
             s = (n.group ? `属于「${n.group.name}」` : '') +
-              (has(3) ? `${n.group ? ' · ' : ''}对应 ${c(n.down.filter(x => x.layer === 3), 3)}` : st.mode.bridge ? `${n.group ? ' · ' : ''}主要由 ${n.bdown.length} 门课程支撑` : (n.detail || ''))
+              (has(3) && hasMajorData() ? `${n.group ? ' · ' : ''}对应 ${c(n.down.filter(x => x.layer === 3), 3)}` : isBridgeActive() ? `${n.group ? ' · ' : ''}主要由 ${n.bdown.length} 门课程支撑` : (n.detail || ''))
             break
           case 3:
             s = (has(2) ? `服务 ${n.up.filter(x => x.layer === 2).length} 个岗位 · ` : '') + `对应 ${c(n.down.filter(x => x.layer === 4), 4)}`
             break
-          case 4:
-            s = `支撑 ${c(n.up.filter(x => x.layer === 3), 3)} · 由 ${c(n.down.filter(x => x.layer === 5), 5)}支撑`
+          case 4: {
+            if (n.reqObjs?.length) {
+              const courseCount = new Set(n.reqObjs.map(o => o.course).filter(Boolean)).size
+              s = `支撑 ${c(n.up.filter(x => x.layer === 3), 3)} · 关联 ${n.reqObjs.length} 个课程目标（${courseCount} 门课程）`
+            } else {
+              s = `支撑 ${c(n.up.filter(x => x.layer === 3), 3)} · 由 ${c(n.down.filter(x => x.layer === 5), 5)}支撑`
+            }
             break
+          }
           case 5:
             s = `${n.modLabel}${n.sem ? ` · ${n.sem}` : ''}` +
-              (has(4) ? ` · 支撑 ${c(n.up.filter(x => x.layer === 4), 4)}` : st.mode.bridge ? ` · 支撑 ${n.bup.length} 个岗位` : '') +
+              (has(4) && hasMajorData() ? ` · 支撑 ${c(n.up.filter(x => x.layer === 4), 4)}` : isBridgeActive() ? ` · 支撑 ${n.bup.length} 个岗位` : '') +
               ` · ${n.rowCobjs.length} 项课程目标 · ${n.kpN} 个知识点`
             break
           case 6: {
             const linkedKpCount = n.down.filter(x => x.layer === 7).length
             const sharedCount = Math.max(0, linkedKpCount - n.rowKps.length)
-            s = `${esc(n.desc || n.rawLabel)}<br>关联 ${linkedKpCount} 个知识点${sharedCount > 0 ? `（含 ${sharedCount} 个跨单元协同知识点）` : ''}`
+            const reqText = n.objReqs?.length ? `关联 ${n.objReqs.length} 项毕业要求 · ` : ''
+            s = `${esc(n.desc || n.rawLabel)}<br>${reqText}关联 ${linkedKpCount} 个知识点${sharedCount > 0 ? `（含 ${sharedCount} 个多目标协同知识点）` : ''}`
             break
           }
           default: {
             const objs = n.up.filter(x => x.layer === 6).sort((a, b) => a.idx - b.idx)
             const objText = objs.length ? `支撑 ${objs.length} 项课程目标（${objs.map(o => `目标${o.idx + 1}`).join('、')}）` : ''
-            s = [n.course ? n.course.name : '', n.unit || '', objText].filter(Boolean).join(' · ')
+            s = [n.course ? n.course.name : '', objText].filter(Boolean).join(' · ')
           }
         }
       }
@@ -2643,8 +2887,16 @@
       if (!guideEl) return { show() {}, hide() {}, resize() {}, retheme() {}, get on() { return false } }
       const gcv = guideEl.querySelector('.mpr-guide-cv')
       const gctx = gcv.getContext('2d')
-      const KEYS = hasIndustry ? ['industry', 'major', 'course'] : ['major', 'course']
-      const PAIRS = hasIndustry ? [['industry', 'major'], ['major', 'course'], ['industry', 'course']] : [['major', 'course']]
+      const KEYS = hasIndustry && hasMajor
+        ? ['industry', 'major', 'course']
+        : hasIndustry
+          ? ['industry', 'course']
+          : ['major', 'course']
+      const PAIRS = hasIndustry && hasMajor
+        ? [['industry', 'major'], ['major', 'course'], ['industry', 'course']]
+        : hasIndustry
+          ? [['industry', 'course']]
+          : [['major', 'course']]
       const still = () => Boolean(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
       const TAU = Math.PI * 2
       let on = false
@@ -2665,18 +2917,23 @@
         const n = i => st.L[i].length
         const sum = (i, f) => st.L[i].reduce((t, x) => t + f(x), 0)
         const T = {
-          industry: `${n(0)} 条产业链 · ${n(1)} 个环节 · ${n(2)} 个岗位`,
-          major: `${n(3)} 个培养目标 · ${n(4)} 项毕业要求`,
-          course: `${n(5)} 门课程 · ${n(7).toLocaleString()} 个知识点`,
+          industry: isPartEmpty('industry') ? '暂无产业图谱数据' : `${n(0)} 条产业链 · ${n(1)} 个环节 · ${n(2)} 个岗位`,
+          major: isPartEmpty('major') ? '暂未匹配培养方案数据' : `${n(3)} 个培养目标 · ${n(4)} 项毕业要求`,
+          course: isPartEmpty('course') ? '暂无课程图谱数据' : `${n(5)} 门课程 · ${n(7).toLocaleString()} 个知识点`,
         }
         KEYS.forEach(k => {
           const emEl = guideEl.querySelector(`.mpr-pg-n[data-m="${k}"] em`)
           if (emEl) emEl.textContent = T[k]
         })
+        const indMajCnt = sum(2, x => x.down.filter(d => d.layer === 3).length)
+        const majCrsCnt = sum(4, x => x.down.filter(d => d.layer === 5).length)
+        const indCrsCnt = sum(2, x => (x.bdown || []).length)
         const P = {
-          'industry,major': `${sum(2, x => x.down.filter(d => d.layer === 3).length)} 条对应`,
-          'major,course': `${sum(4, x => x.down.filter(d => d.layer === 5).length)} 条支撑`,
-          'industry,course': '每个岗位最相关的课程',
+          'industry,major': isPartEmpty('industry') || isPartEmpty('major') || !indMajCnt ? '暂无对应关系' : `${indMajCnt} 条对应`,
+          'major,course': isPartEmpty('major') || isPartEmpty('course') || !majCrsCnt ? '暂无支撑关系' : `${majCrsCnt} 条支撑`,
+          'industry,course': !hasMajorData()
+            ? (isPartEmpty('industry') || isPartEmpty('course') || !indCrsCnt ? '暂无对接关系' : `${indCrsCnt} 条岗课对接`)
+            : '每个岗位最相关的课程',
         }
         PAIRS.forEach(pair => {
           const key = pair.join(',')
@@ -2700,7 +2957,7 @@
         const hdEl = guideEl.querySelector('.mpr-pg-hd')
         const allEl = guideEl.querySelector('.mpr-pg-all')
 
-        if (hasIndustry) {
+        if (hasIndustry && hasMajor) {
           const D = Math.min(W * 0.338, 430)
           const gap = sm ? 108 : 150
           const NH = 76
@@ -2754,7 +3011,7 @@
               padding: '6px 0 0',
             })
           })
-          put(guideEl.querySelector('.mpr-pg-r[data-p="major,course"]'), { left: W / 2 + 'px', top: cy + 'px' })
+          put(guideEl.querySelector(`.mpr-pg-r[data-p="${PAIRS[0].join(',')}"]`), { left: W / 2 + 'px', top: cy + 'px' })
           const allTop = Math.min(cy + R + 30 + ex, Math.max(12, H - 52))
           put(allEl, { left: W / 2 + 'px', top: allTop + 'px' })
           links(D, cy)
@@ -2800,7 +3057,7 @@
               }))
             : [],
         })
-        if (hasIndustry) {
+        if (hasIndustry && hasMajor) {
           const l5 = st.L[5]
           const l2 = st.L[2]
           const ic = idx(l5)
@@ -2826,6 +3083,24 @@
             mk(direct(4, 5, C[1], C[2]), 1, 2, 4, 5, 18, false),
             mk(arc, 0, 2, 0, 7, 10, true),
           ]
+        } else if (hasIndustry && !hasMajor) {
+          const l2 = st.L[2]
+          const l5 = st.L[5]
+          const ib = idx(l5)
+          const bridgeList = []
+          if (l2.length && l5.length) {
+            l2.forEach((a, i) => {
+              const p = pt(C[0], ang(l2.length > 1 ? i / (l2.length - 1) : 0.5, A))
+              const targets = (a.bdown && a.bdown.length) ? a.bdown : a.down.filter(b => b.layer === 5)
+              targets.forEach(b => {
+                if (!ib.has(b)) return
+                const q = pt(C[1], ang(ib.get(b), A), -1)
+                const dx = (q[0] - p[0]) * 0.5
+                bridgeList.push([p[0], p[1], p[0] + dx, p[1], q[0] - dx, q[1], q[0], q[1]])
+              })
+            })
+          }
+          flow = [mk(bridgeList, 0, 1, 2, 5, 18, false)]
         } else {
           flow = [mk(direct(4, 5, C[0], C[1]), 0, 1, 4, 5, 18, false)]
         }
@@ -2854,6 +3129,23 @@
         const ring = (list, r) => new Map(list.map((n, j) => [n, { a: (j / Math.max(1, list.length)) * TAU - Math.PI / 2, r }]))
         const P = m => pos(m.a, m.r)
         const s = R / 130
+        if (isPartEmpty(key)) {
+          const cHex = pcol(key)
+          x.save()
+          x.setLineDash([4 * s, 5 * s])
+          x.strokeStyle = hexA(cHex, dk ? 0.34 : 0.28)
+          x.lineWidth = 1.2 * s
+          x.beginPath()
+          x.arc(0, 0, R * 0.62, 0, TAU)
+          x.stroke()
+          x.beginPath()
+          x.arc(0, 0, R * 0.34, 0, TAU)
+          x.stroke()
+          x.setLineDash([])
+          dot([0, 0], 4 * s, hexA(cHex, dk ? 0.45 : 0.35))
+          x.restore()
+          return { c, S }
+        }
         if (key === 'industry') {
           const jobs = ring(st.L[2], R * 0.9)
           const segs = ring(st.L[1], R * 0.6)
@@ -3145,7 +3437,9 @@
         }
       }
       if (st.editing) hint.classList.add('off')
-      if (emptyEl) emptyEl.hidden = curNodes.length > 0
+      if (emptyEl) emptyEl.hidden = availableParts.length > 0 || curNodes.length > 0
+      if (zoomEl) zoomEl.hidden = curNodes.length === 0 && availableParts.length === 0
+      syncAuthorButtons()
       renderFocus()
     }
 
@@ -3217,8 +3511,10 @@
         if (st.hasGroups) opts.push({ key: '2g', layer: 2, isGroup: true, label: '岗位群' })
         opts.push({ key: '2', layer: 2, isGroup: false, label: '岗位' })
       }
-      opts.push({ key: '3', layer: 3, isGroup: false, label: '培养目标' })
-      opts.push({ key: '4', layer: 4, isGroup: false, label: '毕业要求' })
+      if (hasMajor) {
+        opts.push({ key: '3', layer: 3, isGroup: false, label: '培养目标' })
+        opts.push({ key: '4', layer: 4, isGroup: false, label: '毕业要求' })
+      }
       opts.push({ key: '5', layer: 5, isGroup: false, label: '课程' })
       opts.push({ key: '6', layer: 6, isGroup: false, label: '课程目标' })
       opts.push({ key: '7', layer: 7, isGroup: false, label: '知识点' })
@@ -3257,14 +3553,15 @@
         if (layer === 2) return 1
         if (layer === 3) return 2
         if (layer === 4) return 3
-        if (layer === 5) return 4
+        if (layer === 5) return 2
+        if (layer === 6) return 4
         if (layer === 7) return 6
       } else {
         if (layer === 0) return 1
         if (layer === 1) return 2
-        if (layer === 2 && !isGroup) return 3
+        if (layer === 2 && !isGroup) return hasMajorData() ? 3 : 5
         if (layer === 3) return 4
-        if (layer === 4) return 5
+        if (layer === 4) return 6
         if (layer === 6) return 7
       }
       return layer
@@ -3296,7 +3593,7 @@
       const selectHtml = rest.length
         ? `<select data-rel="${role}" aria-label="关联${esc(titleText)}"><option value="">+ 关联${esc(titleText)}</option>${optionsMarkup}</select>`
         : ''
-      return `<div class="rel" style="--rb:${mix(col, 0.88)};--rt:${tone(col, 0.25)}"><b>${role === 'up' ? '上游' : '下游'} · ${esc(titleText)}<em>${cur.length || ''}</em></b><div class="chs">${chips}</div>${selectHtml}</div>`
+      return `<div class="rel" style="--rb:${mix(col, 0.88)};--rt:${tone(col, 0.25)}"><b>关联${esc(titleText)}<em>${cur.length || ''}</em></b><div class="chs">${chips}</div>${selectHtml}</div>`
     }
 
     function getRelationItems(role, layer, isGroup, courseId) {
@@ -3330,12 +3627,24 @@
           }))
         }
         if (layer === 4) return curNodes.filter(n => n.layer === 3).map(n => ({ id: n.id, label: labelWithCode(n) }))
-        if (layer === 5) return curNodes.filter(n => n.layer === 4).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 5) {
+          if (hasMajorData()) return []
+          return curNodes.filter(n => n.layer === 2 && !n.isGroup).map(n => ({
+            id: n.id,
+            label: n.label,
+            group: n.groupId ? byId.get(String(n.groupId))?.label || '' : '',
+          }))
+        }
+        if (layer === 6) {
+          return hasMajorData()
+            ? curNodes.filter(n => n.layer === 4).map(n => ({ id: n.id, label: labelWithCode(n) }))
+            : []
+        }
         if (layer === 7 && courseId) {
           const desc = courseDescendants(courseId)
           return curNodes
             .filter(n => n.layer === 6 && desc.objIds.has(String(n.id)))
-            .map(n => ({ id: n.id, label: n.label, group: n.unitName || '' }))
+            .map(n => ({ id: n.id, label: n.label }))
         }
         return []
       }
@@ -3346,14 +3655,23 @@
             ? curNodes.filter(n => n.layer === 2 && n.isGroup).map(n => ({ id: n.id, label: n.label }))
             : curNodes.filter(n => n.layer === 2 && !n.isGroup).map(n => ({ id: n.id, label: n.label }))
         }
-        if (layer === 2 && !isGroup) return curNodes.filter(n => n.layer === 3).map(n => ({ id: n.id, label: labelWithCode(n) }))
+        if (layer === 2 && !isGroup) {
+          if (hasMajorData()) return curNodes.filter(n => n.layer === 3).map(n => ({ id: n.id, label: labelWithCode(n) }))
+          return curNodes.filter(n => n.layer === 5).map(n => ({ id: n.id, label: n.label, group: n.module || '' })).sort(sortLabel)
+        }
         if (layer === 3) return curNodes.filter(n => n.layer === 4).map(n => ({ id: n.id, label: labelWithCode(n) }))
-        if (layer === 4) return curNodes.filter(n => n.layer === 5).map(n => ({ id: n.id, label: n.label, group: n.module || '' })).sort(sortLabel)
+        if (layer === 4) {
+          return curNodes.filter(n => n.layer === 6).map(n => ({
+            id: n.id,
+            label: n.label,
+            group: n.courseId ? byId.get(String(n.courseId))?.label || '' : '',
+          }))
+        }
         if (layer === 6 && courseId) {
           const desc = courseDescendants(courseId)
           return curNodes
             .filter(n => n.layer === 7 && desc.kpIds.has(String(n.id)))
-            .map(n => ({ id: n.id, label: n.label, group: n.unitName || '' }))
+            .map(n => ({ id: n.id, label: n.label }))
         }
         return []
       }
@@ -3364,11 +3682,11 @@
       if (layer === 0) return { up: '', down: '产业环节' }
       if (layer === 1) return { up: '产业链', down: st.hasGroups ? '岗位群' : '岗位' }
       if (layer === 2 && isGroup) return { up: '产业环节', down: '' }
-      if (layer === 2) return { up: st.hasGroups ? '' : '产业环节', down: '培养目标' }
+      if (layer === 2) return { up: st.hasGroups ? '' : '产业环节', down: hasMajorData() ? '培养目标' : '课程' }
       if (layer === 3) return { up: '岗位', down: '毕业要求' }
-      if (layer === 4) return { up: '培养目标', down: '课程' }
-      if (layer === 5) return { up: '毕业要求', down: '' }
-      if (layer === 6) return { up: '', down: '知识点' }
+      if (layer === 4) return { up: '培养目标', down: '课程目标' }
+      if (layer === 5) return { up: hasMajorData() ? '' : '岗位', down: '' }
+      if (layer === 6) return { up: hasMajorData() ? '毕业要求' : '', down: '知识点' }
       return { up: '课程目标', down: '' }
     }
 
@@ -3458,10 +3776,6 @@
         }</select>`)
       }
 
-      if (layer === 3 || layer === 4) {
-        parts.push(`<label>编号</label><input type="text" name="code" maxlength="32" value="${esc(draft.code)}" placeholder="${layer === 3 ? '留空自动编号，如 目标21' : '留空自动编号，如 4.4'}">`)
-      }
-
       if (layer === 5) {
         const modOpts = [...new Set(['通识', '学科基础课', '专业核心课', '专业方向课', '实践', ...st.modNames, draft.module].filter(Boolean))]
         parts.push(`<div class="row2">
@@ -3472,17 +3786,12 @@
         </div>`)
       }
 
-      if (layer === 6) {
-        parts.push(`<label>对应教学单元</label><input type="text" name="unitName" maxlength="80" value="${esc(draft.unitName)}" placeholder="可选">`)
-      }
-
       if (layer === 7) {
         const desc = draft.courseId ? courseDescendants(draft.courseId) : { objIds: new Set() }
         const courseObjs = curNodes.filter(n => n.layer === 6 && desc.objIds.has(String(n.id)))
         parts.push(`<label>主归属课程目标</label><select name="primaryObjectiveId"><option value="">${courseObjs.length ? '自动归属首个目标' : '请先选择课程'}</option>${
           courseObjs.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(draft.primaryObjectiveId) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
         }</select>`)
-        parts.push(`<label>所属单元</label><input type="text" name="unitName" maxlength="80" value="${esc(draft.unitName)}" placeholder="可选">`)
       }
 
       parts.push(`<label>描述</label><textarea name="detail" maxlength="1000" placeholder="可选">${esc(draft.detail)}</textarea>`)
@@ -3547,7 +3856,7 @@
 
     function openCreateEditor(layer, isGroup = false, preset = {}) {
       if (!editable) return
-      const validLayer = Number.isInteger(layer) ? layer : (st.mode.cols[0] ?? (hasIndustry ? 0 : 3))
+      const validLayer = Number.isInteger(layer) ? layer : (st.mode.cols[0] ?? (hasIndustry ? 0 : hasMajor ? 3 : 5))
       const resolvedGroup = validLayer === 2 && st.hasGroups ? Boolean(isGroup) : false
       const defaultCourseId = preset.courseId || (st.focus?.layer === 5 ? st.focus.rawId : st.focus?.course?.rawId || '')
       const defaultGroupId = preset.groupId || (st.focus?.grp ? st.focus.rawId : st.focus?.group?.rawId || '')
@@ -3574,7 +3883,6 @@
           courseId: defaultCourseId,
           module: st.modNames[0] || '专业核心课',
           semester: '',
-          unitName: '',
           primaryObjectiveId: defaultPrimaryObj,
         },
       }
@@ -3603,15 +3911,16 @@
           if (layer === 2 && !isGroup && !st.hasGroups && fn.layer === 1) upIds.add(f)
           if (layer === 3 && fn.layer === 2 && !fn.isGroup) upIds.add(f)
           if (layer === 4 && fn.layer === 3) upIds.add(f)
-          if (layer === 5 && fn.layer === 4) upIds.add(f)
+          if (layer === 5 && !hasMajorData() && fn.layer === 2 && !fn.isGroup) upIds.add(f)
+          if (layer === 6 && fn.layer === 4) upIds.add(f)
           if (layer === 7 && fn.layer === 6) upIds.add(f)
         }
         if (f === String(raw.id)) {
           if (layer === 0 && tn.layer === 1) downIds.add(t)
           if (layer === 1 && tn.layer === 2 && (st.hasGroups ? Boolean(tn.isGroup) : !tn.isGroup)) downIds.add(t)
-          if (layer === 2 && !isGroup && tn.layer === 3) downIds.add(t)
+          if (layer === 2 && !isGroup && (hasMajorData() ? tn.layer === 3 : tn.layer === 5)) downIds.add(t)
           if (layer === 3 && tn.layer === 4) downIds.add(t)
-          if (layer === 4 && tn.layer === 5) downIds.add(t)
+          if (layer === 4 && tn.layer === 6) downIds.add(t)
           if (layer === 6 && tn.layer === 7) downIds.add(t)
         }
       }
@@ -3636,7 +3945,6 @@
           courseId: ownerCourseId,
           module: raw.module || node.modLabel || '专业核心课',
           semester: raw.semester || '',
-          unitName: raw.unitName || '',
           primaryObjectiveId: primaryObjId,
         },
       }
@@ -3665,8 +3973,6 @@
       if (vModule !== undefined) d.module = vModule
       const vSem = val('semester')
       if (vSem !== undefined) d.semester = vSem
-      const vUnit = val('unitName')
-      if (vUnit !== undefined) d.unitName = vUnit
       const vPrimary = val('primaryObjectiveId')
       if (vPrimary !== undefined) d.primaryObjectiveId = vPrimary
     }
@@ -3685,7 +3991,6 @@
         courseId: draft.courseId,
         module: draft.module,
         semester: draft.semester,
-        unitName: draft.unitName,
         primaryObjectiveId: draft.primaryObjectiveId,
       }
       const titles = relationTitles(layer, isGroup)
@@ -3776,6 +4081,41 @@
       if (editToggleBtn) {
         listen(editToggleBtn, 'click', () => setEditing(!st.editing))
       }
+      if (exportWrapEl) {
+        listen(exportWrapEl, 'click', e => {
+          const btn = e.target.closest('button[data-mpr-act]')
+          if (!btn) return
+          const act = btn.dataset.mprAct
+          if (act === 'toggle-export') {
+            toggleExportMenu()
+          } else if (act === 'export-screenshot') {
+            closeExportMenu()
+            onExportScreenshot?.({ stage, canvas: cv, trigger: exportBtnEl, statusEl: exportStatusEl })
+          } else if (act === 'export-template') {
+            closeExportMenu()
+            onExportTemplate?.({ data: cloneGraphData(curNodes, curEdges), trigger: exportBtnEl, statusEl: exportStatusEl })
+          }
+        })
+        if (typeof document !== 'undefined') {
+          listen(document, 'click', e => {
+            if (exportMenuOpen && !e.target?.closest?.('.mpr-export-wrap')) closeExportMenu()
+          })
+        }
+      }
+      if (importBtnEl) {
+        listen(importBtnEl, 'click', () => {
+          closeExportMenu()
+          if (edState) closeEditor()
+          onOpenImport?.()
+        })
+      }
+      if (aiBtnEl) {
+        listen(aiBtnEl, 'click', () => {
+          closeExportMenu()
+          if (edState) closeEditor()
+          onOpenAi?.()
+        })
+      }
       const focusEditBtn = $('.mpr-focus-edit')
       if (focusEditBtn) {
         listen(focusEditBtn, 'click', () => {
@@ -3793,7 +4133,7 @@
           if (!btn) return
           const act = btn.dataset.mprAct
           if (act === 'add-node') {
-            openCreateEditor(st.focus?.layer ?? st.mode.cols[0] ?? (hasIndustry ? 0 : 3), Boolean(st.focus?.grp), { allowLayerSwitch: true })
+            openCreateEditor(st.focus?.layer ?? st.mode.cols[0] ?? (hasIndustry ? 0 : hasMajor ? 3 : 5), Boolean(st.focus?.grp), { allowLayerSwitch: true })
           } else if (act === 'undo') undoEdit()
           else if (act === 'reset-edits') resetAllEdits()
           else if (act === 'done-edit') setEditing(false)
@@ -3895,9 +4235,25 @@
       }
     }
 
+    if (zoneEmptiesEl) {
+      listen(zoneEmptiesEl, 'click', e => {
+        const btn = e.target.closest('button[data-mpr-ze]')
+        if (!btn) return
+        e.stopPropagation()
+        const act = btn.dataset.mprZe
+        if (act === 'ai') onOpenAi?.()
+        else if (act === 'import') onOpenImport?.()
+        else if (act === 'add') {
+          const layer = Number(btn.dataset.layer)
+          if (!st.editing) setEditing(true)
+          openCreateEditor(layer, false, { allowLayerSwitch: true })
+        }
+      })
+    }
+
     let drag = null
     listen(stage, 'pointerdown', e => {
-      if (st.mode.empty || e.target.closest?.('.mpr-guide, .mpr-pop, .mpr-editbar, .mpr-focus')) return
+      if (st.mode.empty || e.target.closest?.('.mpr-guide, .mpr-pop, .mpr-editbar, .mpr-focus, .mpr-zoom, .mpr-ze-actions, .mpr-zone-empty button')) return
       hint.classList.add('off')
       if (e.button !== 0) return
       const p = ptrPos(e)
@@ -3907,7 +4263,7 @@
 
     listen(stage, 'pointermove', e => {
       if (st.mode.empty) return
-      if (!drag && e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide')) {
+      if (!drag && e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide, .mpr-zoom')) {
         setHover(null)
         return
       }
@@ -3975,7 +4331,7 @@
     })
 
     listen(stage, 'wheel', e => {
-      if (st.mode.empty || e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide')) return
+      if (st.mode.empty || e.target.closest?.('.mpr-pop, .mpr-editbar, .mpr-focus, .mpr-guide, .mpr-zoom')) return
       if (wheelZoom === 'pinch' && !e.ctrlKey) return
       e.preventDefault()
       const p = ptrPos(e)
@@ -4003,7 +4359,8 @@
       const tag = document.activeElement?.tagName
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable
       if (e.key === 'Escape' && document.activeElement !== qInput) {
-        if (edState) closeEditor()
+        if (exportMenuOpen) closeExportMenu()
+        else if (edState) closeEditor()
         else if (st.focus) focus(null)
         else if (st.editing) setEditing(false)
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !inField && editable && st.editing) {
@@ -4013,13 +4370,6 @@
         onToggleTheme(themeBtn)
       }
     })
-
-    const sourceEl = $('.mpr-source')
-    if (sourceEl) {
-      listen(document, 'click', e => {
-        if (sourceEl.open && !sourceEl.contains(e.target)) sourceEl.open = false
-      })
-    }
 
     // 搜索联想
     let hits = []
@@ -4046,7 +4396,7 @@
         .slice(0, 40)
       cur = 0
       const mk = n => {
-        const displayName = n.layer === 6 && n.unitName ? `${n.name}·${n.unitName}` : n.name
+        const displayName = n.name
         const idx = displayName.toLowerCase().indexOf(s)
         const nm = idx >= 0
           ? esc(displayName.slice(0, idx)) + '<mark>' + esc(displayName.slice(idx, idx + s.length)) + '</mark>' + esc(displayName.slice(idx + s.length))
@@ -4139,8 +4489,32 @@
       retheme,
       resize,
       setMode,
+      ensurePartVisible(partKey) {
+        if (!availableParts.some(p => p.key === partKey)) return
+        if (st.mode.parts.includes(partKey)) return
+        const nextSet = new Set(st.mode.parts)
+        nextSet.add(partKey)
+        const nextKey = availableParts.filter(p => nextSet.has(p.key)).map(p => p.key).join(',')
+        if (nextKey) setMode(nextKey, true)
+      },
       setEditing,
       getData: () => cloneGraphData(curNodes, curEdges),
+      setData(nextGraph, opts = {}) {
+        if (!nextGraph || !Array.isArray(nextGraph.nodes) || !Array.isArray(nextGraph.edges)) return
+        hasCustomEdits = Boolean(opts.hasCustomEdits)
+        closeExportMenu()
+        if (edState) closeEditor()
+        rebuildGraph(nextGraph.nodes, nextGraph.edges, {
+          notify: false,
+          refit: opts.refit !== false,
+          toast: opts.toast || '',
+        })
+        if (opts.clearUndo) undoStack.length = 0
+        syncEditChrome()
+      },
+      getStage: () => stage,
+      getCanvas: () => cv,
+      showToast,
       focusName(name) {
         const n = st.nodes.find(x => (x.name === name || x.rawLabel === name) && has(x.layer))
         if (n) focus(n)

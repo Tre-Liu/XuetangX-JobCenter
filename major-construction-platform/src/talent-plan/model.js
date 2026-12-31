@@ -5,7 +5,8 @@
   const copy = value => JSON.parse(JSON.stringify(value))
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
   const uid = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`
-  const activityTypes=[['create','创建'],['edit','修改'],['save','保存'],['import','导入'],['associate','关联'],['remove','移除'],['generate','生成'],['archive','归档'],['export','导出'],['revision','修订记录'],['restore','恢复'],['resume','续修'],['delete','删除'],['legacy','历史操作']].map(([id,label])=>({id,label}))
+  const activityTypes=[['create','创建'],['edit','修改'],['save','保存'],['read','查看'],['validate','校验'],['import','导入'],['associate','关联'],['remove','移除'],['generate','生成'],['archive','归档'],['export','导出'],['revision','修订记录'],['restore','恢复'],['resume','续修'],['delete','删除'],['legacy','历史操作']].map(([id,label])=>({id,label}))
+  const ACTIVITY_SEED_VERSION=2
   const textValue=value=>typeof value==='string'?value:''
   const roleLabel=role=>role==='professional-lead'?'专业负责人':role==='member'?'专业成员':'未记录'
   const cleanActor=actor=>({id:textValue(actor?.id),name:textValue(actor?.name),role:['professional-lead','member'].includes(actor?.role)?actor.role:''})
@@ -39,17 +40,25 @@
     if(!Array.isArray(D.activityPresets)||!D.activityPresets.length)return false
     const plans=[{...D.existing,id:'existing'},state.draft,...(state.drafts||[]),...(state.results||[])].filter(plan=>plan&&plan.activitySeedPolicy!=='blank'&&!(state.deletedPlanIds||[]).includes(plan.id)&&!(plan.id==='existing'&&state.existingPlanHidden))
     const initialized=Object.values(state.planRecords||{}).some(record=>record.activity?.some(item=>item.provenance?.kind==='generated-activity-scenario'))
-    if(state.activitySeedVersion===1&&(initialized||!plans.length))return false
+    if(state.activitySeedVersion===ACTIVITY_SEED_VERSION&&(initialized||!plans.length))return false
     const presets=D.activityPresets||[],lastDate=Math.max(...presets.map(n=>Date.parse(n.at)))
+    let changed=state.activitySeedVersion!==ACTIVITY_SEED_VERSION
     for(const plan of plans){
       const record=ensureRecord(state,plan.id),boundary=Date.parse(plan.savedAt||plan.updatedAt),shift=Number.isFinite(boundary)&&boundary<=lastDate?lastDate-boundary+7*86400000:0
       for(const preset of presets){
-        const id='preset-'+preset.id;if(record.activity.some(a=>a.id===id))continue
+        const id='preset-'+preset.id,existingItem=record.activity.find(a=>a.id===id)
+        if(existingItem){
+          if(preset.before!==undefined&&existingItem.before===undefined){existingItem.before=cleanChange(preset.before);changed=true}
+          if(preset.after!==undefined&&existingItem.after===undefined){existingItem.after=cleanChange(preset.after);changed=true}
+          if(existingItem.type==='legacy'&&activityTypes.some(t=>t.id===preset.type)){existingItem.type=preset.type;changed=true}
+          continue
+        }
         const at=new Date(Date.parse(preset.at)-shift).toISOString()
-        record.activity.push(cleanActivity({id,type:preset.type,action:preset.action,module:preset.module,object:preset.object,detail:preset.detail,at,actor:preset.actor,provenance:{kind:'generated-activity-scenario',version:1,source:'TalentPlanData.activityPresets',generatedAt:'2026-12-14'}},plan.id))
+        record.activity.push(cleanActivity({id,type:preset.type,action:preset.action,module:preset.module,object:preset.object,detail:preset.detail,at,actor:preset.actor,...(preset.before!==undefined?{before:preset.before}:{}),...(preset.after!==undefined?{after:preset.after}:{}),provenance:{kind:'generated-activity-scenario',version:ACTIVITY_SEED_VERSION,source:'TalentPlanData.activityPresets',generatedAt:'2026-12-29'}},plan.id))
+        changed=true
       }
     }
-    state.activitySeedVersion=1;return true
+    state.activitySeedVersion=ACTIVITY_SEED_VERSION;return changed
   }
   const cleanChange=value=>value===undefined?undefined:value===null||['string','number','boolean'].includes(typeof value)?value:typeof value==='object'?copy(value):String(value)
   const cleanActivity=(row,planId)=>({id:row.id,planId,type:activityTypes.some(t=>t.id===row.type)?row.type:'legacy',action:textValue(row.action),module:textValue(row.module),object:textValue(row.object),detail:textValue(row.detail),at:textValue(row.at),actor:cleanActor(row.actor),...(row.before!==undefined?{before:cleanChange(row.before)}:{}),...(row.after!==undefined?{after:cleanChange(row.after)}:{}),...(row.provenance?.kind==='generated-activity-scenario'?{provenance:{kind:row.provenance.kind,version:1,source:textValue(row.provenance.source),generatedAt:textValue(row.provenance.generatedAt)}}:{})})
@@ -61,6 +70,163 @@
     const keyword=String(filters.keyword||'').trim().toLowerCase()
     return [...planRecord(state,id).activity].reverse().sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0)).filter(row=>(!filters.type||row.type===filters.type)&&(!keyword||[row.action,row.module,row.object,row.detail,actorLabel(row.actor),roleLabel(row.actor?.role),JSON.stringify(row.before??''),JSON.stringify(row.after??'')].join(' ').toLowerCase().includes(keyword)))
   }
+  const sanitizeSourceActivityIds=list=>Array.isArray(list)?[...new Set(list.filter(id=>recordId(id)))].slice(0,200):[]
+  const summaryFieldNames={title:'修订标题',version:'适用版本',content:'修订内容',name:'名称',status:'状态',classType:'培养班型',sourcePlanId:'来源方案',planId:'培养方案',jobId:'岗位',courseId:'课程',abilityIds:'支撑能力',confirmed:'已确认',manual:'人工维护',reason:'确认依据',confirmedAt:'确认时间',code:'课程代码',credits:'学分',semester:'开课学期',college:'开课单位',type:'类别',templateId:'章节框架',standardId:'参考依据',fileName:'文件名称',recognized:'识别章节数'}
+  const rawInternalIdRe=/^(?:activity|revision|plan|result|legacy|preset|initial|actor|local|job|course|ability)-/i
+  const isRawInternalId=value=>typeof value==='string'&&(value==='existing'||rawInternalIdRe.test(value.trim()))
+  const cleanSummaryText=text=>String(text??'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()
+  const formatSummaryDate=at=>{
+    const ts=Date.parse(at);if(!Number.isFinite(ts))return ''
+    const dt=new Date(ts),y=dt.getFullYear(),m=String(dt.getMonth()+1).padStart(2,'0'),day=String(dt.getDate()).padStart(2,'0')
+    return `${y}/${m}/${day}`
+  }
+  const summaryActorName=actor=>{
+    const raw=textValue(actor?.name).trim()
+    if(!raw||raw==='未记录')return ''
+    if(raw==='专业负责人')return '张明'
+    if(raw==='专业成员')return '陈思远'
+    return raw
+  }
+  const resolveSummaryValue=(value,state,plan,field='')=>{
+    if(value==null||value==='')return ''
+    if(typeof value==='boolean')return value?'是':'否'
+    if(Array.isArray(value))return value.map(item=>resolveSummaryValue(item,state,plan,field)).filter(Boolean).join('、')
+    if(typeof value==='object')return ''
+    if(['sourcePlanId','planId','来源方案','归档版本','来源版本','新草稿'].includes(field))return planById(state,String(value))?.name||''
+    if(field==='jobId')return D.jobs.find(j=>j.id===value)?.name||''
+    if(field==='courseId')return courseCatalog(plan||{}).find(c=>c.id===value)?.name||''
+    if(field==='abilityIds')return D.jobs.flatMap(j=>j.abilities||[]).find(a=>a.id===value)?.name||''
+    if(field==='templateId')return allTemplates(null,state).find(t=>t.id===value)?.name||''
+    if(field==='standardId')return references.find(r=>r.id===value)?.title||''
+    if(field==='confirmedAt')return formatSummaryDate(value)||''
+    if(isRawInternalId(value))return planById(state,String(value))?.name||''
+    return cleanSummaryText(value)
+  }
+  const formatSummaryChanges=(row,state,plan)=>{
+    const hasBefore=row.before!==undefined&&row.before!==null
+    const hasAfter=row.after!==undefined&&row.after!==null
+    if(!hasBefore&&!hasAfter)return ''
+    const isPlain=v=>v&&typeof v==='object'&&!Array.isArray(v)
+    if((hasBefore&&isPlain(row.before))||(hasAfter&&isPlain(row.after))){
+      const bObj=isPlain(row.before)?row.before:{},aObj=isPlain(row.after)?row.after:{}
+      const skip=new Set(['id','actorId','createdById','updatedById'])
+      const hasBody='正文' in bObj||'正文' in aObj
+      const keys=[...new Set([...Object.keys(bObj),...Object.keys(aObj)])].filter(k=>!skip.has(k)&&!(hasBody&&k==='格式'))
+      const parts=[]
+      for(const key of keys){
+        const bv=bObj[key],av=aObj[key]
+        if(JSON.stringify(bv)===JSON.stringify(av))continue
+        const label=summaryFieldNames[key]||key
+        if(key==='正文'){
+          const len=cleanSummaryText(av).length
+          parts.push(len?`正文已完成内容精修（约${len}字）`:'正文已更新')
+          continue
+        }
+        const bText=resolveSummaryValue(bv,state,plan,key),aText=resolveSummaryValue(av,state,plan,key)
+        if(!bText&&!aText)continue
+        if(bText.length<=40&&aText.length<=40){
+          if(bText&&aText)parts.push(`${label}由「${bText}」调整为「${aText}」`)
+          else if(aText)parts.push(`${label}补充为「${aText}」`)
+          else parts.push(`${label}移除「${bText}」`)
+        }else if(aText){
+          parts.push(`${label}已更新（调整为约${aText.length}字）`)
+        }else{
+          parts.push(`${label}已更新`)
+        }
+      }
+      return parts.join('；')
+    }
+    const bText=resolveSummaryValue(row.before,state,plan),aText=resolveSummaryValue(row.after,state,plan)
+    if(bText===aText||(!bText&&!aText))return ''
+    if(bText.length<=40&&aText.length<=40){
+      if(bText&&aText)return `由「${bText}」调整为「${aText}」`
+      if(aText)return `补充为「${aText}」`
+      return `移除「${bText}」`
+    }
+    return '内容已更新'
+  }
+  const canonicalModuleOrder=['版本管理','培养目标','毕业要求','课程管理','培养目标与毕业要求矩阵','课程与毕业要求矩阵','支撑等级权重规则','汇聚依据','修订蓝图','溯源精修','方案正文','学生管理','修订记录','操作记录']
+  const summarizeActivities=(state,planId,activityIds)=>{
+    const plan=planById(state,planId)
+    const wanted=new Set(sanitizeSourceActivityIds(activityIds))
+    const selected=activityList(state,planId,{}).filter(row=>wanted.has(row.id))
+    if(!selected.length)throw new Error('请至少选择 1 条操作记录')
+    selected.sort((a,b)=>(Date.parse(a.at)||0)-(Date.parse(b.at)||0))
+    const groupMap=new Map()
+    for(const row of selected){
+      const mod=textValue(row.module).trim()||'方案修订'
+      if(!groupMap.has(mod))groupMap.set(mod,[])
+      groupMap.get(mod).push(row)
+    }
+    const modNames=[...groupMap.keys()].sort((a,b)=>{
+      const ia=canonicalModuleOrder.indexOf(a),ib=canonicalModuleOrder.indexOf(b)
+      if(ia===-1&&ib===-1)return 0
+      if(ia===-1)return 1
+      if(ib===-1)return -1
+      return ia-ib
+    })
+    const allRead=selected.every(row=>row.type==='read')
+    let title=''
+    if(selected.length===1){
+      const row=selected[0],mod=modNames[0],action=cleanSummaryText(row.action)||'方案调整'
+      const obj=resolveSummaryValue(row.object,state,plan)
+      const shortObj=obj&&obj.length<=28&&!action.includes(obj)?`（${obj}）`:''
+      title=`${mod}：${action}${shortObj}`.slice(0,60)
+    }else if(modNames.length===1){
+      title=allRead?`核查${modNames[0]}相关配置与记录（${selected.length}项）`:`${modNames[0]}专项修订（涉及${selected.length}项操作）`
+    }else if(modNames.length<=3){
+      title=allRead?`核查${modNames.join('、')}相关配置`:`协同修订${modNames.join('、')}相关内容`
+    }else{
+      title=`综合修订${modNames.slice(0,3).join('、')}等${modNames.length}个模块内容`
+    }
+    title=title.slice(0,120)
+    let version=''
+    for(const row of selected){
+      const hit=`${textValue(row.object)} ${textValue(row.detail)}`.match(/\b(\d{4}\.\d+)\b/)
+      if(hit){version=hit[1];break}
+    }
+    if(!version&&plan?.year){
+      const yearPrefix=`${plan.year}.`
+      let maxSeq=0
+      for(const note of planRecord(state,planId).revisionNotes||[]){
+        const v=textValue(note.version).trim()
+        if(v.startsWith(yearPrefix)){
+          const n=Number(v.slice(yearPrefix.length))
+          if(Number.isInteger(n)&&n>maxSeq)maxSeq=n
+        }
+      }
+      version=`${yearPrefix}${maxSeq+1}`
+    }
+    version=version.slice(0,60)
+    const dates=selected.map(row=>Date.parse(row.at)).filter(ts=>Number.isFinite(ts)).sort((a,b)=>a-b)
+    const dateRange=dates.length?(formatSummaryDate(dates[0])===formatSummaryDate(dates[dates.length-1])?formatSummaryDate(dates[0]):`${formatSummaryDate(dates[0])} 至 ${formatSummaryDate(dates[dates.length-1])}`):''
+    const actors=[...new Set(selected.map(row=>summaryActorName(row.actor)).filter(Boolean))]
+    const overviewParts=[`基于所选 ${selected.length} 条操作记录整理`]
+    if(dateRange)overviewParts.push(`时间跨度为 ${dateRange}`)
+    overviewParts.push(`涉及${modNames.join('、')}等${modNames.length}个模块`)
+    if(actors.length)overviewParts.push(`参与人员包括${actors.join('、')}`)
+    const sections=[`修订概述：${overviewParts.join('，')}。`]
+    for(const mod of modNames){
+      const items=groupMap.get(mod)
+      const lines=items.map((row,idx)=>{
+        const action=cleanSummaryText(row.action)||(row.type==='read'?'核查相关内容':'完成方案调整')
+        const obj=resolveSummaryValue(row.object,state,plan)
+        const detail=cleanSummaryText(row.detail)
+        const diff=formatSummaryChanges(row,state,plan)
+        const pieces=[action]
+        if(obj&&!action.includes(obj)&&!(detail&&detail.includes(obj)))pieces[0]=`${action}（${obj}）`
+        if(detail)pieces.push(detail.replace(/[。；]+$/,''))
+        if(diff&&(!detail||!detail.includes(diff)))pieces.push(diff)
+        if(row.type==='read'&&!detail&&!diff)pieces.push('已完成相关配置核查与对照')
+        return `${idx+1}. ${pieces.join('，')}。`
+      })
+      sections.push(`${mod}：\n${lines.join('\n')}`)
+    }
+    if(!allRead){
+      sections.push('后续衔接说明：请结合本次修订范围核对相关培养目标、毕业要求、课程设置及支撑矩阵的一致性，并同步确认教学进程安排。')
+    }
+    return {title,version,content:sections.join('\n\n'),sourceActivityIds:selected.map(row=>row.id),count:selected.length,modules:modNames}
+  }
   const saveRevision=(state,planId,input,actor)=>{
     if(!canEditRevisions(actor))throw new Error('仅专业负责人可维护修订记录')
     if(!planById(state,planId)||(state.deletedPlanIds||[]).includes(planId))throw new Error('方案已不存在，请返回工作台刷新')
@@ -71,11 +237,13 @@
     const record=ensureRecord(state,planId),previous=input.id?record.revisionNotes.find(n=>n.id===input.id):null
     if(input.id&&!previous)throw new Error('修订记录已不存在，请重新打开')
     if(previous&&input.expectedUpdatedAt!==undefined&&input.expectedUpdatedAt!==previous.updatedAt)throw new Error('这条修订记录已在另一窗口更新，请重新打开后编辑')
-    if(previous&&title===previous.title&&version===previous.version&&content===previous.content)return previous
+    const sourceActivityIds=input.sourceActivityIds===undefined?sanitizeSourceActivityIds(previous?.sourceActivityIds):sanitizeSourceActivityIds(input.sourceActivityIds)
+    const prevSourceIds=sanitizeSourceActivityIds(previous?.sourceActivityIds)
+    if(previous&&title===previous.title&&version===previous.version&&content===previous.content&&JSON.stringify(sourceActivityIds)===JSON.stringify(prevSourceIds))return previous
     const at=new Date(Math.max(Date.now(),(Date.parse(previous?.updatedAt)||0)+1)).toISOString(),person=cleanActor(actor)
-    const note={id:previous?.id||uid('revision'),title,version,content,createdAt:previous?.createdAt||at,createdBy:previous?.createdBy||person,updatedAt:at,updatedBy:person,...(previous?.provenance?{provenance:copy(previous.provenance)}:{})}
+    const note={id:previous?.id||uid('revision'),title,version,content,createdAt:previous?.createdAt||at,createdBy:previous?.createdBy||person,updatedAt:at,updatedBy:person,...(sourceActivityIds.length?{sourceActivityIds}:{}),...(previous?.provenance?{provenance:copy(previous.provenance)}:{})}
     record.revisionNotes=previous?record.revisionNotes.map(n=>n.id===note.id?note:n):[...record.revisionNotes,note]
-    appendActivity(state,planId,{type:'revision',action:previous?'编辑修订记录':'新增修订记录',module:'修订记录',object:title,...(previous?{before:{title:previous.title,version:previous.version,content:previous.content}}:{}),after:{title,version,content}},actor)
+    appendActivity(state,planId,{type:'revision',action:previous?'编辑修订记录':'新增修订记录',module:'修订记录',object:title,...(sourceActivityIds.length?{detail:`基于所选 ${sourceActivityIds.length} 条操作记录整理`}:{}),...(previous?{before:{title:previous.title,version:previous.version,content:previous.content}}:{}),after:{title,version,content}},actor)
     return note
   }
   const sanitizeRecords=value=>{
@@ -84,7 +252,7 @@
     for(const [id,raw] of Object.entries(value)){
       if(!recordId(id)||!raw||typeof raw!=='object')continue
       const seenEvents=new Set(),seenNotes=new Set()
-      records[id]={revisionNotes:(Array.isArray(raw.revisionNotes)?raw.revisionNotes:[]).filter(n=>n&&recordId(n.id)&&!seenNotes.has(n.id)&&seenNotes.add(n.id)&&typeof n.title==='string'&&typeof n.content==='string').map(n=>({id:n.id,title:n.title.slice(0,120),version:textValue(n.version).slice(0,60),content:n.content.slice(0,20000),createdAt:textValue(n.createdAt),updatedAt:textValue(n.updatedAt),createdBy:cleanActor(n.createdBy),updatedBy:cleanActor(n.updatedBy),...(n.provenance?.kind==='generated-revision-scenario'?{provenance:{kind:n.provenance.kind,version:1,source:textValue(n.provenance.source),generatedAt:textValue(n.provenance.generatedAt)}}:{})})),activity:(Array.isArray(raw.activity)?raw.activity:[]).filter(a=>a&&recordId(a.id)&&!seenEvents.has(a.id)&&seenEvents.add(a.id)&&typeof a.action==='string').map(a=>cleanActivity(a,id)),...(recordId(raw.sourcePlanId)?{sourcePlanId:raw.sourcePlanId}:{}),...(typeof raw.relation==='string'?{relation:raw.relation}:{})}
+      records[id]={revisionNotes:(Array.isArray(raw.revisionNotes)?raw.revisionNotes:[]).filter(n=>n&&recordId(n.id)&&!seenNotes.has(n.id)&&seenNotes.add(n.id)&&typeof n.title==='string'&&typeof n.content==='string').map(n=>{const sourceActivityIds=sanitizeSourceActivityIds(n.sourceActivityIds);return {id:n.id,title:n.title.slice(0,120),version:textValue(n.version).slice(0,60),content:n.content.slice(0,20000),createdAt:textValue(n.createdAt),updatedAt:textValue(n.updatedAt),createdBy:cleanActor(n.createdBy),updatedBy:cleanActor(n.updatedBy),...(sourceActivityIds.length?{sourceActivityIds}:{}),...(n.provenance?.kind==='generated-revision-scenario'?{provenance:{kind:n.provenance.kind,version:1,source:textValue(n.provenance.source),generatedAt:textValue(n.provenance.generatedAt)}}:{})}}),activity:(Array.isArray(raw.activity)?raw.activity:[]).filter(a=>a&&recordId(a.id)&&!seenEvents.has(a.id)&&seenEvents.add(a.id)&&typeof a.action==='string').map(a=>cleanActivity(a,id)),...(recordId(raw.sourcePlanId)?{sourcePlanId:raw.sourcePlanId}:{}),...(typeof raw.relation==='string'?{relation:raw.relation}:{})}
     }
     return records
   }
@@ -119,31 +287,193 @@
   const engineeringOutcomes = ['工程知识','问题分析','设计/开发解决方案','研究','使用现代工具','工程与可持续发展','工程伦理和职业规范','个人与团队','沟通','项目管理','终身学习']
   const engineeringUrl='https://www.ceeaa.org.cn/gcjyzyrzxh/xwdt/tzgg56/677023/2024120114575853318.pdf'
   const templates=[
-    {id:'undergraduate-school',name:'本科培养方案校本框架',level:'本科',version:'校本结构',note:'按学校人才培养制度补充；不设职业面向。'},
-    {id:'engineering-2024',name:'工程教育认证导向本科框架',level:'本科',version:'2024版',note:'以工程教育认证通用标准组织章节；适用专业范围与补充标准需确认。章节顺序为校本建议结构。'},
-    ...[
-      ['applied-undergraduate','应用型本科产教融合框架','本科',[['industry','产业需求与专业定位'],['practice','实践教学与协同育人']]],
-      ['vocational-bachelor','职业本科技术技能培养框架','本科',[['position','专业定位与技术领域'],['practice','高层次技术技能实践'],['certificates','职业能力评价与证书衔接']]],
-      ['digital-undergraduate','本科数字化与跨学科培养框架','本科',[['digital','数字素养与技术应用'],['interdisciplinary','跨学科课程与项目实践']]],
-      ['innovation-undergraduate','本科创新创业培养框架','本科',[['innovation','创新创业教育'],['projects','科研训练与综合项目']]],
-      ['industry-vocational','高职产教融合协同育人框架','高职专科',[['industry','产业需求与岗位分析'],['practice','校企协同与实践教学']]],
-      ['apprenticeship-vocational','高职学徒制培养框架','高职专科',[['apprenticeship','校企双主体培养机制'],['rotation','岗位轮训与企业导师'],['assessment','学徒培养评价']]],
-      ['modular-vocational','高职模块化项目课程框架','高职专科',[['modules','能力模块与课程组织'],['projects','典型工作任务与项目实施'],['certificates','课程评价与证书衔接']]]
-    ].map(([id,name,level,extras])=>({id,name,level,extras,version:'校本结构',note:'校本编制建议：围绕'+extras.map(x=>x[1]).join('、')+'组织章节；具体要求按学校制度及适用专业标准核对。'})),
-    {id:'vocational-2025',name:'高职专科专业教学标准框架',level:'高职专科',version:'2025版',note:'保留职业面向；具体要求按所选专业教学标准执行。'}
-  ]
-  const isEngineering=d=>undergraduate(d) && d.templateId==='engineering-2024'
-  const chapterDefs = draft => {
-    if(Array.isArray(draft?.chapterOutline)&&draft.chapterOutline.length)return copy(draft.chapterOutline)
-    let rows=definitions.filter(([id]) => id !== 'occupation' || !undergraduate(draft)).map(([id,title])=>({id,title: id === 'graduation' && !undergraduate(draft) ? '毕业条件' : title}))
-    if(isEngineering(draft)) {
-      rows.splice(rows.findIndex(c=>c.id==='goals'),0,{id:'students',title:'学生发展与学业支持'})
-      rows.splice(rows.findIndex(c=>c.id==='schedule'),0,{id:'support',title:'毕业要求支撑矩阵'})
-      rows=rows.map(c=>({...c,title:c.id==='quality'?'评价与持续改进':c.id==='conditions'?'支持条件':c.title}))
+    {
+      id:'undergraduate-school',
+      name:'普通本科模板',
+      level:'普通本科',
+      version:'双一流通用结构',
+      note:'参照普通本科培养方案通用结构：专业名称与代码置于基础信息栏，涵盖专业简介、培养目标、毕业要求、学制与学位、主干学科与核心课程、课程体系及教学进程，不设职教条件章。',
+      chapters:[
+        ['overview','专业简介与定位'],
+        ['goals','培养目标'],
+        ['requirements','毕业要求'],
+        ['duration','学制、毕业学分与学位授予'],
+        ['coreCourses','主干学科与核心课程'],
+        ['courses','课程体系与学分分布'],
+        ['schedule','教学进程安排']
+      ]
+    },
+    {
+      id:'vocational-bachelor',
+      name:'职业本科模板',
+      level:'职业本科',
+      version:'2025新国标',
+      note:'对照 2025 版职业本科专业教学标准：合并专业名称及代码，保留职业面向、培养规格及学位授予，保障部分按师资队伍、教学条件、质量保障分章。',
+      chapters:[
+        ['nameCode','专业名称及代码'],
+        ['admission','入学要求'],
+        ['duration','基本修业年限'],
+        ['occupation','职业面向'],
+        ['goals','培养目标'],
+        ['specs','培养规格'],
+        ['courses','课程体系与课程设置'],
+        ['schedule','教学进程总体安排'],
+        ['faculty','师资队伍'],
+        ['conditions','教学条件'],
+        ['quality','质量保障'],
+        ['graduation','毕业要求与学位授予']
+      ]
+    },
+    {
+      id:'vocational-2025',
+      name:'高职专科模板',
+      level:'高职专科',
+      version:'2025新国标',
+      note:'对照 2025 版高职专科专业教学标准：合并专业名称及代码，保留职业面向与培养规格，保障部分按师资队伍、教学条件、质量保障分章，文末单列毕业要求。',
+      chapters:[
+        ['nameCode','专业名称及代码'],
+        ['admission','入学要求'],
+        ['duration','修业年限'],
+        ['occupation','职业面向'],
+        ['goals','培养目标'],
+        ['specs','培养规格'],
+        ['courses','课程设置及学时安排'],
+        ['schedule','教学进程总体安排'],
+        ['faculty','师资队伍'],
+        ['conditions','教学条件'],
+        ['quality','质量保障'],
+        ['graduation','毕业要求']
+      ]
     }
-    const extra=templates.find(t=>t.id===draft?.templateId)?.extras||[]
-    rows.splice(rows.findIndex(c=>c.id==='schedule'),0,...extra.map(([id,title])=>({id,title})))
-    return rows
+  ]
+  const legacyTemplateMap={
+    'engineering-2024':'undergraduate-school',
+    'applied-undergraduate':'undergraduate-school',
+    'digital-undergraduate':'undergraduate-school',
+    'innovation-undergraduate':'undergraduate-school',
+    'industry-vocational':'vocational-2025',
+    'apprenticeship-vocational':'vocational-2025',
+    'modular-vocational':'vocational-2025'
+  }
+  const defaultTemplateIdForLevel = level => {
+    const text = String(level || '')
+    if (text === '普通本科') return 'undergraduate-school'
+    if (text === '职业本科') return 'vocational-bachelor'
+    return 'vocational-2025'
+  }
+  const builtInTemplateIds = new Set(templates.map(t => t.id))
+  const sanitizeCustomTemplates = list => {
+    if (!Array.isArray(list)) return []
+    const seen = new Set()
+    const out = []
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue
+      const id = typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(raw.id) && !builtInTemplateIds.has(raw.id) ? raw.id : ''
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : ''
+      if (!id || !name || seen.has(id)) continue
+      const rawChaps = Array.isArray(raw.chapters) ? raw.chapters : []
+      const seenChap = new Set()
+      const chapters = []
+      for (const item of rawChaps) {
+        const cid = Array.isArray(item) ? item[0] : item?.id
+        const ctitle = Array.isArray(item) ? item[1] : item?.title
+        if (typeof cid !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(cid) || seenChap.has(cid)) continue
+        const trimmed = typeof ctitle === 'string' ? ctitle.trim().slice(0, 80) : ''
+        if (!trimmed) continue
+        seenChap.add(cid)
+        chapters.push([cid, trimmed])
+        if (chapters.length >= 100) break
+      }
+      if (!chapters.length) continue
+      seen.add(id)
+      out.push({
+        id,
+        name,
+        level: '自定义',
+        version: '自定义',
+        note: typeof raw.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 200) : '自定义章节模板，支持随时切换复用与调整。',
+        chapters,
+        custom: true,
+        ...(typeof raw.createdAt === 'string' ? { createdAt: raw.createdAt } : {})
+      })
+      if (out.length >= 20) break
+    }
+    return out
+  }
+  const allTemplates = (draft, state) => {
+    const customMap = new Map()
+    for (const tpl of sanitizeCustomTemplates(state?.customTemplates)) customMap.set(tpl.id, tpl)
+    for (const tpl of sanitizeCustomTemplates(draft?.customTemplates)) if (!customMap.has(tpl.id)) customMap.set(tpl.id, tpl)
+    return [...templates, ...customMap.values()]
+  }
+  const saveCustomTemplate = (state, draft, input = {}) => {
+    const rawChaps = Array.isArray(input.chapters) ? input.chapters : []
+    const seenChap = new Set()
+    const chapters = []
+    for (const c of rawChaps) {
+      const cid = typeof c?.id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(c.id) ? c.id : uid('chapter')
+      const ctitle = String(c?.title || '').trim().slice(0, 80)
+      if (!ctitle || seenChap.has(cid)) continue
+      seenChap.add(cid)
+      chapters.push([cid, ctitle])
+      if (chapters.length >= 100) break
+    }
+    if (!chapters.length) throw new Error('请至少新增 1 个章节后再保存模板')
+    const existingList = allTemplates(draft, state)
+    const usedNames = new Set(existingList.map(t => t.name))
+    let name = String(input.name || '').trim().slice(0, 40)
+    if (!name) {
+      let n = 1
+      while (usedNames.has(`自定义模板 ${n}`)) n++
+      name = `自定义模板 ${n}`
+    }
+    const tpl = {
+      id: uid('ctpl'),
+      name,
+      level: '自定义',
+      version: '自定义',
+      note: '自定义章节模板，支持随时切换复用与调整。',
+      chapters,
+      custom: true,
+      createdAt: new Date().toISOString()
+    }
+    const merged = sanitizeCustomTemplates([...(state?.customTemplates || []), ...(draft?.customTemplates || [])])
+      .filter(t => t.id !== tpl.id)
+    const nextList = [...merged, tpl].slice(-20)
+    if (state && typeof state === 'object') state.customTemplates = copy(nextList)
+    if (draft && typeof draft === 'object') {
+      draft.customTemplates = copy(nextList)
+      draft.templateId = tpl.id
+      delete draft.chapterOutline
+      draft.removedChapters = []
+      for (const [cid] of chapters) if (!(cid in (draft.chapters || {}))) {
+        draft.chapters = draft.chapters || {}
+        draft.chapters[cid] = ''
+      }
+    }
+    return tpl
+  }
+  const deleteCustomTemplate = (state, draft, templateId) => {
+    const nextList = sanitizeCustomTemplates([...(state?.customTemplates || []), ...(draft?.customTemplates || [])])
+      .filter(t => t.id !== templateId)
+    if (state && typeof state === 'object') state.customTemplates = copy(nextList)
+    if (draft && typeof draft === 'object') {
+      draft.customTemplates = copy(nextList)
+      if (draft.templateId === templateId) {
+        draft.templateId = defaultTemplateIdForLevel(draft.level)
+        delete draft.chapterOutline
+        draft.removedChapters = []
+      }
+    }
+    return nextList
+  }
+  const isEngineering=d=>d?.templateId==='engineering-2024'
+  const chapterDefs = (draft, state) => {
+    if(Array.isArray(draft?.chapterOutline)&&draft.chapterOutline.length)return copy(draft.chapterOutline)
+    const pool=allTemplates(draft, state)
+    const tid=draft?.templateId
+    const tpl=pool.find(t=>t.id===tid)||pool.find(t=>t.id===defaultTemplateIdForLevel(draft?.level))||templates[0]
+    return tpl.chapters.map(([id,title])=>({id,title}))
   }
   const editableOutline=d=>d.chapterOutline||(d.chapterOutline=chapterDefs(d))
   const addChapter=(d,title)=>{
@@ -155,18 +485,24 @@
   const removeChapter=(d,id)=>{const rows=editableOutline(d);if(rows.length>1)d.chapterOutline=rows.filter(c=>c.id!==id)}
 
   const chapterRules=(d,id)=>{
-    if(!isEngineering(d))return ['按学校培养方案编制制度明确本章要求。','结合所选标准文件、产业岗位与标杆院校依据落实校本内容。']
     const rules={
-      students:['4.1 学生：说明学业支持、过程跟踪和学分认定机制。'],
-      goals:['3.1、4.2：体现毕业后5年左右的预期职业胜任力。','记录学校定位、需求调研与行业专家参与情况。'],
-      requirements:['4.3：覆盖2024版11项毕业要求，设置可衡量的校本指标点。','保留指标与培养目标、课程及评价证据之间的关系。'],
-      courses:['4.4：课程支撑毕业要求，记录行业专家参与。','2024版：数学与自然科学至少15%；工程实践与毕业设计至少20%。','不得沿用旧版30%及15%两项比例门槛，专业补充标准另行核对。'],
-      support:['4.3、4.4、4.7：形成目标、毕业要求、课程和评价证据之间的追溯关系。','岗位能力关系覆盖与毕业要求指标点共同支撑课程体系优化。'],
-      faculty:['4.5：填入实际师资数量、结构、工程背景及教学投入。'],
-      conditions:['4.6：填入实际设施、资源、经费和服务保障。'],
-      quality:['4.7：从课程目标评价连接毕业要求评价，记录改进责任、行动和验证结果。']
+      overview:['说明专业历史沿革、学科支撑、产业服务面向与办学特色。'],
+      nameCode:['按现行专业目录填写规范的专业名称与专业代码。'],
+      admission:['按国家及省级招生政策、学校招生章程明确入学要求。'],
+      duration:['明确基本修业年限、弹性学制范围；普通本科可同步列明毕业学分与授予学位类型。'],
+      occupation:['围绕区域产业需求与核心岗位群，明确对应职业、典型工作任务及证书方向。'],
+      goals:['结合学校定位、产业需求调研与行业专家意见，凝练毕业后预期职业胜任力。'],
+      specs:['从素质、知识、能力三个维度明确培养规格，对接岗位核心能力要求。'],
+      requirements:['设置可衡量的毕业要求指标点，保留指标与培养目标、课程及评价证据之间的追溯关系。'],
+      coreCourses:['列出支撑学科与主干核心课程，体现学科交叉与专业能力主线。'],
+      courses:['课程体系须对接毕业要求/培养规格，明确课程类别、学分学时与实践教学比例。'],
+      schedule:['统筹各学期课程修读顺序、实践周安排及学分分布。'],
+      faculty:['按 2025 版专业教学标准填写师资结构、专业带头人、专任教师与兼职教师要求。'],
+      conditions:['按 2025 版专业教学标准明确专业教室、校内外实验实训实习场所及教学资源配置。'],
+      quality:['建立培养目标—毕业要求/规格—课程目标评价及持续改进闭环机制。'],
+      graduation:['明确课程学分、实践环节与毕业达成条件；本科层次同时说明学位授予条件。']
     }
-    return rules[id] || ['章序为校本建议，认证标准并未规定培养方案统一目录。']
+    return rules[id] || ['按学校培养方案编制制度明确本章要求。','结合所选标准文件、产业岗位与标杆院校依据落实校本内容。']
   }
 
   const standardUrl = 'https://www.moe.gov.cn/s78/A07/zcs_ztzl/2017_zt06/17zt06_bznr/bznr_zyjyzyjxbz/gdzyjy_zk/zk_tmjzdl/tmjzdl_tjsgl/202502/P020250207512764318855.pdf'
@@ -238,21 +574,61 @@
   const buildExistingSource = () => {
     const x = D.existing
     const lines = [
-      `一、专业名称\n${x.major}`,
-      `二、专业代码\n${x.code}`,
-      `三、入学要求\n高中阶段教育毕业生或具有同等学力者，按学校当年招生章程执行。`,
-      `四、修业年限\n基本学制${x.years}年，适用${x.year}级，实行弹性学分制管理。`,
+      `一、专业名称及代码\n${x.major}（${x.code}）`,
+      `二、入学要求\n高中阶段教育毕业生或具有同等学力者，按学校当年招生章程执行。`,
+      `三、基本修业年限\n基本学制${x.years}年，适用${x.year}级，实行弹性学分制管理。`,
+      `四、职业面向\n面向智能建造、数字施工、BIM 协同设计与智慧工地管理等核心岗位群。`,
       `五、培养目标\n${x.goals}`,
-      `六、毕业要求\n${x.requirements}`,
-      `七、课程体系\n${D.courses.map(c=>`${c.code} ${c.name} ${c.credits}学分 ${c.type} ${c.semester}`).join('\n')}`,
-      `八、教学进程安排\n第1-2学期以公共基础与工程基础课程为主；第3-5学期开展专业核心课程与专项实训；第6-8学期开展综合实践、企业实习与毕业设计。`,
+      `六、培养规格\n${x.requirements}`,
+      `七、课程体系与课程设置\n${D.courses.map(c=>`${c.code} ${c.name} ${c.credits}学分 ${c.type} ${c.semester}`).join('\n')}`,
+      `八、教学进程总体安排\n第1-2学期以公共基础与工程基础课程为主；第3-5学期开展专业核心课程与专项实训；第6-8学期开展综合实践、企业实习与毕业设计。`,
       `九、师资队伍\n专业专任教师结构合理，具备工程背景与“双师型”资格比例达标，聘请建筑与数字建造行业专家担任兼职导师。`,
       `十、教学条件\n建有BIM综合建模实训室、工程测量与智能检测实验室及校外智能建造示范工地实践基地。`,
       `十一、质量保障\n依托教学督导、课程考核与毕业生跟踪调查，定期开展人才培养质量评价与持续改进。`,
-      `十二、毕业与学位授予\n修满规定学分并完成实践与毕业设计环节准予毕业；符合学位授予条件者授予工学学士学位。`
+      `十二、毕业要求与学位授予\n修满规定学分并完成实践与毕业设计环节准予毕业；符合学位授予条件者授予工学学士学位。`
     ]
     const text = lines.join('\n\n')
     return { ...parseText(text), fileName: `${x.name}（本校现行底稿）`, bytes: text.length * 2, parsedAt: new Date().toISOString(), isExisting: true }
+  }
+
+  const DEFAULT_CLASS_TYPES=['普通班','现代学徒制班','订单班','中外合作班','卓越工程师班','专升本班']
+  const planYear=plan=>{
+    const y=String(plan?.year??'').match(/(\d{4})/)
+    if(y)return y[1]
+    const n=String(plan?.name??'').match(/(20\d{2}|19\d{2})/)
+    return n?n[1]:''
+  }
+  const classTypeOptions=(year,currentValue='')=>{
+    const levelsApi=root.TalentPlanLevels
+    const versions=Array.isArray(levelsApi?.getState?.()?.versions)?levelsApi.getState().versions:[]
+    const y=String(year||'').trim()
+    const matched=y?versions.find(v=>String(v?.grade||'').includes(y)||String(v?.name||'').includes(y)||v?.id==='v'+y):null
+    const targetVersion=matched||levelsApi?.currentVersion?.()||null
+    const raw=[...((targetVersion?.levels||[]).map(l=>l?.name)),...DEFAULT_CLASS_TYPES,currentValue]
+    const seen=new Set(),out=[]
+    for(const item of raw){
+      const label=String(item??'').trim()
+      if(!label||seen.has(label))continue
+      seen.add(label);out.push(label)
+    }
+    return out
+  }
+  const updatePlanClassType=(state,planId,rawClassType)=>{
+    if(!state||typeof state!=='object')return null
+    const after=String(rawClassType||'').trim().slice(0,40)
+    if(!after)return null
+    if(planId==='existing'){
+      const before=String(state.existingClassType||D.existing.classType||'普通班').trim()||'普通班'
+      if(before===after)return null
+      state.existingClassType=after
+      return {plan:{...D.existing,id:'existing',classType:after},before,after}
+    }
+    const target=[state.draft,...(state.drafts||[]),...(state.results||[])].find(p=>p?.id===planId)
+    if(!target)return null
+    const before=String(target.classType||'普通班').trim()||'普通班'
+    if(before===after)return null
+    target.classType=after
+    return {plan:target,before,after}
   }
 
   const createDraft = (mode='upload') => {
@@ -263,7 +639,8 @@
       sourceMode,
       revisionNotesPolicy: 'blank',
       activitySeedPolicy: 'blank',
-      templateId: 'undergraduate-school',
+      templateId: defaultTemplateIdForLevel('职业本科'),
+      workflowSteps: 4,
       step: 1,
       maxStep: 1,
       name: '智能建造工程2026级人才培养方案',
@@ -271,6 +648,7 @@
       code: '240302',
       year: '2026',
       level: '职业本科',
+      classType: '普通班',
       years: 4,
       region: '辽宁省',
       direction: '数字建造与智慧施工',
@@ -303,6 +681,7 @@
 
   const createPresetDraft = (sourceMode = 'existing') => {
     const d = createDraft(sourceMode === 'blank' ? 'standard' : 'existing')
+    d.workflowSteps = 4
     d.sourceMode = sourceMode
     d.mode = sourceMode === 'blank' ? 'standard' : 'existing'
     d.standardIds = recommendedStandardIds(d)
@@ -323,7 +702,23 @@
   const validateFile = file => !/\.(pdf|docx|txt)$/i.test(file.name || '') ? '支持 PDF、DOCX、TXT 文件' : !file.size ? '文件为空，请重新选择' : file.size > 30*1024*1024 ? '文件不能超过 30 MB' : ''
   const parseText = input => {
     const text=String(input || '').replace(/\r\n?/g,'\n').replace(/\u0000/g,'').trim()
-    const headings = { '专业名称':'name','专业代码':'code','入学要求':'admission','修业年限':'duration','学制':'duration','职业面向':'occupation','培养目标':'goals','培养目标及规格':'goals','培养目标与培养规格':'goals','培养规格':'requirements','毕业要求':'requirements','课程设置':'courses','课程体系':'courses','课程设置及学时安排':'courses','教学进程安排':'schedule','教学进度安排':'schedule','学生发展与学业支持':'students','毕业要求支撑矩阵':'support','支持条件':'conditions','评价与持续改进':'quality','师资队伍':'faculty','师资要求':'faculty','教学条件':'conditions','教学设施':'conditions','质量保障':'quality','毕业条件':'graduation','毕业与学位授予':'graduation' }
+    const headings = {
+      '专业简介':'overview','专业简介与定位':'overview','专业介绍':'overview','专业概况':'overview','基本信息':'overview','概述':'overview','专业历史沿革':'overview','专业描述':'overview',
+      '专业名称及代码':'nameCode','专业名称（专业代码）':'nameCode','专业名称与代码':'nameCode','专业名称与专业代码':'nameCode','专业名称及专业代码':'nameCode','专业名称（代码）':'nameCode','专业名称':'nameCode','专业代码':'nameCode',
+      '入学要求':'admission','入学基本要求':'admission','招生对象':'admission',
+      '修业年限':'duration','基本修业年限':'duration','学制':'duration','学制与学位':'duration','学制及授予学位':'duration','修业说明与学位授予':'duration','学制、毕业学分与学位授予':'duration','授予学位与修业年限':'duration','学制、授予学位及毕业学分要求':'duration',
+      '职业面向':'occupation','面向职业岗位群':'occupation','就业面向':'occupation',
+      '培养目标':'goals','专业培养目标':'goals','培养目标及规格':'goals','培养目标与培养规格':'goals','人才培养目标与规格':'goals',
+      '培养规格':'specs','培养标准':'specs','基本规格要求':'specs',
+      '毕业要求':'requirements','培养要求':'requirements','专业培养要求':'requirements','毕业要求及培养标准':'requirements','毕业要求（培养标准）':'requirements',
+      '主干学科与核心课程':'coreCourses','主干学科':'coreCourses','核心课程':'coreCourses','专业核心课程':'coreCourses','主要课程':'coreCourses','专业核心课程及特色课程':'coreCourses','专业基础课程和专业核心课程':'coreCourses',
+      '课程体系':'courses','课程体系与课程设置':'courses','课程体系与学分分布':'courses','课程设置':'courses','课程设置及要求':'courses','课程设置及学时安排':'courses','课程设置及学分分布':'courses','课程设置与学分分布':'courses','课程设置及教学计划':'courses','专业课程设置及内容':'courses',
+      '教学进程安排':'schedule','教学进程总体安排':'schedule','教学进度总体安排':'schedule','教学进度安排':'schedule','教学进程表':'schedule','教学安排一览表':'schedule','学年教学进程表':'schedule','教学计划进度表':'schedule',
+      '师资队伍':'faculty','师资要求':'faculty','教师队伍':'faculty',
+      '教学条件':'conditions','教学设施':'conditions','教学资源':'conditions','支持条件':'conditions',
+      '质量保障':'quality','质量管理':'quality','评价与持续改进':'quality','实施保障':'quality','质量保障和毕业要求':'quality','质量保障与毕业要求':'quality',
+      '毕业条件':'graduation','毕业与学位授予':'graduation','毕业要求与学位授予':'graduation','毕业要求及学位授予':'graduation','毕业学分要求':'graduation','毕业要求及授予学位类型':'graduation','授予学位':'graduation'
+    }
     const matches=[]; let offset=0
     for(const line of text.split('\n')) {
       const heading=line.trim().replace(/^(?:第[一二三四五六七八九十\d]+[章节]|[一二三四五六七八九十\d]+[、.．\s])\s*/,'').replace(/[：:]$/,'').trim()
@@ -340,7 +735,8 @@
     const src = d?.source
     const text = src?.text || ''
     const chapters = defs.map(c => {
-      const body = src?.chapters?.[c.id] || ''
+      const fallbackId = c.id === 'specs' ? 'requirements' : c.id === 'requirements' ? 'specs' : ''
+      const body = src?.chapters?.[c.id] || (fallbackId ? src?.chapters?.[fallbackId] : '') || ''
       return { id: c.id, title: c.title, recognized: !!body.trim(), length: body.length, excerpt: body ? body.replace(/\s+/g, ' ').slice(0, 88) + (body.length > 88 ? '…' : '') : '未在底稿中检测到独立章节，将在生成阶段补齐' }
     })
     const matchedCourses = text ? D.courses.filter(c => text.includes(c.name) || text.includes(c.code)) : []
@@ -838,7 +1234,7 @@
           ? (blankMode
             ? `以「${stds[0].source}」等 ${stds.length} 项标准作为章节结构、毕业要求与学分比例红线基准。`
             : `对照「${stds[0].source}」，建议补齐毕业 5 年职业胜任力表述及可衡量毕业要求指标点。`)
-          : '当前未勾选标准文件，建议在 Step 1 至少勾选 1 项国标或认证标准。'
+          : '当前未勾选标准文件，建议在 Step 2 至少勾选 1 项国标或认证标准。'
       },
       industry: {
         kind: 'industry',
@@ -848,7 +1244,7 @@
           ? (blankMode
             ? `围绕${jobs.slice(0, 2).map(j => j.name).join('、')}等 ${jobs.length} 个区域高需岗位规划课程支撑，预期覆盖率 ${cov.projectedPct}%。`
             : `原方案核心能力覆盖率 ${cov.baselinePct}%，采纳 ${addCount} 门新增与 ${upgCount} 门升级课后可提升至 ${cov.projectedPct}%。`)
-          : '当前未关联产业岗位，可在下方或 Step 1 补充区域核心岗位。'
+          : '当前未关联产业岗位，可在下方或 Step 2 补充区域核心岗位。'
       },
       benchmark: {
         kind: 'benchmark',
@@ -856,7 +1252,7 @@
         headline: bms.length ? `${bms.length} 份标杆方案高共识模块` : '暂未挂载他校人培',
         detail: bms.length
           ? `综合借鉴${bms.slice(0, 2).map(b => `${b.school}(${b.year || '最新'})`).join('、')}在 BIM 正向设计、智慧工地实训与校企协同评价中的成熟模块。`
-          : '可返回 Step 1 或前往「方案调研/比对」一键加入标杆院校人培作为紫标参考。'
+          : '可返回 Step 2 或前往「方案调研/比对」一键加入标杆院校人培作为紫标参考。'
       }
     }
   }
@@ -864,11 +1260,13 @@
   const validateStep = (d,step) => {
     if(step===1) {
       if(!d.name?.trim() || !d.major?.trim() || !d.code?.trim())return '请在方案身份条中完善方案名称、专业名称和专业代码'
-      const ev = evidenceSummary(d)
-      if(d.sourceMode === 'upload' && !d.source?.text) return '请先上传本地旧版培养方案，或切换为「本校现有方案 / 从零新建」'
-      if(ev.totalEvidence === 0) return '请至少选择一项参考依据（标准文件 / 产业数据 / 其他人培）'
+      if(d.sourceMode === 'upload' && !d.source?.text) return '请先上传本地旧版培养方案，或切换为「本校现行方案 / 从零新建」'
     }
     if(step===2) {
+      const ev = evidenceSummary(d)
+      if(ev.totalEvidence === 0) return '请至少选择一项参考依据（标准文件 / 产业数据 / 其他人培）'
+    }
+    if(step===3) {
       const ev = evidenceSummary(d)
       if(ev.totalEvidence === 0) return '请至少保留一项参考依据（标准文件 / 产业数据 / 其他人培）后再生成修订稿'
     }
@@ -904,129 +1302,144 @@
       return b ? { kind: 'benchmark', label: `${b.school}${b.year || ''}`, refId: b.id, excerpt: `${b.name}：${b.summary}` } : null
     }
 
+    const hasChap = id => chapterDefs(d).some(c => c.id === id)
     const diffs = {}
     // 1. goals
-    const goalSug = goalSugs.find(g => g.id === 'goal-sug-5year')
-    diffs.goals = [
-      {
-        id: 'diff-goals-1',
-        title: blankMode ? '专业服务定位与 5 年职业胜任力目标' : '补强毕业 5 年职业胜任力与区域产业定位',
-        before: blankMode ? '' : (original.goals || D.existing.goals).split('\n')[0],
-        after: goalSug?.accepted
-          ? goalSug.after
-          : `本专业服务${d.region || '辽宁省'}建筑业数字化升级，围绕${d.direction || '数字建造与智慧施工'}方向培养复合型技术技能人才。`,
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [stdSrc(0), jobSrc(0), bmSrc(0)].filter(Boolean)
-      },
-      {
-        id: 'diff-goals-2',
-        title: blankMode ? '复合岗位胜任与数字协同能力要求' : '补充核心岗位群与跨专业协同表述',
-        before: blankMode ? '' : '原目标对智慧工地数据治理、建筑机器人应用及结构智能监测等新兴复合岗位覆盖不足。',
-        after: `面向${jobs.map(j => j.name).join('、') || '智能建造核心岗位'}，系统强化 BIM 正向设计、智慧工地平台管理、智能检测监测及复杂工程问题解决能力，具备终身学习与工程伦理素养。`,
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [jobSrc(1), bmSrc(1)].filter(Boolean)
-      }
-    ]
+    if (hasChap('goals')) {
+      const goalSug = goalSugs.find(g => g.id === 'goal-sug-5year')
+      diffs.goals = [
+        {
+          id: 'diff-goals-1',
+          title: blankMode ? '专业服务定位与 5 年职业胜任力目标' : '补强毕业 5 年职业胜任力与区域产业定位',
+          before: blankMode ? '' : (original.goals || D.existing.goals).split('\n')[0],
+          after: goalSug?.accepted
+            ? goalSug.after
+            : `本专业服务${d.region || '辽宁省'}建筑业数字化升级，围绕${d.direction || '数字建造与智慧施工'}方向培养复合型技术技能人才。`,
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [stdSrc(0), jobSrc(0), bmSrc(0)].filter(Boolean)
+        },
+        {
+          id: 'diff-goals-2',
+          title: blankMode ? '复合岗位胜任与数字协同能力要求' : '补充核心岗位群与跨专业协同表述',
+          before: blankMode ? '' : '原目标对智慧工地数据治理、建筑机器人应用及结构智能监测等新兴复合岗位覆盖不足。',
+          after: `面向${jobs.map(j => j.name).join('、') || '智能建造核心岗位'}，系统强化 BIM 正向设计、智慧工地平台管理、智能检测监测及复杂工程问题解决能力，具备终身学习与工程伦理素养。`,
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [jobSrc(1), bmSrc(1)].filter(Boolean)
+        }
+      ]
+    }
 
-    // 2. requirements
-    const reqSug = goalSugs.find(g => g.id === 'goal-sug-digital-req')
-    const focusAbilities = cov.coreAbilities.slice(0, 6).map((a, i) => `${i + 1}. 【${a.jobName}】${a.name}`).join('\n')
-    diffs.requirements = [
-      {
-        id: 'diff-req-1',
-        title: blankMode ? '核心毕业要求与可衡量指标点体系' : '新增可衡量数字建造与智能监测指标点',
-        before: blankMode ? '' : (original.requirements || D.existing.requirements).split('\n').slice(0, 2).join('\n'),
-        after: reqSug?.accepted ? reqSug.after : '围绕价值塑造、工程基础、数字建造工具应用、智慧施工管理和终身学习构建可衡量毕业要求指标体系。',
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [stdSrc(1), jobSrc(0), bmSrc(0)].filter(Boolean)
-      },
-      {
-        id: 'diff-req-2',
-        title: jobs.length ? '岗位核心能力转化条目（已确认支撑）' : '标准与标杆能力指标转化条目',
-        before: blankMode ? '' : '原方案毕业要求尚未直接映射产教模型核心岗位能力项。',
-        after: jobs.length
-          ? `本轮修制定关联 ${jobs.length} 个核心岗位，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心能力覆盖率达到 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）：\n${focusAbilities}`
-          : '当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成毕业要求指标框架；可在 Step 1 补充核心岗位以开启岗课能力覆盖率核算。',
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: jobs.length ? [jobSrc(0), jobSrc(2)].filter(Boolean) : [stdSrc(0), bmSrc(0)].filter(Boolean)
-      }
-    ]
+    // 2. requirements / specs
+    const reqKey = hasChap('requirements') ? 'requirements' : (hasChap('specs') ? 'specs' : '')
+    if (reqKey) {
+      const isSpecs = reqKey === 'specs'
+      const reqSug = goalSugs.find(g => g.id === 'goal-sug-digital-req')
+      const focusAbilities = cov.coreAbilities.slice(0, 6).map((a, i) => `${i + 1}. 【${a.jobName}】${a.name}`).join('\n')
+      diffs[reqKey] = [
+        {
+          id: 'diff-req-1',
+          title: isSpecs
+            ? (blankMode ? '核心培养规格与素质知识能力要求' : '补强数字建造与智能监测培养规格')
+            : (blankMode ? '核心毕业要求与可衡量指标点体系' : '新增可衡量数字建造与智能监测指标点'),
+          before: blankMode ? '' : (original[reqKey] || original.requirements || original.specs || D.existing.requirements).split('\n').slice(0, 2).join('\n'),
+          after: reqSug?.accepted ? reqSug.after : `围绕价值塑造、工程基础、数字建造工具应用、智慧施工管理和终身学习构建可衡量的${isSpecs ? '培养规格' : '毕业要求指标体系'}。`,
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [stdSrc(1), jobSrc(0), bmSrc(0)].filter(Boolean)
+        },
+        {
+          id: 'diff-req-2',
+          title: jobs.length ? '岗位核心能力转化条目（已确认支撑）' : '标准与标杆能力指标转化条目',
+          before: blankMode ? '' : `原方案${isSpecs ? '培养规格' : '毕业要求'}尚未直接映射产教模型核心岗位能力项。`,
+          after: jobs.length
+            ? `本轮修制定关联 ${jobs.length} 个核心岗位，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心能力覆盖率达到 ${cov.projectedPct}%（${cov.projectedCovered}/${cov.total} 项）：\n${focusAbilities}`
+            : `当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成${isSpecs ? '培养规格' : '毕业要求指标'}框架；可在 Step 2 补充核心岗位以开启岗课能力覆盖率核算。`,
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: jobs.length ? [jobSrc(0), jobSrc(2)].filter(Boolean) : [stdSrc(0), bmSrc(0)].filter(Boolean)
+        }
+      ]
+    }
 
     // 3. courses
     const acceptedAdds = courseSugs.filter(c => c.group === 'add' && c.accepted)
     const acceptedUpgs = courseSugs.filter(c => c.group === 'upgrade' && c.accepted)
     const acceptedTrims = courseSugs.filter(c => c.group === 'trim' && c.accepted)
-    diffs.courses = []
-    if (acceptedAdds.length) {
-      diffs.courses.push({
-        id: 'diff-courses-add',
-        title: blankMode ? `规划核心专业课程（${acceptedAdds.length} 门）` : `新增产业紧缺核心课程（+${acceptedAdds.length} 门）`,
-        before: blankMode ? '' : '原课程体系在 BIM 正向协同、智慧工地物联网及智能检测监测方向存在核心课程空缺。',
-        after: acceptedAdds.map(c => `• ${c.code}《${c.name}》（${c.credits}学分 · ${c.type} · ${c.semester}）：${c.reason}`).join('\n'),
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [jobSrc(0), bmSrc(0), stdSrc(0)].filter(Boolean)
-      })
-    }
-    if (acceptedUpgs.length) {
-      diffs.courses.push({
-        id: 'diff-courses-upg',
-        title: blankMode ? `规划特色升级与实训模块（${acceptedUpgs.length} 门）` : `升级替换传统课程（${acceptedUpgs.length} 门）`,
-        before: blankMode ? '' : acceptedUpgs.map(c => `原课程：${c.code}《${c.oldName || c.name}》`).join('\n'),
-        after: acceptedUpgs.map(c => `升级为：${c.code}《${c.name}》（${c.credits}学分 · ${c.semester}）—— ${c.reason}`).join('\n'),
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [jobSrc(1), stdSrc(1)].filter(Boolean)
-      })
-    }
-    if (!blankMode && acceptedTrims.length) {
-      diffs.courses.push({
-        id: 'diff-courses-trim',
-        title: `精简合并重复课程（-${acceptedTrims.length} 门）`,
-        before: acceptedTrims.map(c => `原保留课程：${c.code}《${c.name}》（${c.credits}学分）`).join('\n'),
-        after: acceptedTrims.map(c => `调整方案：${c.name} — ${c.actionNote}`).join('\n'),
-        status: 'pending',
-        isNewOnly: false,
-        sources: [stdSrc(1), bmSrc(1)].filter(Boolean)
-      })
+    if (hasChap('courses')) {
+      diffs.courses = []
+      if (acceptedAdds.length) {
+        diffs.courses.push({
+          id: 'diff-courses-add',
+          title: blankMode ? `规划核心专业课程（${acceptedAdds.length} 门）` : `新增产业紧缺核心课程（+${acceptedAdds.length} 门）`,
+          before: blankMode ? '' : '原课程体系在 BIM 正向协同、智慧工地物联网及智能检测监测方向存在核心课程空缺。',
+          after: acceptedAdds.map(c => `• ${c.code}《${c.name}》（${c.credits}学分 · ${c.type} · ${c.semester}）：${c.reason}`).join('\n'),
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [jobSrc(0), bmSrc(0), stdSrc(0)].filter(Boolean)
+        })
+      }
+      if (acceptedUpgs.length) {
+        diffs.courses.push({
+          id: 'diff-courses-upg',
+          title: blankMode ? `规划特色升级与实训模块（${acceptedUpgs.length} 门）` : `升级替换传统课程（${acceptedUpgs.length} 门）`,
+          before: blankMode ? '' : acceptedUpgs.map(c => `原课程：${c.code}《${c.oldName || c.name}》`).join('\n'),
+          after: acceptedUpgs.map(c => `升级为：${c.code}《${c.name}》（${c.credits}学分 · ${c.semester}）—— ${c.reason}`).join('\n'),
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [jobSrc(1), stdSrc(1)].filter(Boolean)
+        })
+      }
+      if (!blankMode && acceptedTrims.length) {
+        diffs.courses.push({
+          id: 'diff-courses-trim',
+          title: `精简合并重复课程（-${acceptedTrims.length} 门）`,
+          before: acceptedTrims.map(c => `原保留课程：${c.code}《${c.name}》（${c.credits}学分）`).join('\n'),
+          after: acceptedTrims.map(c => `调整方案：${c.name} — ${c.actionNote}`).join('\n'),
+          status: 'pending',
+          isNewOnly: false,
+          sources: [stdSrc(1), bmSrc(1)].filter(Boolean)
+        })
+      }
     }
 
     // 4. schedule
-    const totalCoursesCount = selectedCourses(d).length + acceptedAdds.length - acceptedTrims.length
-    diffs.schedule = [
-      {
-        id: 'diff-schedule-1',
-        title: jobs.length ? '教学进程与岗课能力覆盖汇总' : '教学进程与标准课程结构汇总',
-        before: blankMode ? '' : (original.schedule || '原方案按第1-8学期安排教学进程，尚未量化岗课核心能力覆盖率。'),
-        after: jobs.length
-          ? `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。依据岗课支撑矩阵核算，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心岗位能力覆盖率由 ${cov.baselinePct}% 提升至 ${cov.projectedPct}%（已覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力）。`
-          : `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。当前未挂载产业岗位，已按标准文件与标杆人培体系组织教学进程；如需开展岗课覆盖率核算，可在 Step 1 补充核心岗位。`,
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: jobs.length ? [jobSrc(0), stdSrc(2)].filter(Boolean) : [stdSrc(2), bmSrc(0)].filter(Boolean)
-      }
-    ]
+    if (hasChap('schedule')) {
+      const totalCoursesCount = selectedCourses(d).length + acceptedAdds.length - acceptedTrims.length
+      diffs.schedule = [
+        {
+          id: 'diff-schedule-1',
+          title: jobs.length ? '教学进程与岗课能力覆盖汇总' : '教学进程与标准课程结构汇总',
+          before: blankMode ? '' : (original.schedule || '原方案按第1-8学期安排教学进程，尚未量化岗课核心能力覆盖率。'),
+          after: jobs.length
+            ? `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。依据岗课支撑矩阵核算，已确认 ${cov.confirmedRelations} 条岗课支撑关系，核心岗位能力覆盖率由 ${cov.baselinePct}% 提升至 ${cov.projectedPct}%（已覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力）。`
+            : `本方案共配置课程 ${Math.max(1, totalCoursesCount)} 门（含本轮新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）。当前未挂载产业岗位，已按标准文件与标杆人培体系组织教学进程；如需开展岗课覆盖率核算，可在 Step 2 补充核心岗位。`,
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: jobs.length ? [jobSrc(0), stdSrc(2)].filter(Boolean) : [stdSrc(2), bmSrc(0)].filter(Boolean)
+        }
+      ]
+    }
 
-    // 5. quality
-    const qualSug = goalSugs.find(g => g.id === 'goal-sug-practice-eval')
-    diffs.quality = [
-      {
-        id: 'diff-quality-1',
-        title: blankMode ? '构建闭环质量保障与持续改进机制' : '升级课程目标与毕业要求达成度持续改进闭环',
-        before: blankMode ? '' : (original.quality || '依托常规教学督导与课程考核开展质量检查。'),
-        after: qualSug?.accepted ? qualSug.after : '建立培养目标—毕业要求—课程目标三级评价机制，定期吸纳行业企业反馈开展持续改进。',
-        status: 'pending',
-        isNewOnly: blankMode,
-        sources: [stdSrc(2), bmSrc(0)].filter(Boolean)
-      }
-    ]
+    // 5. quality (only when active template includes quality chapter)
+    if (hasChap('quality')) {
+      const qualSug = goalSugs.find(g => g.id === 'goal-sug-practice-eval')
+      diffs.quality = [
+        {
+          id: 'diff-quality-1',
+          title: blankMode ? '构建闭环质量保障与持续改进机制' : '升级课程目标与毕业要求达成度持续改进闭环',
+          before: blankMode ? '' : (original.quality || '依托常规教学督导与课程考核开展质量检查。'),
+          after: qualSug?.accepted ? qualSug.after : '建立培养目标—毕业要求—课程目标三级评价机制，定期吸纳行业企业反馈开展持续改进。',
+          status: 'pending',
+          isNewOnly: blankMode,
+          sources: [stdSrc(2), bmSrc(0)].filter(Boolean)
+        }
+      ]
+    }
 
-    // 6. occupation (if non-undergraduate)
-    if (!undergraduate(d)) {
+    // 6. occupation (when active template includes occupation chapter)
+    if (hasChap('occupation')) {
       diffs.occupation = [
         {
           id: 'diff-occ-1',
@@ -1066,32 +1479,30 @@
       ...acceptedUpgs.map(c => `${c.code}　${c.name}（升级）　${c.credits}学分　${c.type}　${c.semester}`),
       ...courses.slice(0, 20).map(c=>`${c.code}　${c.name}　${c.credits}学分　${c.type}　${c.semester}`)
     ].join('\n')
+    const isGeneralUG = d?.templateId === 'undergraduate-school'
+    const isVocCollege = d?.templateId === 'vocational-2025'
+    const coreList = courses.filter(c => /核心|必修/.test(c.type || '')).slice(0, 8).map(c => `${c.code}　${c.name}`).join('、')
     const content={
-      name:d.major,
-      code:d.code,
+      overview: original.overview || `${d.major}（${d.code}）立足${d.region || '区域'}产业发展与学科建设需求，围绕${d.direction || '核心技术方向'}持续推进人才培养模式创新与产教融合。`,
+      nameCode: original.nameCode || `${d.major}（${d.code}）`,
       admission: original.admission || '按本校招生章程及国家招生政策执行，具体入学要求由学校确认。',
-      duration: original.duration || `基本学制${d.years}年，适用${d.year}级。弹性修业年限按学校学籍管理规定执行。`,
+      duration: original.duration || (isGeneralUG
+        ? `基本学制${d.years}年，弹性修业年限按学校学籍管理规定执行；适用${d.year}级。修满规定毕业学分并完成实践环节准予毕业，符合学校学位授予条件者授予相应学士学位。`
+        : `基本学制${d.years}年，适用${d.year}级。弹性修业年限按学校学籍管理规定执行。`),
       occupation:[original.occupation, jobs.map(j=>`${j.name}（${j.occupation}）\n典型任务：${j.tasks.slice(0,2).map(t=>t.name).join('、')}`).join('\n\n')].filter(Boolean).join('\n\n'),
       goals:[blankMode ? '' : original.goals, `本专业立足${d.region || '区域'}产业发展，围绕${d.direction || '专业发展方向'}，对接${jobs.map(j=>j.name).join('、') || '产业核心岗位'}，培养毕业后5年左右具备工程实践、数字技术应用与跨专业协同能力的高素质人才。`].filter(Boolean).join('\n\n'),
-      requirements:[blankMode ? '' : original.requirements, '学生应达成价值塑造、工程基础、数字建造与持续改进等毕业要求，各项指标具备可衡量考核证据。', ...skills.map((s,i)=>`${i+1}. ${s}。通过对应核心课程与综合实践形成可评价成果。`)].filter(Boolean).join('\n\n'),
+      requirements:[blankMode ? '' : (original.requirements || original.specs), '学生应达成价值塑造、工程基础、数字建造与持续改进等毕业要求，各项指标具备可衡量考核证据。', ...skills.map((s,i)=>`${i+1}. ${s}。通过对应核心课程与综合实践形成可评价成果。`)].filter(Boolean).join('\n\n'),
+      specs:[blankMode ? '' : (original.specs || original.requirements), '学生应在素质、知识与能力三个维度达到本专业培养规格，形成对接产业岗位的可评价成果。', ...skills.map((s,i)=>`${i+1}. ${s}。通过对应核心课程与综合实践形成可评价成果。`)].filter(Boolean).join('\n\n'),
+      coreCourses: original.coreCourses || `主干学科与支撑领域：${d.direction || d.major}相关学科。\n核心课程：${coreList || '结合专业课程体系确定主干核心课程。'}`,
       courses: [`本次课程体系共含 ${courses.length + acceptedAdds.length} 门课程（其中新增 ${acceptedAdds.length} 门、升级 ${acceptedUpgs.length} 门）：\n${courseLines}`].join('\n\n'),
-      schedule:[blankMode ? '' : (original.schedule ? '原方案教学进程：\n'+original.schedule : ''), courses.slice(0, 12).map(c=>`${c.semester}　${c.name}　${c.credits}学分　${courseHours(d,c)?courseHours(d,c)+'学时（原文识别，待核对）':'教务学时待补充'}`).join('\n'), jobs.length ? `已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心岗位能力（覆盖率 ${cov.projectedPct}%）。` : '当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成教学进程安排，可在 Step 1 补充核心岗位以开启岗课覆盖率核算。'].filter(Boolean).join('\n\n'),
+      schedule:[blankMode ? '' : (original.schedule ? '原方案教学进程：\n'+original.schedule : ''), courses.slice(0, 12).map(c=>`${c.semester}　${c.name}　${c.credits}学分　${courseHours(d,c)?courseHours(d,c)+'学时（原文识别，待核对）':'教务学时待补充'}`).join('\n'), jobs.length ? `已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心岗位能力（覆盖率 ${cov.projectedPct}%）。` : '当前未挂载产业岗位，已按所选标准文件与标杆院校体系生成教学进程安排，可在 Step 2 补充核心岗位以开启岗课覆盖率核算。'].filter(Boolean).join('\n\n'),
       faculty: original.faculty || '配备结构合理的专业负责人、专任教师与行业企业兼职导师，落实教师工程实践与数字化教学能力提升安排。',
       conditions: original.conditions || '围绕所选岗位任务及课程，配置BIM协同建模、智慧工地物联网、智能检测监测实验室及校外实践基地。',
       quality: original.quality || '建立培养目标—毕业要求—课程目标三级评价体系，定期引入行业专家反馈，形成持续改进闭环。',
-      graduation: original.graduation || `学生须完成规定课程、实践教学和毕业环节，达到毕业学分及综合素质要求。${undergraduate(d)?'符合学校学位授予条件者授予相应学位。':''}`
+      graduation: original.graduation || (isVocCollege
+        ? '学生须修满规定学分，完成课程考核、综合实践、岗位实习及毕业设计（论文）等教学环节，并达到综合素质与职业技能评价要求，准予毕业。'
+        : `学生须完成规定课程、实践教学和毕业环节，达到毕业学分及综合素质要求。${undergraduate(d)?'符合学校学位授予条件者授予相应学位。':''}`)
     }
-    if(isEngineering(d)) {
-      content.students=original.students || '说明学生学业指导、学习过程跟踪、转专业学分认定及发展支持措施。'
-      content.goals+='\n\n预期发展：学生毕业后5年左右，能够综合工程知识与数字技术，在相关工程领域承担技术研发、多专业协作与项目管理工作。'
-      content.requirements=(original.requirements ? '原方案要求：\n'+original.requirements+'\n\n' : '')+'工程教育认证毕业要求框架（2024版）：\n'+engineeringOutcomes.map((title,i)=>`GR${i+1} ${title}`).join('\n')+'\n\n岗位能力修订依据：\n'+skills.join('\n')
-      content.courses+='\n\n课程结构核对（2024版）：数学与自然科学类至少占总学分15%；工程实践与毕业设计至少20%。'
-      content.support = jobs.length
-        ? `建立培养目标—毕业要求指标点—课程目标—考核证据的支撑矩阵。当前已确认 ${cov.confirmedRelations} 条岗位课程支撑关系，覆盖 ${cov.projectedCovered}/${cov.total} 项核心能力（${cov.projectedPct}%）。`
-        : '建立培养目标—毕业要求指标点—课程目标—考核证据的支撑矩阵。当前未挂载产业岗位，已按标准框架构建毕业要求支撑结构，可在 Step 1 补充核心岗位以联动岗课覆盖核算。'
-      content.quality=(original.quality ? original.quality+'\n\n' : '')+'按课程目标、毕业要求和培养目标分层开展定期评价，记录评价结论、改进行动与验证结果。'
-    }
-    if(undergraduate(d))delete content.occupation
     return Object.fromEntries(chapterDefs(d).map(c=>[c.id,content[c.id] || d.chapters?.[c.id] || original[c.id] || `请结合学校实际完善${c.title}章节内容。`]))
   }
 
@@ -1152,7 +1563,7 @@
     ].filter(Boolean).slice(0, 11)
     while (goals.length < 4) goals.push(`落实${d.major}专业培养标准与${d.direction || '数字建造'}特色要求（目标${goals.length + 1}）`)
 
-    const reqText = d.chapters?.requirements || ''
+    const reqText = d.chapters?.requirements || d.chapters?.specs || ''
     const reqOverview = reqText.split(/\n+/)[0] || `本专业毕业要求依据所选标准文件、${selectedJobs(d).length}个核心岗位能力及标杆院校经验修订，形成可衡量指标体系。`
     const requirements = selectedJobs(d).map((j, idx) => ({
       code: `R${idx + 1}`,
@@ -1212,17 +1623,25 @@
     }
   }
 
-  const sanitizeDraft = value => {
+  const sanitizeDraft = (value, sharedCustomTemplates) => {
     if(!value || typeof value!=='object' || Array.isArray(value))return null
     const defaults=createDraft(),d={...defaults,...value}
     if(value.revisionNotesPolicy!=='blank')delete d.revisionNotesPolicy
     if(value.activitySeedPolicy!=='blank')delete d.activitySeedPolicy
     for(const key of ['id','name','major','code','year','level','region','direction','updatedAt'])d[key]=typeof value[key]==='string'?value[key]:defaults[key]
     if(!['普通本科','职业本科','高职专科','中职'].includes(d.level))d.level='职业本科'
+    d.classType=typeof value.classType==='string'&&value.classType.trim()?value.classType.trim().slice(0,40):'普通班'
     d.years=Number.isFinite(Number(value.years))&&Number(value.years)>=1&&Number(value.years)<=8?Number(value.years):defaults.years
     d.mode=['upload','standard','existing'].includes(value.mode)?value.mode:'upload'
     d.sourceMode=['existing','upload','blank'].includes(value.sourceMode)?value.sourceMode:(d.mode==='standard'?'blank':d.mode)
-    if(!templates.some(t=>t.id===d.templateId))d.templateId=undergraduate(d)?'undergraduate-school':'vocational-2025'
+    const draftCustomTemplates=sanitizeCustomTemplates(value.customTemplates)
+    const mergedTemplates=allTemplates({customTemplates:draftCustomTemplates},{customTemplates:sharedCustomTemplates})
+    if(draftCustomTemplates.length)d.customTemplates=draftCustomTemplates
+    else delete d.customTemplates
+    const mappedTpl = legacyTemplateMap[d.templateId] || d.templateId
+    const wasLegacyCustom = d.templateId === 'custom'
+    if (mergedTemplates.some(t => t.id === mappedTpl)) d.templateId = mappedTpl
+    else d.templateId = defaultTemplateIdForLevel(d.level)
     d.customStandards=Array.isArray(value.customStandards)?value.customStandards.filter(x=>x&&typeof x.id==='string'&&typeof x.title==='string').slice(0,20):[]
     const validStdIds=new Set(allStandards(d).map(r=>r.id))
     if(Array.isArray(value.standardIds)){
@@ -1237,10 +1656,18 @@
     d.benchmarkIds=Array.isArray(value.benchmarkIds)?[...new Set(value.benchmarkIds)].filter(id=>validBmIds.has(id)).slice(0,MAX_BENCHMARKS):[]
     d.customJobs=Array.isArray(value.customJobs)?value.customJobs.filter(j=>j&&typeof j.id==='string'&&typeof j.name==='string'&&Array.isArray(j.abilities)).slice(0,20):[]
     const validJobIds=new Set(allJobs(d).map(j=>j.id))
-    if(Array.isArray(value.chapterOutline)){
-      const seen=new Set();d.chapterOutline=value.chapterOutline.filter(c=>c&&typeof c.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(c.id)&&typeof c.title==='string'&&c.title.trim()&&!seen.has(c.id)&&seen.add(c.id)).slice(0,100).map(c=>({id:c.id,title:c.title.trim().slice(0,80)}))
-      if(!d.chapterOutline.length)delete d.chapterOutline
+    const cleanOutline=list=>{
+      const seen=new Set()
+      return list.filter(c=>c&&typeof c.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(c.id)&&typeof c.title==='string'&&c.title.trim()&&!seen.has(c.id)&&seen.add(c.id)).slice(0,100).map(c=>({id:c.id,title:c.title.trim().slice(0,80)}))
     }
+    if(Array.isArray(value.chapterOutline)){
+      d.chapterOutline=cleanOutline(value.chapterOutline)
+      if(!d.chapterOutline.length)delete d.chapterOutline
+    }else if(wasLegacyCustom&&Array.isArray(value.customOutline)){
+      const cleaned=cleanOutline(value.customOutline)
+      if(cleaned.length)d.chapterOutline=cleaned
+    }
+    delete d.customOutline
     d.removedChapters=Array.isArray(value.removedChapters)?value.removedChapters.filter(c=>c&&typeof c.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(c.id)&&typeof c.title==='string'&&!chapterDefs(d).some(x=>x.id===c.id)).slice(0,100).map(c=>({id:c.id,title:c.title.slice(0,80)})):[]
     d.source=value.source && typeof value.source.text==='string'?{text:value.source.text,fileName:typeof value.source.fileName==='string'?value.source.fileName:'导入的培养方案',chapters:stringMap(value.source.chapters),recognized:Number.isFinite(value.source.recognized)?value.source.recognized:0,bytes:Number.isFinite(value.source.bytes)?value.source.bytes:0,parsedAt:typeof value.source.parsedAt==='string'?value.source.parsedAt:'',isExisting:!!value.source.isExisting}:null
     d.jobIds=Array.isArray(value.jobIds)?[...new Set(value.jobIds)].filter(id=>validJobIds.has(id)):[]
@@ -1260,35 +1687,51 @@
     }
     d.chapterDiffs=value.chapterDiffs && typeof value.chapterDiffs==='object' && !Array.isArray(value.chapterDiffs) ? copy(value.chapterDiffs) : {}
     d.chapters=stringMap(value.chapters);d.chapterHtml=stringMap(value.chapterHtml);d.baseline=stringMap(value.baseline)
-    if(undergraduate(d))delete d.chapters.occupation
     d.editedChapterIds=Array.isArray(value.editedChapterIds)?[...new Set(value.editedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
     d.lockedChapterIds=Array.isArray(value.lockedChapterIds)?[...new Set(value.lockedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
     d.richEditedChapterIds=Array.isArray(value.richEditedChapterIds)?[...new Set(value.richEditedChapterIds)].filter(id=>chapterDefs(d).some(c=>c.id===id)):[]
     d.citations=Array.isArray(value.citations)?value.citations.filter(c=>c && allStandards(d).some(r=>r.id===c.referenceId) && chapterDefs(d).some(x=>x.id===c.chapterId)).map(c=>{const r=allStandards(d).find(r=>r.id===c.referenceId);return {...c,source:r.source,section:r.section||'',url:r.url||'',level:r.level||d.level}}):[]
     d.history=Array.isArray(value.history)?value.history.filter(h=>h && typeof h.title==='string' && typeof h.at==='string'):[]
     d.generated=value.generated===true && Object.keys(d.chapters).length>0
-    // Migrate legacy 4/5-step drafts cleanly into 3-step workflow
+    // Migrate legacy 3-step drafts cleanly into 4-step workflow
     let step = Number(value.step)||1
-    if (step >= 4) step = 3
-    d.step = Math.max(1, Math.min(3, step))
-    let maxStep = Number(value.maxStep)||d.step
-    if (maxStep >= 4) maxStep = 3
-    d.maxStep = Math.max(d.step, Math.min(3, maxStep))
+    let maxStep = Number(value.maxStep)||step
+    if (value.workflowSteps !== 4) {
+      if (step >= 3) step = 4
+      else if (step === 2) step = 3
+      if (maxStep >= 3) maxStep = 4
+      else if (maxStep === 2) maxStep = 3
+    }
+    d.workflowSteps = 4
+    d.step = Math.max(1, Math.min(4, step))
+    d.maxStep = Math.max(d.step, Math.min(4, maxStep))
     if(d.step>1 && validateStep(d,1))d.step=1
-    if(d.step===3 && !d.generated)d.step=2
+    if(d.step>2 && validateStep(d,2))d.step=2
+    if(d.step===4 && !d.generated)d.step=3
     return d
   }
 
-  const sanitize = value => value?.version===1 ? migrateRecords({version:1,...(value.revisionNoteSeedVersion===1?{revisionNoteSeedVersion:1}:{}),...(value.activitySeedVersion===1?{activitySeedVersion:1}:{}),...(value.existingPlanHidden===true?{existingPlanHidden:true}:{}),...(Array.isArray(value.deletedPlanIds)?{deletedPlanIds:[...new Set(value.deletedPlanIds.filter(id=>typeof id==='string'))]}:{}),draft:sanitizeDraft(value.draft),...(Array.isArray(value.drafts)?{drafts:value.drafts.map(sanitizeDraft).filter(Boolean).slice(-10)}:{}),results:Array.isArray(value.results)?value.results.filter(r=>r && typeof r.id==='string' && r.chapters && typeof r.chapters==='object').map(sanitizeDraft).filter(Boolean).slice(-30):[],planRecords:value.planRecords}) : blank()
+  const sanitize = value => {
+    if(value?.version!==1)return blank()
+    const customTemplates=sanitizeCustomTemplates(value.customTemplates)
+    const sd=x=>sanitizeDraft(x,customTemplates)
+    return migrateRecords({version:1,...(customTemplates.length?{customTemplates}:{}),...(value.revisionNoteSeedVersion===1?{revisionNoteSeedVersion:1}:{}),...(Number.isInteger(value.activitySeedVersion)&&value.activitySeedVersion>=1?{activitySeedVersion:value.activitySeedVersion}:{}),...(value.existingPlanHidden===true?{existingPlanHidden:true}:{}),...(typeof value.existingClassType==='string'&&value.existingClassType.trim()?{existingClassType:value.existingClassType.trim().slice(0,40)}:{}),...(Array.isArray(value.deletedPlanIds)?{deletedPlanIds:[...new Set(value.deletedPlanIds.filter(id=>typeof id==='string'))]}:{}),draft:sd(value.draft),...(Array.isArray(value.drafts)?{drafts:value.drafts.map(sd).filter(Boolean).slice(-10)}:{}),results:Array.isArray(value.results)?value.results.filter(r=>r && typeof r.id==='string' && r.chapters && typeof r.chapters==='object').map(sd).filter(Boolean).slice(-30):[],planRecords:value.planRecords})
+  }
   const load = storage => {try{return sanitize(JSON.parse(storage.getItem(storageKey)))}catch{return blank()}}
   const mergeState=(current,remote,lastSavedStamp)=>{
     const next=copy(current),latest=sanitize(remote)
     if(latest.revisionNoteSeedVersion===1)next.revisionNoteSeedVersion=1
-    if(latest.activitySeedVersion===1)next.activitySeedVersion=1
+    const maxSeed=Math.max(Number(next.activitySeedVersion)||0,Number(latest.activitySeedVersion)||0)
+    if(maxSeed>=1)next.activitySeedVersion=maxSeed
+    const customTplMap=new Map()
+    for(const t of sanitizeCustomTemplates(latest.customTemplates))customTplMap.set(t.id,t)
+    for(const t of sanitizeCustomTemplates(next.customTemplates))customTplMap.set(t.id,t)
+    if(customTplMap.size)next.customTemplates=[...customTplMap.values()].slice(-20)
     const records=mergeRecords(migrateRecords(next).planRecords,latest.planRecords);if(Object.keys(records).length)next.planRecords=records
     const deleted=new Set([...(next.deletedPlanIds||[]),...(latest.deletedPlanIds||[])])
     if(deleted.size)next.deletedPlanIds=[...deleted]
     if(next.existingPlanHidden||latest.existingPlanHidden)next.existingPlanHidden=true
+    if(!next.existingClassType&&latest.existingClassType)next.existingClassType=latest.existingClassType
     for(const state of [next,latest]){
       if(deleted.has(state.draft?.id))state.draft=null
       state.drafts=(state.drafts||[]).filter(d=>!deleted.has(d.id))
@@ -1318,9 +1761,10 @@
   }
 
   root.TalentPlanModel={
-    activityTypes,roleLabel,actorLabel,canEditRevisions,planById,planRecord,ensureRecord,initializeRevisionNotes,initializeActivityPresets,appendActivity,activityList,saveRevision,mergeRecords,
+    activityTypes,roleLabel,actorLabel,canEditRevisions,planById,planRecord,ensureRecord,initializeRevisionNotes,initializeActivityPresets,appendActivity,activityList,summarizeActivities,saveRevision,mergeRecords,
+    DEFAULT_CLASS_TYPES,planYear,classTypeOptions,updatePlanClassType,
     majorOptions,addChapter,renameChapter,moveChapter,removeChapter,courseCatalog,addCourse,courseHours,mergeState,replaceSource,regenerate,
-    templates,engineeringOutcomes,chapterRules,isEngineering,storageKey,copy,esc,uid,undergraduate,isBlankMode,chapterDefs,references,
+    templates,allTemplates,sanitizeCustomTemplates,saveCustomTemplate,deleteCustomTemplate,defaultTemplateIdForLevel,engineeringOutcomes,chapterRules,isEngineering,storageKey,copy,esc,uid,undergraduate,isBlankMode,chapterDefs,references,
     allStandards,selectedStandards,recommendedStandardIds,benchmarkCatalog,selectedBenchmarks,recommendedBenchmarkIds,recommendedJobIds,MAX_BENCHMARKS,allJobs,jobShortLabel,
     buildExistingSource,createDraft,createPresetDraft,parseText,parseAudit,validateFile,selectedJobs,selectedCourses,match,metrics,
     jobCoreAbilities,allCoreAbilities,evidenceSummary,buildCourseSuggestions,buildGoalSuggestions,getMatrixCourses,getCellStrength,computeCoverage,syncBlueprintRelations,diagnosisSummary,

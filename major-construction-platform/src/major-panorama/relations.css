@@ -128,7 +128,8 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 84px;
   margin-right: auto;
 }
 
@@ -281,7 +282,7 @@
 /* 搜索框与联想列表 */
 .mpr-search {
   position: relative;
-  width: min(190px, 17vw);
+  width: clamp(132px, 12.5vw, 174px);
   flex: none;
 }
 
@@ -401,20 +402,32 @@
 
 .mpr-suggestions .mpr-none:hover { background: none; }
 
-/* 顶栏缩放组 */
+/* 右下角悬浮缩放栏（与能力维度/素质目标/专业问题图谱 .cx-zoom 规范保持一致） */
 .mpr-zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
   display: flex;
-  height: 34px;
+  flex-direction: column;
   border: 1px solid var(--mpr-line-2);
-  border-radius: 8px;
+  border-radius: 9px;
   overflow: hidden;
-  background: var(--mpr-field);
-  flex: none;
+  background: var(--mpr-panel);
+  box-shadow: 0 6px 16px -10px rgba(20, 40, 100, .35);
+}
+
+major-panorama:not([data-presentation="results"]) .mpr-zoom {
+  bottom: 82px;
+}
+
+.mpr-graph[data-theme="dark"] .mpr-zoom {
+  box-shadow: var(--mpr-shadow);
 }
 
 .mpr-zoom button {
   width: 32px;
-  height: 100%;
+  height: 32px;
   border: 0;
   border-radius: 0;
   padding: 0;
@@ -425,56 +438,10 @@
   transition: color .18s, background .18s;
 }
 
-.mpr-zoom button + button { border-left: 1px solid var(--mpr-line); }
+.mpr-zoom button + button { border-top: 1px solid var(--mpr-line); }
 .mpr-zoom button:hover:not(:disabled) { color: var(--mpr-pri); background: var(--mpr-pri-3); }
 .mpr-zoom button:disabled { opacity: .42; cursor: not-allowed; }
 .mpr-zoom button svg { width: 14px; height: 14px; }
-
-/* 编制依据图标按钮（紧凑不占顶栏宽度） */
-.mpr-source {
-  position: relative;
-  flex: none;
-}
-
-.mpr-source summary {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--mpr-line-2);
-  border-radius: 8px;
-  background: var(--mpr-field);
-  color: var(--mpr-ink-2);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  list-style: none;
-  transition: border-color .2s, color .2s, background .2s;
-}
-
-.mpr-source summary::-webkit-details-marker { display: none; }
-.mpr-source summary:hover,
-.mpr-source[open] summary { border-color: var(--mpr-pri); color: var(--mpr-pri); }
-.mpr-source summary svg { width: 15px; height: 15px; }
-
-.mpr-source p {
-  position: absolute;
-  z-index: 25;
-  right: 0;
-  top: calc(100% + 6px);
-  width: min(350px, calc(100vw - 32px));
-  max-height: 40vh;
-  overflow: auto;
-  overscroll-behavior: contain;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--mpr-line-2);
-  border-radius: 10px;
-  background: var(--mpr-panel);
-  color: var(--mpr-ink-2);
-  box-shadow: var(--mpr-shadow);
-  font-size: 12.5px;
-  line-height: 1.6;
-  white-space: pre-line;
-}
 
 /* 顶栏主题切换按钮 */
 .mpr-theme {
@@ -531,7 +498,8 @@
 }
 .mpr-stage.is-macro .mpr-hint,
 .mpr-stage.is-macro .mpr-focus,
-.mpr-stage.is-macro .mpr-tip {
+.mpr-stage.is-macro .mpr-tip,
+.mpr-stage.is-macro .mpr-zoom {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -1048,6 +1016,127 @@
 .mpr-graph.is-editing .mpr-hint { opacity: 0; pointer-events: none; }
 .mpr-graph.is-editor-open .mpr-tip { opacity: 0 !important; pointer-events: none !important; }
 
+/* 顶栏分割线与导出 / 模板导入 / AI 生成操作按钮 */
+.mpr-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--mpr-line-2);
+  flex: none;
+}
+
+.mpr-tb {
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--mpr-line-2);
+  border-radius: 8px;
+  background: var(--mpr-field);
+  color: var(--mpr-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex: none;
+  transition: border-color .18s, color .18s, background .18s, filter .18s;
+}
+.mpr-tb svg { width: 14px; height: 14px; flex: none; }
+.mpr-tb:hover:not(:disabled) {
+  border-color: var(--mpr-pri);
+  color: var(--mpr-pri);
+  background: var(--mpr-pri-3);
+}
+.mpr-tb:disabled { opacity: .45; cursor: not-allowed; }
+.mpr-tb.pri {
+  border-color: transparent;
+  background: var(--mpr-grad);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(75, 107, 245, .8);
+}
+.mpr-tb.pri:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--mpr-grad);
+  color: #fff;
+  filter: brightness(1.06);
+}
+
+.mpr-export-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.mpr-export-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 256px;
+  padding: 6px;
+  border: 1px solid var(--mpr-line-2);
+  border-radius: 10px;
+  background: var(--mpr-panel);
+  box-shadow: var(--mpr-shadow);
+}
+.mpr-export-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mpr-ink);
+  text-align: left;
+  transition: background .14s;
+}
+.mpr-export-item:hover {
+  background: var(--mpr-pri-3);
+}
+.mpr-export-item-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--mpr-pri-2);
+  color: var(--mpr-pri);
+}
+.mpr-export-item strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--mpr-ink);
+}
+.mpr-export-item small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--mpr-ink-3);
+  white-space: nowrap;
+}
+.mpr-export-status {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 39;
+  max-width: 240px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--mpr-danger-line);
+  border-radius: 8px;
+  background: var(--mpr-panel);
+  color: var(--mpr-danger);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: var(--mpr-shadow);
+}
+.mpr-export-status:empty { display: none; }
+
 /* 底部浮动编辑工具栏 */
 .mpr-editbar {
   position: absolute;
@@ -1497,24 +1586,184 @@
   font-size: 13px;
 }
 
-@container panorama-relations (max-width: 1080px) {
-  .mpr-bar { gap: 8px; padding: 0 10px 0 14px; }
-  .mpr-title span { display: none; }
-  .mpr-search { width: 162px; }
+/* ---------- 分模块空态面板（产业图谱 / 专业图谱 / 课程图谱独立空态） ---------- */
+.mpr-zone-empties {
+  position: absolute;
+  top: 64px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-@container panorama-relations (max-width: 960px) {
-  .mpr-bar { gap: 7px; padding: 0 10px 0 12px; }
-  .mpr-title span { display: none; }
-  .mpr-search { width: 148px; }
+.mpr-zone-empty {
+  --ze-c: var(--mpr-cm);
+  --ze-t: var(--mpr-cm-t);
+  --ze-b: var(--mpr-cm-b);
+  --ze-l: var(--mpr-cm-l);
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px;
+  border-radius: 11px;
+  border: 1px dashed var(--ze-l);
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  overflow: hidden;
 }
 
-@container panorama-relations (max-width: 640px) {
-  .mpr-bar { height: auto; min-height: 50px; flex-wrap: wrap; padding: 8px 10px; gap: 6px 8px; }
+.mpr-zone-empty[data-zone="industry"] {
+  --ze-c: var(--mpr-ci);
+  --ze-t: var(--mpr-ci-t);
+  --ze-b: var(--mpr-ci-b);
+  --ze-l: var(--mpr-ci-l);
+}
+
+.mpr-zone-empty[data-zone="major"] {
+  --ze-c: var(--mpr-cm);
+  --ze-t: var(--mpr-cm-t);
+  --ze-b: var(--mpr-cm-b);
+  --ze-l: var(--mpr-cm-l);
+}
+
+.mpr-zone-empty[data-zone="course"] {
+  --ze-c: var(--mpr-cc);
+  --ze-t: var(--mpr-cc-t);
+  --ze-b: var(--mpr-cc-b);
+  --ze-l: var(--mpr-cc-l);
+}
+
+.mpr-graph[data-theme="dark"] .mpr-zone-empty {
+  background: transparent;
+  box-shadow: none;
+}
+
+.mpr-ze-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 248px;
+  width: 100%;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .86);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--mpr-line);
+  box-shadow: 0 8px 24px -16px rgba(40, 70, 150, .32);
+}
+
+.mpr-graph[data-theme="dark"] .mpr-ze-card {
+  background: rgba(11, 20, 39, .84);
+  border-color: var(--mpr-line-2);
+  box-shadow: 0 10px 26px -16px rgba(0, 0, 0, .65);
+}
+
+.mpr-ze-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--ze-b);
+  color: var(--ze-t);
+  border: 1px solid var(--ze-l);
+  margin-bottom: 2px;
+}
+
+.mpr-ze-card strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--mpr-ink);
+}
+
+.mpr-ze-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mpr-ink-3);
+}
+
+.mpr-ze-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+
+.mpr-ze-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--mpr-line-2);
+  background: var(--mpr-panel);
+  color: var(--mpr-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color .16s, background .16s, color .16s, filter .16s;
+}
+
+.mpr-ze-actions button:hover {
+  border-color: var(--ze-c);
+  color: var(--ze-t);
+  background: var(--ze-b);
+}
+
+.mpr-ze-actions button.pri {
+  border-color: transparent;
+  background: var(--mpr-grad);
+  color: #fff;
+  box-shadow: 0 6px 14px -10px rgba(75, 107, 245, .85);
+}
+
+.mpr-ze-actions button.pri:hover {
+  filter: brightness(1.06);
+  color: #fff;
+  background: var(--mpr-grad);
+}
+
+.mpr-ze-actions button svg {
+  width: 13px;
+  height: 13px;
+}
+
+@container panorama-relations (max-width: 1320px) {
+  .mpr-title span { display: none; }
+}
+
+@container panorama-relations (max-width: 1120px) {
+  .mpr-bar { gap: 6px; padding: 0 10px 0 12px; }
+  .mpr-parts button { padding: 0 8px 0 6px; font-size: 12px; gap: 5px; }
+  .mpr-tb,
+  .mpr-edit-toggle { padding: 0 9px; font-size: 12px; }
+  .mpr-search { width: 146px; }
+}
+
+@container panorama-relations (max-width: 900px) {
+  .mpr-bar { height: auto; min-height: 52px; flex-wrap: wrap; padding: 8px 10px; gap: 6px 8px; }
   .mpr-parts button { padding: 0 8px; font-size: 12px; }
-  .mpr-search { width: 100%; order: 10; }
+  .mpr-search { width: 150px; }
+  .mpr-export-menu { left: 0; right: auto; }
   .mpr-focus { max-width: calc(100% - 24px); }
   .mpr-focus .flow { display: none; }
   .mpr-editbar .mpr-edit-tip { display: none; }
   .mpr-pop { width: calc(100% - 24px); }
+}
+
+@container panorama-relations (max-width: 640px) {
+  .mpr-search { width: 100%; order: 10; }
 }

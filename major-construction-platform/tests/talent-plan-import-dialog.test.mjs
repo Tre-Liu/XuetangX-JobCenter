@@ -212,7 +212,7 @@ test('each review module renders its own source-backed preview', async () => {
     ['requirements', /毕业要求概述/, /<h3>毕业要求<\/h3>/],
     ['courses', /序号/, /课程学分/],
     ['goalRequirementMatrix', /毕业要求 \\ 培养目标/, /培养目标11/],
-    ['courseRequirementMatrix', /请添加课程和毕业要求/, /然后设置支撑体系/]
+    ['courseRequirementMatrix', /课程与毕业要求支撑矩阵/, /课程 \\ 毕业要求/]
   ]
   for (const [activeModule, first, second] of expectations) {
     const html = await renderDialog({ ...base, activeModule })
